@@ -1,25 +1,26 @@
 // 보스 레이드 — 긴 글 한 편 = 골렘 한 마리. 직업을 골라 싸운다.
 // 맞게 친 글자만큼 보스 체력이 깎이고(기록은 공정하게 타수 그대로), 몇 타마다 기본 공격, 한 줄을 끝내면 직업 기술.
 // 보스는 1·2·3페이즈로 바뀌며 공격을 예고한다. 화면에 뜬 회피 낱말을 제때 치면 피하고, 못 치면 영웅이 맞는다.
-import { renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=9';
-import { TypingInput } from '../input.js?v=9';
-import { splitLines, wordsOf, shuffle } from '../texts.js?v=9';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=9';
-import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=9';
+import { renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=10';
+import { TypingInput } from '../input.js?v=10';
+import { splitLines, wordsOf, shuffle } from '../texts.js?v=10';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=10';
+import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=10';
+import { BOSSES } from '../../arena/bosses.js?v=10';
 
 let raidCanvas = null, raidP = null;
 export function preloadRaid() {
   if (!raidP) {
     raidCanvas = document.createElement('canvas');
     raidCanvas.className = 'f-canvas';
-    raidP = import('../../arena/raid.js?v=9').catch(e => { console.warn('레이드 무대 로딩 실패', e); return null; });
+    raidP = import('../../arena/raid.js?v=10').catch(e => { console.warn('레이드 무대 로딩 실패', e); return null; });
   }
   return raidP;
 }
 
 const STATS = {
   warrior: { name: '전사', hp: 150, dodgeBonus: 0.2, every: 8 },
-  mage: { name: '마법사', hp: 100, dodgeBonus: 0.5, every: 8, shield: true },
+  mage: { name: '도사', hp: 100, dodgeBonus: 0.5, every: 8, shield: true },
   archer: { name: '궁수', hp: 110, dodgeBonus: 1.0, every: 7 },
   monk: { name: '무도가', hp: 120, dodgeBonus: 0.4, every: 6 }
 };
@@ -37,6 +38,7 @@ export class Raid {
     const { stage, opts } = this.ctx;
     this.passage = opts.passage;
     this.cls = opts.cls || 'warrior';
+    this.bossIdx = opts.boss || 0; this.B = BOSSES[this.bossIdx % BOSSES.length];
     this.lines = splitLines(this.passage.t, innerWidth < 900 ? 22 : 26);
     this.maxHp = this.lines.reduce((a, l) => a + strokes(l), 0);
     this.hp = this.maxHp;
@@ -44,7 +46,7 @@ export class Raid {
     stage.innerHTML = `
       <div class="f-view d-view" id="d-view"></div>
       <div class="d-hud">
-        <div class="d-bossname">고대 골렘 <b>오타르</b> <small id="d-phase">1페이즈</small></div>
+        <div class="d-bossname"><b>${this.B.name}</b> <small id="d-phase">1페이즈</small></div>
         <div class="d-hp"><i id="d-hp"></i><b id="d-lag"></b><span class="seg s1"></span><span class="seg s2"></span><em id="d-hptext"></em></div>
       </div>
       <div class="d-hero">
@@ -85,7 +87,7 @@ export class Raid {
     preloadRaid().then(m => {
       if (this.over) return;
       if (!m) { this.$.view.classList.add('fallback'); return; }
-      m.mountRaid(raidCanvas, this.cls).then(a => {
+      m.mountRaid(raidCanvas, this.cls, this.bossIdx).then(a => {
         if (this.over) return;
         this.$.view.appendChild(raidCanvas);
         this.arena = a; a.reset();
@@ -204,7 +206,7 @@ export class Raid {
       this.$.phase.textContent = `${want}페이즈`;
       sfx.roar(); shake(0.8); hitstop(200);
       flash(this.ctx.flashEl, want === 3 ? '#ff2a2a' : '#b44bff', 200);
-      banner(this.ctx.fxLayer, want === 3 ? '3페이즈 · 코어 폭주' : '2페이즈 · 광폭화', 'b-raid', 1500);
+      banner(this.ctx.fxLayer, want === 3 ? '3페이즈 · 폭주' : '2페이즈 · 분노', 'b-raid', 1500);
       bgmIntensity(want === 3 ? 1 : 0.5);
       if (this.arena) this.arena.setPhase(want);
       if (!this.dodgeState) this.nextAtk = Math.min(this.nextAtk || 99, 3);
@@ -220,7 +222,7 @@ export class Raid {
     const pool = shuffle(wordsOf(1)).filter(w => w.length === 2);
     this.dodgeState = { kind, word: pool[0] || '피해', t: 0, max: windup, saved: this.ctx.input.value, done: false };
     this.ti.clear();
-    this.$.dWhat.textContent = `${ATTACK_NAME[kind]} — 피하려면 치세요`;
+    this.$.dWhat.textContent = `${this.B.attacks[kind] || ATTACK_NAME[kind]} — 피하려면 치세요`;
     renderTarget(this.$.dWord, this.dodgeState.word);
     this.$.dodge.classList.add('show');
     this.$.cur.classList.add('paused');

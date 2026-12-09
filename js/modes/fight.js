@@ -1,18 +1,11 @@
 // 낱말 격투 — 낱말 하나 = 주먹 한 방, 콤보·필살기·K.O.
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=9';
-import { TypingInput } from '../input.js?v=9';
-import { wordsOf, shuffle } from '../texts.js?v=9';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=9';
-import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=9';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=10';
+import { TypingInput } from '../input.js?v=10';
+import { wordsOf, shuffle } from '../texts.js?v=10';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=10';
+import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=10';
 
-// 상대 이름 — arena/main.js의 FOES 순서와 같다
-const ENEMIES = [
-  { name: '청룡 권법가' },
-  { name: '그림자 닌자' },
-  { name: '천하장사 씨름꾼' },
-  { name: '강철 무사' },
-  { name: '황금 챔피언' }
-];
+import { ROSTER } from '../../arena/roster.js?v=10';
 const COMBO_WORDS = [[3, '좋아'], [5, '잘한다'], [10, '굉장해'], [15, '엄청나'], [20, '멈출 수 없어'], [30, '전설의 손가락'], [50, '타자의 신']];
 const ROUND_SEC = 60;
 
@@ -22,13 +15,18 @@ export function preloadArena() {
   if (!arenaP) {
     arenaCanvas = document.createElement('canvas');
     arenaCanvas.className = 'f-canvas';
-    arenaP = import('../../arena/main.js?v=9').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
+    arenaP = import('../../arena/main.js?v=10').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
   }
   return arenaP;
 }
 
 export class Fight {
-  constructor(ctx) { this.ctx = ctx; this.level = ctx.opts.level || 1; }
+  constructor(ctx) {
+    this.ctx = ctx; this.level = ctx.opts.level || 1;
+    this.fighter = ctx.opts.fighter || 'c1';
+    this.foes = ROSTER.filter(r => r.id !== this.fighter);
+    this.myName = (ROSTER.find(r => r.id === this.fighter) || ROSTER[0]).name;
+  }
 
   start() {
     const { stage } = this.ctx;
@@ -37,7 +35,7 @@ export class Fight {
       <div class="f-view" id="f-view"></div>
       <div class="f-dim" id="f-dim"></div>
       <div class="f-hud">
-        <div class="hp-box me"><div class="hp"><i id="f-php"></i><b id="f-php-lag"></b></div><div class="hp-name">${esc(this.ctx.student.name)}</div></div>
+        <div class="hp-box me"><div class="hp"><i id="f-php"></i><b id="f-php-lag"></b></div><div class="hp-name">${esc(this.ctx.student.name)} <small>${esc(this.myName)}</small></div></div>
         <div class="f-timer" id="f-timer">${ROUND_SEC}</div>
         <div class="hp-box foe"><div class="hp"><i id="f-ehp"></i><b id="f-ehp-lag"></b></div><div class="hp-name" id="f-ename"></div>
           <div class="f-atk" id="f-atk-box"><span>공격 준비</span><div class="f-atk-bar"><i id="f-atk"></i></div></div></div>
@@ -67,7 +65,8 @@ export class Fight {
     preloadArena().then(a => {
       if (this.over || !a) { if (!a) this.$.view.classList.add('fallback'); return; }
       this.$.view.appendChild(arenaCanvas);
-      this.arena = a; a.reset();
+      this.arena = a;
+      a.setRoster(this.fighter).then(() => { if (this.over) return; a.reset(); });
       a.hooks.onHit = (who, h, big) => this.onArenaHit(who, h, big);
       a.hooks.onLand = (who, ko) => this.onArenaLand(who, ko);
     });
@@ -96,7 +95,7 @@ export class Fight {
   }
 
   spawnEnemy() {
-    const e = ENEMIES[(this.round - 1) % ENEMIES.length];
+    const e = this.foes[(this.round - 1) % this.foes.length];
     this.enemy = { ...e, max: 420 + (this.round - 1) * 140 };
     this.enemy.hp = this.enemy.max;
     this.$.ename.textContent = e.name;

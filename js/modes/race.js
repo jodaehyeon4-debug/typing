@@ -1,9 +1,9 @@
 // 문장 레이싱 — 빨리 칠수록 가속, 틀림없이 끝내면 니트로
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=9';
-import { TypingInput } from '../input.js?v=9';
-import { shortDeck, driftDeck } from '../texts.js?v=9';
-import { sfx, bgmPlay, bgmStop, engineStart, engineSpeed, engineStop } from '../sfx.js?v=9';
-import { shake, flash, floatText, banner, isStopped } from '../fx.js?v=9';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=10';
+import { TypingInput } from '../input.js?v=10';
+import { shortDeck, driftDeck } from '../texts.js?v=10';
+import { sfx, bgmPlay, bgmStop, engineStart, engineSpeed, engineStop } from '../sfx.js?v=10';
+import { shake, flash, floatText, banner, isStopped } from '../fx.js?v=10';
 
 // 코스: 직선 2문장 → 드리프트 구간 3문장(20초 안에 연속으로!) → 직선 2문장
 const DRIFT_SEC = 20, DRIFT_N = 3;
@@ -48,12 +48,16 @@ export class Race {
 
     // 차 배치
     this.cars = [];
-    const mk = (name, filter, cls) => {
-      const c = el('div', 'r-car ' + cls, `<img src="https://d8j0ntlcm91z4.cloudfront.net/user_3MlNwCOz1ZnAWmZRczjmse5F8by/hf_20261209_001030_e625ed5d-39ac-4116-a069-5c4b0de98094.png" alt="" draggable="false" style="filter:${filter}"><span>${name}</span><b class="flame"></b>`);
+    // 차 그림: 0 빨간 해치백(나) 1 흰 쿠페 2 노란 트럭 3 초록 승합차 4 파란 경차
+    const mk = (name, filter, cls, car = 0) => {
+      const c = el('div', 'r-car ' + cls, `<img src="assets/px/cars/car${car}.png" alt="" draggable="false" style="filter:${filter}"><span>${name}</span><b class="flame"></b>`);
       this.$.cars.appendChild(c); return c;
     };
-    this.rivals.forEach((r, i) => { r.el = mk(r.name, r.hue, r.cls + ' lane' + i); r.prog = 0; });
-    this.me = mk('나', '', 'me lane' + this.rivals.length);
+    const botCar = [2, 3, 4, 1][Math.max(0, ['거북이 봇', '토끼 봇', '치타 봇', '번개 봇'].indexOf(opts.bot.name))] ?? 1;
+    this.rivals.forEach((r, i) => { r.el = mk(r.name, r.cls === 'ghost' ? 'grayscale(1) brightness(1.5)' : '', r.cls + ' lane' + i, r.cls === 'ghost' ? 0 : botCar); r.prog = 0; });
+    this.me = mk('나', '', 'me lane' + this.rivals.length, 0);
+    // 배경: 강변 노을길 또는 밤 읍내 길
+    this.$.sky.style.backgroundImage = `url(assets/px/bg/${Math.random() < 0.5 ? 'river' : 'town'}.png)`;
     // 진행 막대 표시
     this.marks = [...this.rivals.map(r => ({ r, m: el('i', 'mk ' + r.cls) })), { r: null, m: el('i', 'mk me') }];
     this.marks.forEach(x => this.$.track.appendChild(x.m));

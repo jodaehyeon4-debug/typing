@@ -1,179 +1,98 @@
 // @ts-check
-// 타다닥! 낱말 격투 — 달밤의 궁궐 마당.
-// 무대 그림은 pixelcore 엔진으로 빛까지 계산해 미리 구운 한 장(stage.png),
-// 두 파이터는 pixelcore 인체 키트(createBiped)를 CPU에서 매 프레임 자세대로 그려 2D 캔버스에 찍는다.
-// → 어떤 컴퓨터(웨일북·내장 그래픽)에서도 60fps. 섬광·불꽃·비·반사·흔들림은 실행 중에 계산.
-// mountArena(canvas) → { attack, superArt, parry, enemyCombo, ko, lose, spawn, win, reset, pause, pos, hooks }
-import { createBiped } from './engine/anim/body.js';
-import { rampFrom } from './engine/gfx/palette.js';
-import { setFrame } from './engine/core/scale.js';
-import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js?v=9';
+// 타다닥! 낱말 격투 — 도트 스프라이트 격투장
+// 캐릭터·무대는 미리 그린 원안을 1:1 도트로 다듬은 그림. 빛(초롱·노을·창문), 날씨, 섬광, 잔상, 흔들림은
+// pixelcore 규칙대로 실행 중에 계산한다: 화면은 정수배로만 키우고, 움직임은 정수 px, 빛은 따로 더하기 합성.
+// mountArena(canvas) → { attack, superArt, parry, enemyCombo, ko, lose, spawn, win, reset, pause, pos, state, hooks, setRoster }
+import { SPR } from './sprites.js?v=10';
 
 const W = 384, H = 216;
-setFrame(W, H);
-const FLOOR = 198;                    // 발이 닿는 줄 (px)
-const FH = 92;                        // 파이터 키 (px)
-const KEY = /** @type {[number, number]} */ ([-0.45, -0.85]);   // 몸의 명암 방향(달빛, 왼쪽 위)
-const LANTERNS = [{ x: 38, y: 72 }, { x: 346, y: 72 }];
-const STAGE_URL = new URL('./stage.png', import.meta.url).href;
+const BASE = new URL('../assets/px/', import.meta.url).href;
+const GRAV = 900, LEFT = 26, RIGHT = W - 26;
 
-// ---- 램프 (어두움 → 밝음) ----
-const SKIN = rampFrom([0x2a160e, 0x6a3c28, 0xa8704e, 0xd8a47e, 0xf4d6b6], 6);
-const HAIR = rampFrom([0x08070a, 0x1c1618, 0x332628, 0x4c3a36], 4);
-const OUT = 0x07060a;
-const GI = rampFrom([0x3a3e4c, 0x7c8494, 0xb8c0cc, 0xe6eaf0, 0xffffff], 6);
-const RED = rampFrom([0x3a0a0c, 0x8a1a1c, 0xd8342c, 0xff7a5a], 5);
-const FOES = [
-  { name: 'blue', top: rampFrom([0x0c1430, 0x1c3474, 0x3060c0, 0x6c9cf0, 0xb4d0ff], 6), legs: rampFrom([0x0a0c14, 0x1a2034, 0x30384e], 5), build: 1.1 },
-  { name: 'ninja', top: rampFrom([0x08080c, 0x16161e, 0x2a2a36, 0x46465a, 0x6a6a84], 6), legs: rampFrom([0x060608, 0x121218, 0x22222c], 5), build: 0.95, band: rampFrom([0x2a2000, 0x8a6a00, 0xe0b400, 0xfff070], 5) },
-  { name: 'ssireum', top: SKIN, legs: rampFrom([0x24140c, 0x5a2a18, 0x8a4424], 5), build: 1.3, sleeve: 'short', band: rampFrom([0x0c2a10, 0x1a6a24, 0x2ca83c, 0x7ee08c], 5) },
-  { name: 'steel', top: rampFrom([0x1c2024, 0x3c444c, 0x68747e, 0x9eaab4, 0xd8e2ea], 6), legs: rampFrom([0x101214, 0x262a30, 0x40464e], 5), build: 1.15 },
-  { name: 'gold', top: rampFrom([0x3a2404, 0x8a5c0c, 0xd8a01c, 0xffd858, 0xfff4b0], 6), legs: rampFrom([0x1a0c04, 0x4a2008, 0x7a3a0c], 5), build: 1.1, band: RED },
+import { ROSTER } from './roster.js?v=10';
+export { ROSTER };
+
+// 무대: 바닥 높이, 빛(위치·색·세기), 날씨
+const STAGES = [
+  { bg: 'school', floor: 204, key: '255,170,110', keyX: 107, lights: [[107, 57, 120, '255,150,80', 0.16]], weather: 'petal', windows: true },
+  { bg: 'pavilion', floor: 199, key: '255,140,70', keyX: 214, lights: [[214, 63, 140, '255,140,60', 0.2]], weather: 'firefly' },
+  { bg: 'palace', floor: 202, key: '255,150,70', keyX: 0, lights: [[74, 95, 40, '255,150,60', 0.3], [140, 95, 36, '255,150,60', 0.26], [243, 95, 36, '255,150,60', 0.26], [310, 95, 40, '255,150,60', 0.3], [34, 131, 34, '255,170,90', 0.24], [352, 131, 34, '255,170,90', 0.24]], weather: 'rain', wet: true },
 ];
 
-// ---- 파이터 -------------------------------------------------------------------------------------------------------
-const BLEND = 0.07;          // 동작이 바뀔 때 이어 붙이는 시간(초): 튀지 않게
-const GRAV = 900;            // 공중 중력 px/s²
-const LEFT = 30, RIGHT = W - 30;
-
-function makeFighter(o) {
-  const band = o.band;
-  const R = createBiped({ H: FH, head: 0.23, build: o.build ?? 1, skin: SKIN, top: o.top, legs: o.legs, hair: HAIR, outline: OUT,
-    belt: true, folds: 3, hem: 0.4, brow: HAIR[0], face: true, smooth: true, shadow: false, light: KEY, sleeve: o.sleeve,
-    ...(band ? {
-      parts: { band: { ramp: band, layer: 'head' } },
-      add(fig, J, layer) {
-        if (layer !== 'head') return;
-        const v = J.headV + J.headR * 0.35, r = J.headR, sw = Math.sin(fighterClock * 14) * 1.6;
-        fig.capsule(J.headU - r * 0.95, v, J.headU + r * 0.9, v, 1.4, 1.4, fig.part.band);
-        fig.capsule(J.headU - r * 0.95, v, J.headU - r * 2, v - 2 + sw, 1.1, 0.8, fig.part.band);
-      } } : {}) });
-  return {
-    R, name: o.name, x: o.x, home: o.x, dir: o.dir, y: 0, vy: 0, vx: 0,
-    state: 'idle', clip: null, t: 0, hitDone: false, queue: [], from: blank(), pose: copy(GUARD, blank()), blendT: 1,
-    downT: 0, ko: false, combo: 0, walk: 0, enter: 0,
-  };
-}
-let fighterClock = 0;
-
-/** 동작 하나 시작 (지금 자세에서 부드럽게 이어진다) */
-function play(f, clip, state) {
-  copy(f.pose, f.from); f.blendT = 0;
-  f.clip = clip; f.t = 0; f.hitDone = false; f.state = state;
+// 동작: 자세 그림 순서(초), go=앞으로 미끄러짐(px), hit=맞히는 순간
+const F = (pose, t, o = {}) => ({ pose, t, ...o });
+const MOVES = {
+  jab: [F('idle2', 0.04), F('punch', 0.1, { go: 6, hit: { kind: 'high', push: 0.6 } }), F('idle2', 0.06)],
+  straight: [F('idle2', 0.05), F('punch', 0.13, { go: 10, hit: { kind: 'high', push: 1 } }), F('idle', 0.05)],
+  hook: [F('charge', 0.05), F('punch', 0.12, { go: 8, hit: { kind: 'mid', push: 0.9 } }), F('idle2', 0.06)],
+  body: [F('idle2', 0.05), F('punch', 0.12, { go: 8, dy: 6, hit: { kind: 'mid', push: 0.9 } }), F('idle2', 0.06)],
+  uppercut: [F('idle2', 0.06), F('upper', 0.2, { go: 6, hit: { kind: 'launch', big: true } }), F('idle2', 0.1)],
+  lowkick: [F('idle2', 0.05), F('sweep', 0.16, { go: 4, hit: { kind: 'low', push: 0.8 } }), F('idle2', 0.08)],
+  highkick: [F('idle2', 0.06), F('kick', 0.16, { go: 6, hit: { kind: 'high', push: 1.2 } }), F('idle', 0.07)],
+  roundhouse: [F('charge', 0.08), F('kick', 0.22, { go: 12, hit: { kind: 'down', big: true } }), F('idle2', 0.1)],
+  airpunch: [F('upper', 0.16, { go: 6, hit: { kind: 'mid' } }), F('idle2', 0.06)],
+  finisher: [F('charge', 0.25), F('upper', 0.3, { go: 18, hit: { kind: 'launch', big: true } }), F('idle2', 0.15)],
+  dash: [F('idle2', 0.13, { go: 46, dash: true })],
+  parry: [F('guard', 0.28)],
+};
+const LIGHT = ['jab', 'straight', 'jab', 'lowkick', 'straight', 'body'];
+const MED = ['hook', 'highkick', 'straight', 'body', 'lowkick'];
+const HEAVY = ['roundhouse', 'uppercut', 'highkick'];
+function pickMove(n, power, foeAir) {
+  if (foeAir) return 'airpunch';
+  if (n % 10 === 0) return 'roundhouse';
+  if (n % 6 === 0) return 'uppercut';
+  const set = power >= 3 ? HEAVY : power >= 2 ? MED : LIGHT;
+  return set[n % set.length];
 }
 
-function stepFighter(f, dt, foe, world) {
-  fighterClock += dt / 2;
-  if (f.superOffWhenIdle && f.queue && f.queue.length === 0 && f.state === 'idle') { f.superOn = false; f.superOffWhenIdle = false; }
-  const gap = Math.abs(foe.x - f.x);
-  // ── 공중(띄워졌을 때) ──
-  if (f.state === 'air' || f.y > 0 || f.vy > 0) {
-    f.vy -= GRAV * dt; f.y = Math.max(0, f.y + f.vy * dt);
-    if (f.state === 'air') mix(f.pose, REACT.air, Math.min(1, dt * 14), f.pose);
-    if (f.y <= 0 && f.vy < 0) {
-      f.y = 0; f.vy = 0;
-      if (f.state === 'air') { f.state = 'down'; f.downT = 0; world.land(f); }
-    }
+// ---- 그림 불러오기 ----
+const cache = new Map();
+function img(url) {
+  let p = cache.get(url);
+  if (!p) { const im = new Image(); im.src = url; p = im.decode().then(() => im).catch(() => null); cache.set(url, p); }
+  return p;
+}
+const POSES = ['idle', 'idle2', 'punch', 'kick', 'hurt', 'down', 'win', 'upper', 'sweep', 'guard', 'air', 'charge'];
+async function loadFighter(id) {
+  const meta = SPR.fighters[id];
+  const set = {};
+  await Promise.all(POSES.map(async p => { if (meta[p]) set[p] = { im: await img(`${BASE}f/${id}/${p}.png`), ...meta[p] }; }));
+  return set;
+}
+/** 흰 실루엣(맞는 순간 번쩍) */
+const whiteCache = new WeakMap();
+function white(im) {
+  let c = whiteCache.get(im);
+  if (!c) {
+    c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+    const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+    g.drawImage(im, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    whiteCache.set(im, c);
   }
-  // ── 쓰러짐 → 일어나기 ──
-  if (f.state === 'down') {
-    f.downT += dt;
-    mix(f.pose, REACT.down, Math.min(1, dt * 16), f.pose);
-    if (!f.ko && f.downT > 0.75) { play(f, { dur: 0.42, keys: [[0, REACT.down], [0.2, { ...GUARD, cr: 0.3, bow: 0.4 }, 'out'], [0.42, GUARD, 'io']] }, 'getup'); }
-  }
-  // ── 키프레임 동작 ──
-  if (f.clip && (f.state === 'attack' || f.state === 'react' || f.state === 'getup' || f.state === 'win')) {
-    f.t += dt;
-    const target = sample(f.clip, f.t, blank());
-    f.blendT = Math.min(1, f.blendT + dt / BLEND);
-    mix(f.from, target, f.blendT, f.pose);
-    // 앞으로 파고들기 (상대와 최소 간격 유지)
-    if (f.state === 'attack' && f.clip.go && f.t < f.clip.dur * 0.5) {
-      const step = (f.clip.go * FH / (f.clip.dur * 0.5)) * dt;
-      if (gap - step > FH * 0.36) f.x += f.dir * step;
-    }
-    // 타격 순간
-    const h = f.clip.hit;
-    if (h && !f.hitDone && f.t >= h.t) { f.hitDone = true; world.hit(f, foe, h, f.clip); }
-    if (!f.clip.loop && f.t >= f.clip.dur) {
-      if (f.queue.length) startNext(f, foe);
-      else { f.state = 'idle'; f.clip = null; }
-    }
-  }
-  // ── 서 있기: 숨 쉬듯 출렁, 상대와 알맞은 간격으로 걷기 ──
-  if (f.state === 'idle') {
-    if (f.queue.length) startNext(f, foe);
-    else {
-      const ideal = FH * 0.8, d = gap - ideal;   // 공격 사거리 가까이 붙어 있어야 입력 즉시 때린다
-      let mv = 0;
-      if (f.enter <= 0 && Math.abs(d) > 3) mv = Math.sign(d) * 38;
-      if (f.enter > 0) { f.x += f.dir * 70 * dt; if (Math.abs(f.x - f.home) < 4 || (f.dir < 0 ? f.x < f.home : f.x > f.home)) f.enter = 0; }
-      else if (mv) f.x += f.dir * mv * dt;
-      f.walk += (Math.abs(mv) > 0 || f.enter > 0 ? dt * 6 : 0);
-      const bob = Math.sin(fighterClock * 9 + f.home) * 0.018;
-      const tgt = { ...GUARD, cr: GUARD.cr + 0.02 + bob, h: [GUARD.h[0], GUARD.h[1] + bob * 0.6, GUARD.h[2], GUARD.h[3] + bob * 0.6] };
-      if (f.walk && (Math.abs(mv) > 0 || f.enter > 0)) { const w = Math.sin(f.walk); tgt.f = [0.15 + w * 0.08, Math.max(0, w) * 0.05, -0.17 - w * 0.06, Math.max(0, -w) * 0.05]; }
-      mix(f.pose, tgt, Math.min(1, dt * 12), f.pose);
-    }
-  }
-  // 밀려남
-  if (f.vx) { f.x += f.vx * dt; f.vx *= Math.pow(0.0008, dt); if (Math.abs(f.vx) < 2) f.vx = 0; }
-  f.x = Math.max(LEFT, Math.min(RIGHT, f.x));
+  return c;
 }
 
-function startNext(f, foe) {
-  const name = f.queue.shift();
-  const clip = MOVES[name];
-  // 너무 멀면 먼저 대시
-  if (name !== 'dash' && name !== 'parry' && Math.abs(foe.x - f.x) > FH * (0.75 + (clip.go || 0))) { f.queue.unshift(name); play(f, MOVES.dash, 'attack'); return; }
-  play(f, clip, 'attack');
-}
-
-
-// ---- 그리기: 인체 키트가 내놓는 사각형들을 캔버스에 ----
-const hex = new Map();
-const css = (c) => { let v = hex.get(c); if (!v) { v = '#' + (c >>> 0).toString(16).padStart(6, '0').slice(-6); hex.set(c, v); } return v; };
-function figureCanvas() { const c = document.createElement('canvas'); c.width = 200; c.height = 200; return c; }
-/** 파이터 한 명을 자기 캔버스(200×200, 발끝 (100,190))에 그린다 */
-function paintFighter(f) {
-  const p = f.R.pose, q = f.pose;
-  p.legs = f.state === 'down' ? 'sit' : 'free';
-  p.turn = f.dir;
-  for (let i = 0; i < 4; i++) { p.hands[i] = q.h[i] * FH; p.feet[i] = f.state === 'down' ? NaN : q.f[i] * FH; }
-  if (f.state !== 'down') { p.feet[1] = Math.max(0, p.feet[1]); p.feet[3] = Math.max(0, p.feet[3]); }
-  p.bow = q.bow; p.lean = q.lean; p.nod = q.nod; p.crouch = q.cr * FH; p.air = q.air * FH;
-  p.blink = f.state === 'react' || f.state === 'air' || f.state === 'down' ? 1 : 0;
-  f.R.build();
-  const g = f.cv.getContext('2d');
-  g.clearRect(0, 0, 200, 200);
-  const white = f.flashT > 0;
-  const batch = { style() {}, rect(x, y, w, h, c) { g.fillStyle = white ? '#ffffff' : css(c); g.fillRect(x, y, w, h); } };
-  f.R.draw({ batch, fx: null, time: 0 }, 100, 190);
-  // 초롱불 쪽 테두리가 따뜻하게 (몸에만)
-  g.globalCompositeOperation = 'source-atop';
-  const side = f.x < W / 2 ? -1 : 1;
-  const grad = g.createLinearGradient(100 + side * 40, 0, 100, 0);
-  grad.addColorStop(0, 'rgba(255,140,60,0.32)'); grad.addColorStop(1, 'rgba(255,140,60,0)');
-  g.fillStyle = grad; g.fillRect(0, 0, 200, 200);
-  g.globalCompositeOperation = 'source-over';
+function makeFighter(id, set, x, dir) {
+  return { id, set, x, home: x, dir, y: 0, vx: 0, vy: 0, state: 'idle', move: null, mi: 0, mt: 0, queue: [], pose: 'idle', prev: null, prevT: 0,
+    combo: 0, ko: false, koNext: false, downT: 0, reactT: 0, flashT: 0, enter: 0, walk: 0, crit: false, superOn: false };
 }
 
 export async function mountArena(canvas) {
-  const ctx = canvas.getContext('2d');
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
   canvas.width = W; canvas.height = H;
   ctx.imageSmoothingEnabled = false;
-  const bg = new Image(); bg.src = STAGE_URL;
-  await bg.decode().catch(() => {});
-  let me, foe, foeIdx = 0, freeze = 0, slow = 0, dim = 0, heat = 0, time = 0, raf = 0, last = 0, acc = 0, running = false;
+  const bgs = {};
+  await Promise.all(STAGES.map(async s => { bgs[s.bg] = await img(`${BASE}bg/${s.bg}.png`); }));
+  const sets = {};
+  const getSet = async id => (sets[id] ||= await loadFighter(id));
+  let myId = 'c1', foeIds = ROSTER.filter(r => r.id !== myId).map(r => r.id);
+  await getSet(myId); await getSet(foeIds[0]);
+
+  let me, foe, stage = STAGES[0], foeIdx = 0, freeze = 0, slow = 0, dim = 0, heat = 0, time = 0, raf = 0, last = 0, acc = 0, running = false, shakeT = 0;
   const hooks = { onHit: null, onLand: null };
   const parts = [], flashes = [], ghosts = [];
-  const rain = Array.from({ length: 90 }, (_, i) => ({ x: (i * 97) % W, y: (i * 53) % H, v: 300 + (i % 7) * 25 }));
-  const reset = () => {
-    me = makeFighter({ x: 140, dir: 1, top: GI, legs: GI, name: 'me', band: RED });
-    foe = makeFighter({ x: 244, dir: -1, ...FOES[foeIdx % FOES.length] });
-    me.cv = figureCanvas(); foe.cv = figureCanvas();
-    parts.length = 0; flashes.length = 0; ghosts.length = 0; slow = 0; dim = 0;
-  };
+  const weather = Array.from({ length: 90 }, (_, i) => ({ x: (i * 97) % W, y: (i * 53) % H, v: 0.6 + (i % 7) / 10, p: i * 1.7 }));
   const flash = (x, y, color, i, r, life) => flashes.push({ x, y, color, i, r, life, max: life });
   const burst = (x, y, n, dir, kind) => {
     for (let k = 0; k < n; k++) {
@@ -182,96 +101,223 @@ export async function mountArena(canvas) {
       parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: kind === 'dust' ? 0.5 + Math.random() * 0.3 : 0.12 + Math.random() * 0.2, t: 0, kind });
     }
   };
+  const reset = () => {
+    me = makeFighter(myId, sets[myId], 140, 1);
+    foe = makeFighter(foeIds[foeIdx % foeIds.length], sets[foeIds[foeIdx % foeIds.length]], 244, -1);
+    stage = STAGES[foeIdx % STAGES.length];
+    parts.length = 0; flashes.length = 0; ghosts.length = 0; slow = 0; dim = 0;
+  };
 
-  // 타격 판정 — 맞는 쪽 반응, 불꽃, 섬광, 멈춤
+  const spr = (f) => f.set[f.pose] || f.set.idle;
+  const reach = (f, pose) => { const s = f.set[pose] || f.set.idle; return (s.w - s.ax); };
+  const bodyHalf = (f) => { const s = f.set.idle; return Math.min(s.ax, s.w - s.ax) * 0.7; };
+
+  function setPose(f, p) { if (f.pose !== p) { f.prev = f.pose; f.prevT = 0.06; f.pose = p; } }
+  function startMove(f, name) {
+    const mv = MOVES[name];
+    const hitFrame = mv.find(fr => fr.hit);
+    const other = f === me ? foe : me;
+    if (name !== 'dash' && name !== 'parry' && hitFrame) {
+      const r = reach(f, hitFrame.pose) + (hitFrame.go || 0) + bodyHalf(other);
+      if (Math.abs(other.x - f.x) > r) { f.queue.unshift(name); name = 'dash'; }
+    }
+    f.state = 'attack'; f.move = MOVES[name]; f.moveName = name; f.mi = 0; f.mt = 0; f.hitDone = false;
+    setPose(f, f.move[0].pose);
+  }
+
   const world = {
-    hit(att, def, h, clip) {
-      if (att === me && clip === MOVES.finisher && def.koOnFinisher) { def.koOnFinisher = false; def.koNext = true; }
-      const hy = FLOOR - def.y - FH * (h.kind === 'low' ? 0.18 : h.kind === 'mid' ? 0.5 : 0.78);
-      const hx = def.x - def.dir * FH * 0.12;
+    hit(att, def, h) {
+      if (att === me && att.moveName === 'finisher' && def.koOnFinisher) { def.koOnFinisher = false; def.koNext = true; }
+      const ds = def.set.idle.h;
+      const hy = FLOOR() - def.y - ds * (h.kind === 'low' ? 0.18 : h.kind === 'mid' ? 0.5 : 0.8);
+      const hx = def.x - def.dir * bodyHalf(def) * 0.6;
       const big = h.big || att.crit || def.koNext;
-      if (def.koNext) {
-        def.ko = true; def.koNext = false; def.state = 'air'; def.vy = 330; def.vx = att.dir * 150; slow = 1.1;
-      } else if (h.kind === 'launch' || h.kind === 'down') {
-        def.state = 'air'; def.vy = h.kind === 'launch' ? 300 : 200; def.vx = att.dir * (h.kind === 'down' ? 140 : 40);
-      } else if (def.state === 'air' || def.y > 0) {
-        def.state = 'air'; def.vy = 190; def.vx = att.dir * 30;
-      } else {
-        play(def, REACT[h.kind] || REACT.high, 'react'); def.vx = att.dir * (h.push || 0.08) * FH * 9;
-      }
+      if (def.koNext) { def.ko = true; def.koNext = false; def.state = 'air'; def.vy = 330; def.vx = att.dir * 150; slow = 1.1; setPose(def, 'air'); }
+      else if (h.kind === 'launch' || h.kind === 'down') { def.state = 'air'; def.vy = h.kind === 'launch' ? 300 : 200; def.vx = att.dir * (h.kind === 'down' ? 140 : 40); setPose(def, 'air'); }
+      else if (def.state === 'air' || def.y > 0) { def.state = 'air'; def.vy = 190; def.vx = att.dir * 30; }
+      else { def.state = 'react'; def.reactT = 0.24; setPose(def, 'hurt'); def.vx = att.dir * (h.push || 0.8) * 90; def.move = null; if (def === foe) def.queue.length = 0; }
       if ((def.x <= LEFT + 2 || def.x >= RIGHT - 2) && def.vx) att.vx = -att.dir * 60;
       def.flashT = big ? 0.07 : 0.04;
       burst(hx, hy, big ? 40 : 18, att.dir, 'spark');
       flash(hx, hy, big ? '255,214,122' : '255,255,255', big ? 1 : 0.75, big ? 90 : 55, big ? 0.28 : 0.13);
       freeze = Math.max(freeze, big ? 0.13 : 0.06);
+      if (big) shakeT = Math.max(shakeT, 0.25);
       if (hooks.onHit) hooks.onHit(att === me ? 'me' : 'foe', h, big);
     },
     land(f) {
-      burst(f.x, FLOOR - 2, f.ko ? 26 : 14, 0, 'dust');
+      burst(f.x, FLOOR() - 2, f.ko ? 26 : 14, 0, 'dust');
+      if (f.ko) shakeT = 0.3;
       if (hooks.onLand) hooks.onLand(f === me ? 'me' : 'foe', f.ko);
     },
   };
+  const FLOOR = () => stage.floor;
+
+  function stepFighter(f, dt, other) {
+    const gap = Math.abs(other.x - f.x);
+    if (f.prevT > 0) f.prevT -= dt;
+    // 공중
+    if (f.state === 'air' || f.y > 0 || f.vy > 0) {
+      f.vy -= GRAV * dt; f.y = Math.max(0, f.y + f.vy * dt);
+      if (f.y <= 0 && f.vy < 0) { f.y = 0; f.vy = 0; if (f.state === 'air') { f.state = 'down'; f.downT = 0; setPose(f, 'down'); world.land(f); } }
+    }
+    if (f.state === 'down') {
+      f.downT += dt;
+      if (!f.ko && f.downT > 0.55) { f.state = 'getup'; f.reactT = 0.22; setPose(f, 'idle2'); }
+    }
+    if (f.state === 'getup' || f.state === 'react' || f.state === 'block') {
+      f.reactT -= dt;
+      if (f.reactT <= 0) { f.state = 'idle'; setPose(f, 'idle'); }
+    }
+    if (f.state === 'attack' && f.move) {
+      const fr = f.move[f.mi];
+      f.mt += dt;
+      if (fr.go) { const k = Math.min(1, dt / Math.max(0.05, fr.t)); f.x += f.dir * fr.go * k; if (fr.dash && Math.random() < 0.6) ghosts.push(ghostOf(f, 0.35)); }
+      if (fr.hit && !f.hitDone) {
+        f.hitDone = true;
+        const r = reach(f, fr.pose) + (fr.go || 0) + bodyHalf(other) + 8;
+        if (gap <= r && other.state !== 'down' && !other.gone) world.hit(f, other, fr.hit);
+      }
+      if (f.mt >= fr.t) {
+        f.mt = 0; f.mi++; f.hitDone = false;
+        if (f.mi >= f.move.length) { f.move = null; f.state = 'idle'; setPose(f, 'idle'); }
+        else setPose(f, f.move[f.mi].pose);
+      }
+    }
+    if (f.state === 'win') setPose(f, 'win');
+    if (f.state === 'idle') {
+      if (f.queue.length && !other.gone) startMove(f, f.queue.shift());
+      else {
+        const ideal = reach(f, 'punch') + bodyHalf(other) - 4;
+        const d = gap - ideal;
+        let mv = 0;
+        if (f.enter > 0) { f.x += f.dir * 80 * dt; if (f.dir < 0 ? f.x <= f.home : f.x >= f.home) f.enter = 0; mv = 1; }
+        else if (Math.abs(d) > 4) { mv = Math.sign(d) * 42; f.x += f.dir * mv * dt; }
+        f.walk += mv ? dt : 0;
+        // 숨쉬기: 두 자세를 번갈아 (오락실 격투게임처럼 또박또박)
+        const beat = Math.floor((time + (f.dir > 0 ? 0 : 0.17)) / (mv ? 0.13 : 0.32)) % 2;
+        setPose(f, beat ? 'idle2' : 'idle');
+      }
+    }
+    if (f.vx) { f.x += f.vx * dt; f.vx *= Math.pow(0.0008, dt); if (Math.abs(f.vx) < 2) f.vx = 0; }
+    f.x = Math.max(LEFT, Math.min(RIGHT, f.x));
+    if (f.flashT > 0) f.flashT -= dt;
+  }
+  const ghostOf = (f, a) => ({ s: spr(f), x: f.x, y: f.y, dir: f.dir, a });
 
   function step(dt) {
     time += dt;
     for (const f of flashes) f.life -= dt;
     for (let i = flashes.length - 1; i >= 0; i--) if (flashes[i].life <= 0) flashes.splice(i, 1);
-    for (const r of rain) { r.y += r.v * dt; r.x -= r.v * 0.12 * dt; if (r.y > H) { r.y -= H + 10; r.x = Math.random() * W; } if (r.x < 0) r.x += W; }
+    stepWeather(dt);
+    if (shakeT > 0) shakeT -= dt;
     if (freeze > 0) { freeze -= dt; return; }
     let d = dt;
     if (slow > 0) { slow -= dt; d = dt * 0.3; }
-    stepFighter(me, d, foe, world); stepFighter(foe, d, me, world);
-    for (const f of [me, foe]) if (f.flashT > 0) f.flashT -= d;
+    stepFighter(me, d, foe); stepFighter(foe, d, me);
     for (const p of parts) { p.t += d; p.x += p.vx * d; p.y += p.vy * d; p.vy += (p.kind === 'dust' ? 60 : 300) * d; p.vx *= Math.pow(p.kind === 'dust' ? 0.05 : 0.02, d); }
     for (let i = parts.length - 1; i >= 0; i--) if (parts[i].t >= parts[i].life) parts.splice(i, 1);
     dim += ((me.superOn ? 1 : 0) - dim) * Math.min(1, d * 10);
-    if (me.superOn && Math.random() < 0.5) ghosts.push({ img: snapshot(me), x: me.x, y: me.y, a: 0.45 });
-    for (const g of ghosts) g.a -= d * 2.2;
+    if (me.superOn && me.state === 'attack' && Math.random() < 0.5) ghosts.push(ghostOf(me, 0.45));
+    if (me.superOn && me.state === 'idle' && !me.queue.length) me.superOn = false;
+    for (const g of ghosts) g.a -= d * 2.4;
     while (ghosts.length && ghosts[0].a <= 0) ghosts.shift();
   }
-  function snapshot(f) { const c = figureCanvas(); c.getContext('2d').drawImage(f.cv, 0, 0); return c; }
+  function stepWeather(dt) {
+    for (const r of weather) {
+      if (stage.weather === 'rain') { r.y += 330 * r.v * dt; r.x -= 40 * r.v * dt; if (r.y > H) { r.y -= H + 10; r.x = Math.random() * W; } }
+      else if (stage.weather === 'petal') { r.y += 18 * r.v * dt; r.x += (12 + Math.sin(time * 2 + r.p) * 14) * dt; if (r.y > H) { r.y = -4; r.x = Math.random() * W; } }
+      else { r.x += Math.sin(time * 0.7 + r.p) * 6 * dt; r.y += Math.cos(time * 0.9 + r.p) * 5 * dt; }
+      if (r.x < 0) r.x += W; if (r.x > W) r.x -= W;
+    }
+  }
+
+  // ---- 그리기 ----
+  function drawSprite(s, x, y, dir, alpha = 1, whiteOut = false) {
+    if (!s || !s.im) return;
+    const im = whiteOut ? white(s.im) : s.im;
+    const dx = Math.round(dir > 0 ? x - s.ax : x - (s.w - s.ax));
+    const dy = Math.round(FLOOR() - s.h - (s.lift || 0) - y);
+    ctx.globalAlpha = alpha;
+    if (dir > 0) ctx.drawImage(im, dx, dy);
+    else { ctx.save(); ctx.translate(dx + s.w, dy); ctx.scale(-1, 1); ctx.drawImage(im, 0, 0); ctx.restore(); }
+    ctx.globalAlpha = 1;
+  }
+  function drawFighter(f) {
+    if (f.gone) return;
+    const s = spr(f);
+    const dy = f.move && f.move[f.mi] && f.move[f.mi].dy ? -f.move[f.mi].dy : 0;
+    // 자세가 바뀐 직후 앞 자세를 살짝 겹쳐 움직임이 이어 보이게
+    if (f.prev && f.prevT > 0 && f.state === 'attack') drawSprite(f.set[f.prev], f.x, f.y, f.dir, 0.35 * (f.prevT / 0.06));
+    drawSprite(s, f.x, f.y + dy, f.dir, 1, f.flashT > 0);
+  }
 
   function draw() {
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-    if (bg.complete && bg.naturalWidth) ctx.drawImage(bg, 0, 0, W, H); else { ctx.fillStyle = '#1c2244'; ctx.fillRect(0, 0, W, H); }
-    // 초롱불 빛 (깜박임) — 더하기 합성
-    const fl = 1 + Math.sin(time * 23) * 0.06 + Math.sin(time * 7.1) * 0.05;
-    ctx.globalCompositeOperation = 'lighter';
-    for (const L of LANTERNS) glow(L.x, L.y, 70 * fl, '255,130,50', 0.22 * fl * (1 - dim * 0.7) * (1 + heat * 0.5));
+    ctx.save();
+    if (shakeT > 0) ctx.translate(Math.round((Math.random() - 0.5) * 6 * shakeT * 4), Math.round((Math.random() - 0.5) * 4 * shakeT * 4));
     ctx.globalCompositeOperation = 'source-over';
-    paintFighter(me); paintFighter(foe);
-    // 젖은 돌바닥에 비친 모습
-    ctx.save(); ctx.beginPath(); ctx.rect(0, FLOOR, W, H - FLOOR); ctx.clip();
-    for (const f of [foe, me]) { ctx.globalAlpha = 0.2; ctx.save(); ctx.translate(Math.round(f.x) - 100, FLOOR + 190 + Math.round(f.y)); ctx.scale(1, -1); ctx.drawImage(f.cv, 0, 0); ctx.restore(); }
-    ctx.restore(); ctx.globalAlpha = 1;
+    const bg = bgs[stage.bg];
+    if (bg) ctx.drawImage(bg, 0, 0, W, H); else { ctx.fillStyle = '#1c2244'; ctx.fillRect(0, 0, W, H); }
+    // 무대 빛 (깜박임) — 더하기 합성
+    const fl = 1 + Math.sin(time * 23) * 0.05 + Math.sin(time * 7.1) * 0.05;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [x, y, r, c, a] of stage.lights) glow(x, y, r * fl, c, a * fl * (1 - dim * 0.7) * (1 + heat * 0.4));
+    ctx.globalCompositeOperation = 'source-over';
+    // 젖은 바닥 반사
+    if (stage.wet) {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, FLOOR(), W, H - FLOOR()); ctx.clip();
+      for (const f of [foe, me]) {
+        const s = spr(f); if (!s || f.gone) continue;
+        ctx.globalAlpha = 0.18; ctx.save();
+        ctx.translate(Math.round(f.dir > 0 ? f.x - s.ax : f.x + s.ax), FLOOR() * 2 + Math.round(f.y) - (s.lift || 0)); ctx.scale(f.dir, -1);
+        ctx.drawImage(s.im, 0, 0); ctx.restore();
+      }
+      ctx.restore(); ctx.globalAlpha = 1;
+    }
     // 그림자
-    for (const f of [me, foe]) { const k = Math.max(0.3, 1 - f.y / 120); ctx.fillStyle = `rgba(5,4,12,${0.45 * k})`; ctx.beginPath(); ctx.ellipse(Math.round(f.x), FLOOR, 26 * k, 4, 0, 0, Math.PI * 2); ctx.fill(); }
-    // 잔상 (필살기)
-    for (const g of ghosts) { ctx.globalAlpha = Math.max(0, g.a); ctx.drawImage(g.img, Math.round(g.x) - 100, FLOOR - 190 - Math.round(g.y)); }
-    ctx.globalAlpha = 1;
+    for (const f of [me, foe]) {
+      if (f.gone) continue;
+      const k = Math.max(0.3, 1 - f.y / 120), r = f.set.idle.w * 0.42;
+      ctx.fillStyle = `rgba(5,4,12,${0.42 * k})`; ctx.beginPath(); ctx.ellipse(Math.round(f.x), FLOOR(), r * k, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const g of ghosts) drawSprite(g.s, g.x, g.y, g.dir, Math.max(0, g.a) * 0.8);
     const order = me.state === 'attack' ? [foe, me] : [me, foe];
-    for (const f of order) { if (f.gone) continue; ctx.drawImage(f.cv, Math.round(f.x) - 100, FLOOR - 190 - Math.round(f.y)); }
-    // 비
-    ctx.strokeStyle = 'rgba(170,184,235,0.35)'; ctx.lineWidth = 1; ctx.beginPath();
-    for (const r of rain) { ctx.moveTo(Math.round(r.x) + 0.5, Math.round(r.y)); ctx.lineTo(Math.round(r.x - 1) + 0.5, Math.round(r.y + 5)); }
-    ctx.stroke();
+    for (const f of order) drawFighter(f);
+    // 무대 빛이 몸에 닿는 쪽 (따뜻한 테두리) — 몸 위에만 살짝
+    ctx.globalCompositeOperation = 'lighter';
+    for (const f of [me, foe]) if (!f.gone) glow(f.x + (stage.keyX < f.x ? -12 : 12), FLOOR() - f.set.idle.h * 0.6 - f.y, 34, stage.key, 0.06);
+    ctx.globalCompositeOperation = 'source-over';
+    drawWeather();
     // 불꽃·먼지
     for (const p of parts) {
       const k = 1 - p.t / p.life;
-      if (p.kind === 'dust') { ctx.fillStyle = `rgba(150,148,165,${0.6 * k})`; ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 2); }
-      else { ctx.fillStyle = k > 0.6 ? '#ffffff' : k > 0.3 ? '#ffe48a' : '#ff8a3a'; const len = 3; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.vx > 0 ? len : -len, 1); ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1); }
+      if (p.kind === 'dust') { ctx.fillStyle = `rgba(170,160,150,${0.6 * k})`; ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 2); }
+      else { ctx.fillStyle = k > 0.6 ? '#ffffff' : k > 0.3 ? '#ffe48a' : '#ff8a3a'; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.vx > 0 ? 3 : -3, 1); ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1); }
     }
-    // 섬광
     ctx.globalCompositeOperation = 'lighter';
     for (const f of flashes) glow(f.x, f.y, f.r, f.color, f.i * (f.life / f.max));
     ctx.globalCompositeOperation = 'source-over';
     // 필살기: 어두워지고 나에게만 조명
     if (dim > 0.02) {
-      ctx.fillStyle = `rgba(4,3,10,${0.62 * dim})`; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = `rgba(4,3,10,${0.62 * dim})`; ctx.fillRect(-8, -8, W + 16, H + 16);
       ctx.globalCompositeOperation = 'lighter';
-      glow(me.x, FLOOR - FH * 0.6 - me.y, 110, '255,190,110', 0.5 * dim);
+      glow(me.x, FLOOR() - me.set.idle.h * 0.6 - me.y, 110, '255,190,110', 0.5 * dim);
       ctx.globalCompositeOperation = 'source-over';
-      const order2 = [foe, me]; for (const f of order2) ctx.drawImage(f.cv, Math.round(f.x) - 100, FLOOR - 190 - Math.round(f.y));
+      for (const g of ghosts) drawSprite(g.s, g.x, g.y, g.dir, Math.max(0, g.a) * 0.8);
+      drawFighter(foe); drawFighter(me);
+    }
+    ctx.restore();
+  }
+  function drawWeather() {
+    if (stage.weather === 'rain') {
+      ctx.strokeStyle = 'rgba(170,184,235,0.35)'; ctx.lineWidth = 1; ctx.beginPath();
+      for (const r of weather) { ctx.moveTo(Math.round(r.x) + 0.5, Math.round(r.y)); ctx.lineTo(Math.round(r.x - 1) + 0.5, Math.round(r.y + 5)); }
+      ctx.stroke();
+    } else if (stage.weather === 'petal') {
+      for (let i = 0; i < 40; i++) { const r = weather[i]; ctx.fillStyle = i % 3 ? '#ffc0d4' : '#ff9ab8'; ctx.fillRect(Math.round(r.x), Math.round(r.y), 2, 1 + (Math.sin(time * 6 + r.p) > 0 ? 1 : 0)); }
+    } else {
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 22; i++) { const r = weather[i]; const a = 0.5 + Math.sin(time * 3 + r.p) * 0.5; if (r.y < 60 || r.y > 200) continue; ctx.fillStyle = `rgba(255,230,120,${a * 0.8})`; ctx.fillRect(Math.round(r.x), Math.round(r.y), 1, 1); glow(r.x, r.y, 5, '255,220,100', a * 0.25); }
+      ctx.globalCompositeOperation = 'source-over';
     }
   }
   function glow(x, y, r, rgb, a) {
@@ -297,6 +343,15 @@ export async function mountArena(canvas) {
 
   const api = {
     hooks,
+    ROSTER,
+    /** 내 캐릭터를 고르고 상대 순서를 정한다 (판 시작 전에) */
+    async setRoster(id) {
+      myId = SPR.fighters[id] ? id : 'c1';
+      foeIds = ROSTER.filter(r => r.id !== myId).map(r => r.id);
+      await getSet(myId); await getSet(foeIds[0]);
+      getSet(foeIds[1]); getSet(foeIds[2]);
+    },
+    foeName(i) { const id = foeIds[i % foeIds.length]; return (ROSTER.find(r => r.id === id) || ROSTER[0]).name; },
     attack(power = 1, crit = false) {
       if (foe.ko || me.ko) return null;
       me.combo++;
@@ -307,18 +362,16 @@ export async function mountArena(canvas) {
     },
     superArt(ko = false) {
       me.queue.length = 0;
-      me.queue.push('jab', 'straight', 'hook', 'body', 'jab', 'straight', 'finisher');
+      me.queue.push('jab', 'straight', 'hook', 'body', 'jab', 'highkick', 'finisher');
       me.superOn = true; me.crit = true;
       if (ko) foe.koOnFinisher = true;
-      const f = me;   // 그 판의 파이터만 끈다
-      setTimeout(() => { if (f === me && f.queue.length === 0) f.superOn = false; else if (f === me) f.superOffWhenIdle = true; }, 2300);
     },
     comboReset() { me.combo = 0; },
     parry() {
-      me.queue.length = 0; play(me, MOVES.parry, 'attack');
-      foe.queue.length = 0; play(foe, REACT.stagger, 'react'); foe.vx = foe.dir * -60;
-      flash(me.x + me.dir * 30, FLOOR - FH * 0.9, '160,220,255', 1, 90, 0.25); freeze = 0.12;
-      burst(me.x + me.dir * 30, FLOOR - FH * 0.9, 26, me.dir, 'spark');
+      me.queue.length = 0; me.state = 'attack'; me.move = MOVES.parry; me.moveName = 'parry'; me.mi = 0; me.mt = 0; setPose(me, 'guard');
+      foe.queue.length = 0; foe.move = null; foe.state = 'react'; foe.reactT = 0.3; setPose(foe, 'hurt'); foe.vx = foe.dir * -60;
+      flash(me.x + me.dir * 26, FLOOR() - me.set.idle.h * 0.8, '160,220,255', 1, 90, 0.25); freeze = 0.12;
+      burst(me.x + me.dir * 26, FLOOR() - me.set.idle.h * 0.8, 26, me.dir, 'spark');
     },
     enemyCombo(n = 2) {
       if (foe.ko) return;
@@ -331,19 +384,28 @@ export async function mountArena(canvas) {
     lose() { me.koNext = true; foe.queue.length = 0; foe.queue.push('roundhouse'); },
     spawn(i) {
       foeIdx = i;
-      foe = makeFighter({ x: W + 30, dir: -1, ...FOES[i % FOES.length] }); foe.cv = figureCanvas();
-      foe.home = 244; foe.enter = 1;
-      me.queue.length = 0; me.combo = 0;
-      if (me.state === 'win') { me.state = 'idle'; me.clip = null; }
+      const id = foeIds[i % foeIds.length];
+      const go = () => {
+        foe = makeFighter(id, sets[id], W + 40, -1); foe.home = 244; foe.enter = 1;
+        stage = STAGES[i % STAGES.length];
+        me.queue.length = 0; me.combo = 0; me.ko = false;
+        if (me.state === 'win') { me.state = 'idle'; setPose(me, 'idle'); }
+        me.x = 140;
+      };
+      if (sets[id]) go(); else getSet(id).then(go);
+      getSet(foeIds[(i + 1) % foeIds.length]);
     },
-    win() { play(me, MOVES.win, 'win'); },
+    win() { me.state = 'win'; me.queue.length = 0; me.move = null; setPose(me, 'win'); },
     hitstop(ms) { freeze = Math.max(freeze, ms / 1000); },
     setHeat(v) { heat = v; },
     reset() { foeIdx = 0; reset(); time = 0; running = true; last = 0; fit(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); },
     pause() { running = false; cancelAnimationFrame(raf); },
     fit,
-    pos(who = 'foe') { const f = who === 'me' ? me : foe; return { x: f.x, y: FLOOR - FH * 0.75 - f.y, W, H }; },
+    pos(who = 'foe') { const f = who === 'me' ? me : foe; return { x: f.x, y: FLOOR() - f.set.idle.h * 0.75 - f.y, W, H }; },
     state(who = 'foe') { return (who === 'me' ? me : foe).state; },
   };
   return api;
 }
+
+/** 캐릭터 고르기 화면용: 대기 자세 그림 주소 */
+export const portraitURL = (id) => `${BASE}f/${id}/idle.png`;

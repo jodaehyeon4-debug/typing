@@ -42,7 +42,7 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 
 /* ───── 로그인 ───── */
 #scr-login { align-items: center; justify-content: flex-start; padding-left: 8vw; }
-.login-art { position: absolute; inset: 0; background: url(https://d8j0ntlcm91z4.cloudfront.net/user_3MlNwCOz1ZnAWmZRczjmse5F8by/hf_20261209_000912_354ccd6a-da3a-45f2-8e38-47db600bdc71.png) center/cover; image-rendering: pixelated; }
+.login-art { position: absolute; inset: 0; background: url(../assets/px/bg/school.png) center/cover; image-rendering: pixelated; }
 .login-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(12,13,17,.92) 0%, rgba(12,13,17,.7) 40%, rgba(12,13,17,0) 70%); }
 .login-box { position: relative; width: 420px; }
 .logo { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s10); font-weight: 400; }
@@ -73,9 +73,9 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 .mode-card::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(12,13,17,0) 30%, rgba(12,13,17,.94) 78%); }
 .mode-card:hover { transform: translateY(-4px); box-shadow: 0 0 0 2px var(--tx-1), inset 0 -6px 0 rgba(0,0,0,.35); }
 .mode-card:active { transform: translateY(0); }
-.mc-fight { background-image: url(../assets/fight_card.png); }
-.mc-race { background-image: url(https://d8j0ntlcm91z4.cloudfront.net/user_3MlNwCOz1ZnAWmZRczjmse5F8by/hf_20261209_000913_0bc31fcb-3aff-493a-9832-3ced688aef45.png); background-position: 30% 60%; }
-.mc-raid { background-image: url(https://d8j0ntlcm91z4.cloudfront.net/user_3MlNwCOz1ZnAWmZRczjmse5F8by/hf_20261209_000914_88e31257-a866-496e-9f90-82643192bdd0.png); }
+.mc-fight { background-image: url(../assets/px/bg/palace.png); }
+.mc-race { background-image: url(../assets/px/bg/river.png); background-position: 30% 60%; }
+.mc-raid { background-image: url(../assets/px/bg/shrine.png); }
 .mc-key { position: absolute; top: var(--s4); left: var(--s4); font-family: var(--f-pix-b); font-size: 15px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 6px;
   background: var(--ink-2); color: var(--tx-2); box-shadow: inset 0 -3px 0 rgba(0,0,0,.5), 0 0 0 1px var(--line-2); }
 .mc-tag { font-size: 13px; color: var(--tx-2); }
@@ -168,7 +168,7 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 
 /* ───── 낱말 격투 — 철권식 HUD, 무대는 픽셀 엔진 ───── */
 .f-view { position: absolute; inset: 0; background: #07070d; display: grid; place-items: center; }
-.f-view.fallback { background: #0a0b14 url(../assets/fight_card.png) center/contain no-repeat; image-rendering: pixelated; }
+.f-view.fallback { background: #0a0b14 url(../assets/px/bg/palace.png) center/contain no-repeat; image-rendering: pixelated; }
 .f-canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
 .f-dim { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 1; mix-blend-mode: multiply; }
 .f-dim.on { opacity: .55; }
@@ -218,11 +218,11 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 
 /* ───── 문장 레이싱 ───── */
 .mode-race { background: #0b0c1a; }
-.r-sky { position: absolute; left: 0; right: 0; top: 0; height: 100%; background: url(https://d8j0ntlcm91z4.cloudfront.net/user_3MlNwCOz1ZnAWmZRczjmse5F8by/hf_20261209_000913_0bc31fcb-3aff-493a-9832-3ced688aef45.png) 0 100% / auto 100% repeat-x; image-rendering: pixelated; }
-.r-road { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; background: #1b1c26; box-shadow: 0 -4px 0 #3b3a48; overflow: hidden; }
+.r-sky { position: absolute; left: 0; right: 0; top: 0; height: 100%; background: url(../assets/px/bg/river.png) 0 100% / auto 100% repeat-x; image-rendering: pixelated; }
+.r-road { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; background: transparent; overflow: hidden; }
 .r-lanes { position: absolute; inset: 0; background:
   repeating-linear-gradient(90deg, #d9d3b8 0 64px, transparent 64px 144px) 0 46% / 100% 6px no-repeat,
-  repeating-linear-gradient(90deg, #2a2b37 0 8px, #22232e 8px 16px); }
+  transparent; opacity: .5; }
 .r-flag { position: absolute; right: 6%; top: 0; bottom: 0; width: 32px; opacity: 0; background: repeating-conic-gradient(#fff 0 25%, #000 0 50%) 0 0 / 16px 16px; }
 .r-speedlines { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 4;
   background: repeating-linear-gradient(0deg, transparent 0 18px, rgba(255,255,255,.1) 18px 20px); animation: speedL .15s steps(2) infinite; }
@@ -284,7 +284,7 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 /* ───── 보스 레이드 — 위는 무대(픽셀), 아래는 긴 글 ───── */
 .mode-raid { background: #07050c; }
 .d-view { position: absolute; left: 0; right: 0; top: 0; bottom: 214px; display: grid; place-items: center; }
-.d-view.fallback { background: #120a1a url(../arena/raid.png) center/contain no-repeat; image-rendering: pixelated; }
+.d-view.fallback { background: #120a1a url(../assets/px/bg/shrine.png) center/contain no-repeat; image-rendering: pixelated; }
 .d-hud { position: absolute; top: var(--s3); left: 50%; transform: translateX(-50%); width: min(760px, 70vw); z-index: 5; }
 .d-bossname { font-family: var(--f-pix-b); font-size: 18px; color: #fff; text-shadow: 2px 2px 0 #000; margin-bottom: var(--s2); }
 .d-bossname small { font-family: var(--f-pix); font-size: 13px; color: #e8c8ff; margin-left: var(--s2); }
@@ -385,3 +385,17 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 
 /* 격투: 큰 글씨 알림이 위쪽 낱말·입력창을 가리지 않게 아래로 */
 .fx-layer[data-mode=fight] .banner { top: 60%; }
+
+/* 캐릭터 고르기 — 도트 그림은 정수배로, 칸은 키캡처럼 */
+.opt-row.fighters { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s2); }
+.opt-row.fighters button, .opt-row.classes button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--s2) var(--s1) var(--s2); }
+.opt-row.fighters button small { font-size: 11px; }
+.fpic { height: 96px; width: auto; image-rendering: pixelated; object-fit: contain; margin-bottom: 4px; }
+.opt-row.fighters .fpic { height: 72px; }
+.opt-row button:not(.on) .fpic { filter: saturate(.75) brightness(.9); }
+.boss-week { display: flex; align-items: center; gap: var(--s4); padding: var(--s3) var(--s4); border-radius: 10px; background: var(--ink-2); box-shadow: 0 0 0 1px var(--line-2); margin-bottom: var(--s3); }
+.boss-week img { height: 96px; image-rendering: pixelated; }
+.boss-week small { display: block; font-size: 12px; color: var(--tx-3); }
+.boss-week b { display: block; font-family: var(--f-pix-b); font-size: 22px; color: var(--acc); margin: 2px 0; }
+.boss-week span { font-size: 14px; color: var(--tx-2); }
+.hp-name small { font-family: var(--f-body, inherit); font-size: 12px; opacity: .75; margin-left: 4px; }
