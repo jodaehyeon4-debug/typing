@@ -1,15 +1,15 @@
 // 화면 흐름 — 로그인 → 로비 → 준비 → 게임 → 결과 → 순위
-import * as store from './store.js?v=12';
-import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js?v=12';
-import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js?v=12';
-import { bindShake, Particles, isCalm, setCalm } from './fx.js?v=12';
-import { computeAwards, levelOf, MODES } from './season.js?v=12';
-import { SHORT_SOURCES, longList } from './texts.js?v=12';
-import { Fight, preloadArena } from './modes/fight.js?v=12';
-import { ROSTER } from '../arena/roster.js?v=12';
-import { BOSSES, bossOfWeek } from '../arena/bosses.js?v=12';
-import { Race } from './modes/race.js?v=12';
-import { Raid, preloadRaid } from './modes/raid.js?v=12';
+import * as store from './store.js?v=13';
+import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js?v=13';
+import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js?v=13';
+import { bindShake, Particles, isCalm, setCalm } from './fx.js?v=13';
+import { computeAwards, levelOf, MODES } from './season.js?v=13';
+import { SHORT_SOURCES, longList } from './texts.js?v=13';
+import { Fight, preloadArena } from './modes/fight.js?v=13';
+import { ROSTER } from '../arena/roster.js?v=13';
+import { BOSSES, bossOfWeek } from '../arena/bosses.js?v=13';
+import { Race } from './modes/race.js?v=13';
+import { Raid, preloadRaid } from './modes/raid.js?v=13';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

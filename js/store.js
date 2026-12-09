@@ -1,6 +1,6 @@
 // 저장 계층 — Firebase(설정값이 있으면) 또는 이 기기 localStorage(연습 모드)
-import { firebaseConfig, TEACHER_EMAIL } from './firebase-config.js?v=12';
-import { seasonKeys } from './hangul.js?v=12';
+import { firebaseConfig, TEACHER_EMAIL } from './firebase-config.js?v=13';
+import { seasonKeys } from './hangul.js?v=13';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const LS_KEY = 'tadadak_v1';
