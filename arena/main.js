@@ -7,8 +7,8 @@ import {
   createApp, setFrame, withUrlEnv, STEP, bakeScene, blockoutScene, buildPalette, registerPalette, hexToLinear,
   createWind, createLife, createBiped, rampFrom, createParticles, createWeather,
   shapeOf, formOf, materialOf, paintSurface,
-} from './engine/pixelcore.js';
-import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js';
+} from './engine/pixelcore.js?v=3';
+import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js?v=3';
 
 const [W, H] = plan.size;
 setFrame(W, H);
