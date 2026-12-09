@@ -1,9 +1,9 @@
 // 문장 레이싱 — 빨리 칠수록 가속, 틀림없이 끝내면 니트로
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=15';
-import { TypingInput } from '../input.js?v=15';
-import { shortDeck, driftDeck } from '../texts.js?v=15';
-import { sfx, bgmPlay, bgmStop, engineStart, engineSpeed, engineStop } from '../sfx.js?v=15';
-import { shake, flash, floatText, banner, isStopped } from '../fx.js?v=15';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=16';
+import { TypingInput } from '../input.js?v=16';
+import { shortDeck, driftDeck } from '../texts.js?v=16';
+import { sfx, bgmPlay, bgmStop, engineStart, engineSpeed, engineStop } from '../sfx.js?v=16';
+import { shake, flash, floatText, banner, isStopped } from '../fx.js?v=16';
 
 // 코스: 직선 2문장 → 드리프트 구간 3문장(20초 안에 연속으로!) → 직선 2문장
 const DRIFT_SEC = 20, DRIFT_N = 3;
@@ -269,7 +269,7 @@ export class Race {
     setTimeout(() => this.ctx.onEnd({
       mode: 'race', cpm, acc: this.stats.acc(), strokes: this.stats.okStrokes,
       head: place === 1 ? '우승' : `${place}등 골인`,
-      stats: [['순위', `${place}등 / ${this.rivals.length + 1}대`], ['니트로', `${this.stats.cleanLines}번`], ['전복', `${this.zone.fails}번`], ['정확도', this.stats.acc() + '%'], ['걸린 시간', Math.round(this.stats.elapsedMin() * 60) + '초']]
+      stats: [['순위', `${place}등 / ${this.rivals.length + 1}대`], ['틀림없는 문장', `${this.stats.cleanLines}개`], ['전복', `${this.zone.fails}번`], ['정확도', this.stats.acc() + '%'], ['걸린 시간', Math.round(this.stats.elapsedMin() * 60) + '초']]
     }), 1600);
   }
 
