@@ -189,7 +189,7 @@ el('r-csv').addEventListener('click', () => {
   const m = el('r-mode').value;
   const head = ['순위', '이름', '코드', '타수', '정확도', '날짜'];
   const rows = lastRows.map((r, i) => [i + 1, r.name, codeOf(r), r.kpm, r.acc, new Date(r.ts).toLocaleDateString('ko-KR')]);
-  const csv = '﻿' + [head, ...rows].map((x) => x.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const csv = '\uFEFF' + [head, ...rows].map((x) => x.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = `타다닥_${MODE_NAMES[m]}_${el('r-period').selectedOptions[0].text}.csv`;
