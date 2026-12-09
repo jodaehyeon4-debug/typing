@@ -401,3 +401,17 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 .hp-name small { font-family: var(--f-body, inherit); font-size: 12px; opacity: .75; margin-left: 4px; }
 
 .r-lanes { display: none; }   /* 길 차선은 배경 그림에 이미 있음 */
+
+/* 상단·하단 두 낱말 */
+.f-type .f-pick { display: flex; align-items: center; justify-content: center; gap: var(--s3); transition: opacity .1s steps(2); }
+.f-type .f-pick .f-lv { font-family: var(--f-pix-b); font-size: 14px; color: var(--tx-2); min-width: 64px; text-align: right; }
+.f-type .f-pick.hi .f-lv { color: #ffd23f; } .f-type .f-pick.lo .f-lv { color: #7fd0ff; }
+.f-type .f-pick.lo .f-word { font-size: .82em; }
+.f-type .f-pick.on { opacity: 1; } .f-type .f-pick.on .f-lv::after { content: ' ◀'; }
+.f-type:has(.f-pick.on) .f-pick:not(.on) { opacity: .45; }
+.f-type .f-pick.blocked .f-word { text-decoration: line-through 3px rgba(226,64,47,.7); }
+.f-guard { margin-top: 6px; font-family: var(--f-pix-b); font-size: 14px; text-align: right; min-height: 18px; color: #fff; text-shadow: 2px 2px 0 #000; }
+.f-guard.on.high { color: #ffd23f; } .f-guard.on.low { color: #7fd0ff; }
+.opt-row.fighters small.sp { color: var(--acc); opacity: .85; }
+.f-type .f-pick .f-word { font-size: clamp(34px, 4vw, 52px); }
+.f-type .f-pick.lo .f-word { font-size: clamp(28px, 3.3vw, 44px); }

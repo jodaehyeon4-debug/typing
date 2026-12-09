@@ -3,13 +3,13 @@
 // 캐릭터·무대는 미리 그린 원안을 1:1 도트로 다듬은 그림. 빛(초롱·노을·창문), 날씨, 섬광, 잔상, 흔들림은
 // pixelcore 규칙대로 실행 중에 계산한다: 화면은 정수배로만 키우고, 움직임은 정수 px, 빛은 따로 더하기 합성.
 // mountArena(canvas) → { attack, superArt, parry, enemyCombo, ko, lose, spawn, win, reset, pause, pos, state, hooks, setRoster }
-import { SPR } from './sprites.js?v=11';
+import { SPR } from './sprites.js?v=12';
 
 const W = 384, H = 216;
 const BASE = new URL('../assets/px/', import.meta.url).href;
 const GRAV = 900, LEFT = 26, RIGHT = W - 26;
 
-import { ROSTER } from './roster.js?v=11';
+import { ROSTER } from './roster.js?v=12';
 export { ROSTER };
 
 // 무대: 바닥 높이, 빛(위치·색·세기), 날씨
@@ -19,32 +19,46 @@ const STAGES = [
   { bg: 'palace', floor: 202, key: '255,150,70', keyX: 0, lights: [[74, 95, 40, '255,150,60', 0.3], [140, 95, 36, '255,150,60', 0.26], [243, 95, 36, '255,150,60', 0.26], [310, 95, 40, '255,150,60', 0.3], [34, 131, 34, '255,170,90', 0.24], [352, 131, 34, '255,170,90', 0.24]], weather: 'rain', wet: true },
 ];
 
-// 동작: 자세 그림 순서(초), go=앞으로 미끄러짐(px), hit=맞히는 순간
+// 동작: 자세 그림 순서(초). go=앞으로 미끄러짐(px), hit=맞히는 순간, arc=발·주먹 궤적(높이 비율)
 const F = (pose, t, o = {}) => ({ pose, t, ...o });
 const MOVES = {
-  jab: [F('idle2', 0.04), F('punch', 0.1, { go: 6, hit: { kind: 'high', push: 0.6 } }), F('idle2', 0.06)],
-  straight: [F('idle2', 0.05), F('punch', 0.13, { go: 10, hit: { kind: 'high', push: 1 } }), F('idle', 0.05)],
-  hook: [F('charge', 0.05), F('punch', 0.12, { go: 8, hit: { kind: 'mid', push: 0.9 } }), F('idle2', 0.06)],
-  body: [F('idle2', 0.05), F('punch', 0.12, { go: 8, dy: 6, hit: { kind: 'mid', push: 0.9 } }), F('idle2', 0.06)],
-  uppercut: [F('idle2', 0.06), F('upper', 0.2, { go: 6, hit: { kind: 'launch', big: true } }), F('idle2', 0.1)],
-  lowkick: [F('idle2', 0.05), F('sweep', 0.16, { go: 4, hit: { kind: 'low', push: 0.8 } }), F('idle2', 0.08)],
-  highkick: [F('idle2', 0.06), F('kick', 0.16, { go: 6, hit: { kind: 'high', push: 1.2 } }), F('idle', 0.07)],
-  roundhouse: [F('charge', 0.08), F('kick', 0.22, { go: 12, hit: { kind: 'down', big: true } }), F('idle2', 0.1)],
-  airpunch: [F('upper', 0.16, { go: 6, hit: { kind: 'mid' } }), F('idle2', 0.06)],
-  finisher: [F('charge', 0.25), F('upper', 0.3, { go: 18, hit: { kind: 'launch', big: true } }), F('idle2', 0.15)],
-  dash: [F('idle2', 0.13, { go: 46, dash: true })],
+  // 상단
+  jab: [F('jabwind', 0.04), F('jabhi', 0.09, { go: 5, hit: { kind: 'high', push: 0.5 } }), F('idle2', 0.05)],
+  straight: [F('jabwind', 0.05), F('punch', 0.12, { go: 10, hit: { kind: 'high', push: 1 } }), F('idle', 0.05)],
+  elbow: [F('idle2', 0.05), F('elbow', 0.11, { go: 9, hit: { kind: 'high', push: 0.8 } }), F('idle2', 0.06)],
+  highkick: [F('kneeup', 0.07), F('kickhi', 0.15, { go: 6, arc: 0.8, hit: { kind: 'high', push: 1.2 } }), F('kneeup', 0.05), F('idle', 0.04)],
+  axe: [F('kneeup', 0.05), F('axe', 0.13), F('kick', 0.13, { go: 8, arc: 0.95, hit: { kind: 'down', big: true } }), F('idle2', 0.08)],
+  spin: [F('spin', 0.09, { go: 8 }), F('kick', 0.16, { go: 4, arc: 0.7, hit: { kind: 'high', big: true, push: 1.8 } }), F('idle2', 0.08)],
+  uppercut: [F('crouch', 0.06), F('upper', 0.2, { go: 6, arc: 1.0, hit: { kind: 'launch', big: true } }), F('idle2', 0.1)],
+  // 하단
+  lowjab: [F('crouch', 0.04), F('lowpunch', 0.1, { go: 4, hit: { kind: 'low', push: 0.5 } }), F('crouch', 0.05)],
+  lowkick: [F('crouch', 0.04), F('lowkick', 0.12, { go: 5, arc: 0.12, hit: { kind: 'low', push: 0.8 } }), F('crouch', 0.06)],
+  gut: [F('jabwind', 0.05), F('gut', 0.12, { go: 8, hit: { kind: 'mid', push: 0.9 } }), F('idle2', 0.06)],
+  knee: [F('kneeup', 0.05), F('knee', 0.12, { go: 10, hit: { kind: 'mid', push: 1 } }), F('idle2', 0.06)],
+  sweep: [F('sweepwind', 0.08), F('sweep', 0.16, { go: 6, arc: 0.08, hit: { kind: 'down', big: true } }), F('crouch', 0.08)],
+  slide: [F('crouch', 0.05), F('slide', 0.22, { go: 44, hit: { kind: 'down', big: true } }), F('getup', 0.1)],
+  // 공중 · 필살 · 이동
+  airpunch: [F('jump', 0.08, { jump: 150 }), F('upper', 0.14, { go: 6, hit: { kind: 'mid' } }), F('fall', 0.12)],
+  finisher: [F('charge', 0.3), F('special', 0.4, { fire: true }), F('idle2', 0.25)],
+  dash: [F('walk1', 0.045, { go: 16, dash: true }), F('walk2', 0.045, { go: 16, dash: true }), F('walk3', 0.045, { go: 16, dash: true })],
   parry: [F('guard', 0.28)],
 };
-const LIGHT = ['jab', 'straight', 'jab', 'lowkick', 'straight', 'body'];
-const MED = ['hook', 'highkick', 'straight', 'body', 'lowkick'];
-const HEAVY = ['roundhouse', 'uppercut', 'highkick'];
-function pickMove(n, power, foeAir) {
+const PICK = {
+  high: [['jab', 'straight', 'elbow', 'jab'], ['highkick', 'straight', 'elbow'], ['spin', 'axe', 'uppercut']],
+  low: [['lowjab', 'lowkick', 'gut'], ['knee', 'gut', 'lowkick'], ['sweep', 'slide']],
+};
+function pickMove(n, power, level, foeAir) {
   if (foeAir) return 'airpunch';
-  if (n % 10 === 0) return 'roundhouse';
-  if (n % 6 === 0) return 'uppercut';
-  const set = power >= 3 ? HEAVY : power >= 2 ? MED : LIGHT;
+  if (level === 'low' && n % 8 === 0) return 'sweep';
+  if (level !== 'low' && n % 6 === 0) return 'uppercut';
+  const set = PICK[level === 'low' ? 'low' : 'high'][Math.min(3, Math.max(1, power)) - 1];
   return set[n % set.length];
 }
+// 그림이 없는 자세는 비슷한 자세로
+const FALLBACK = { walk1: 'idle', walk2: 'idle2', walk3: 'idle', back: 'idle2', crouch: 'idle2', jump: 'idle2', fall: 'air', jabwind: 'idle2', jabhi: 'punch', kneeup: 'idle2',
+  kickhi: 'kick', spin: 'kick', axe: 'kick', elbow: 'punch', lowpunch: 'sweep', lowkick: 'sweep', sweepwind: 'sweep', knee: 'kick', gut: 'punch', lowguard: 'guard', slide: 'sweep',
+  hurthi: 'hurt', hurtlo: 'hurt', stumble: 'hurt', getup: 'idle2', dizzy: 'hurt', grab: 'punch', special: 'charge' };
+const FX_OF = { c1: 'fx1', c2: 'fx2', c3: 'fx3', c4: 'fx4', c5: 'fx5', c6: 'fx6', c7: 'fx7', c8: 'fx8', c9: 'fx9', c10: 'fx10' };
 
 // ---- 그림 불러오기 ----
 const cache = new Map();
@@ -53,11 +67,13 @@ function img(url) {
   if (!p) { const im = new Image(); im.src = url; p = im.decode().then(() => im).catch(() => null); cache.set(url, p); }
   return p;
 }
-const POSES = ['idle', 'idle2', 'punch', 'kick', 'hurt', 'down', 'win', 'upper', 'sweep', 'guard', 'air', 'charge'];
 async function loadFighter(id) {
   const meta = SPR.fighters[id];
   const set = {};
-  await Promise.all(POSES.map(async p => { if (meta[p]) set[p] = { im: await img(`${BASE}f/${id}/${p}.png`), ...meta[p] }; }));
+  await Promise.all(Object.keys(meta).map(async p => { set[p] = { im: await img(`${BASE}f/${id}/${p}.png`), ...meta[p] }; }));
+  for (const [p, alt] of Object.entries(FALLBACK)) if (!set[p]) set[p] = set[alt] || set.idle;
+  const fx = SPR.fx && SPR.fx[FX_OF[id]];
+  if (fx) set.fx = await Promise.all(fx.map(async (m, i) => ({ im: await img(`${BASE}fx/${FX_OF[id]}/${i}.png`), ...m })));
   return set;
 }
 /** 흰 실루엣(맞는 순간 번쩍) */
@@ -91,7 +107,16 @@ export async function mountArena(canvas) {
 
   let me, foe, stage = STAGES[0], foeIdx = 0, freeze = 0, slow = 0, dim = 0, heat = 0, time = 0, raf = 0, last = 0, acc = 0, running = false, shakeT = 0;
   const hooks = { onHit: null, onLand: null };
-  const parts = [], flashes = [], ghosts = [];
+  const parts = [], flashes = [], ghosts = [], arcs = [], shots = [];
+  /** 필살기: 캐릭터마다 다른 기술 그림이 날아가 맞힌다 */
+  function fireSpecial(f, other) {
+    const fx = f.set.fx;
+    const y = FLOOR() - f.set.idle.h * 0.58 - f.y;
+    let x = f.x + f.dir * (reach(f, 'special') - 4);
+    if (f.dir * (x - other.x) > -bodyHalf(other)) x = other.x - f.dir * (bodyHalf(other) + 12);   // 너무 붙어 있으면 상대 앞에서 시작
+    flash(x, y, '255,230,160', 1, 70, 0.25); shakeT = Math.max(shakeT, 0.2);
+    shots.push({ fx, ground: f.id === 'c2' || f.id === 'c8', x, y, dir: f.dir, t: 0, att: f, def: other, ko: !!other.koOnFinisher, hit: false, boom: 0 });
+  }
   const weather = Array.from({ length: 90 }, (_, i) => ({ x: (i * 97) % W, y: (i * 53) % H, v: 0.6 + (i % 7) / 10, p: i * 1.7 }));
   const flash = (x, y, color, i, r, life) => flashes.push({ x, y, color, i, r, life, max: life });
   const burst = (x, y, n, dir, kind) => {
@@ -114,35 +139,50 @@ export async function mountArena(canvas) {
 
   function setPose(f, p) { if (f.pose !== p) { f.prev = f.pose; f.prevT = 0.06; f.pose = p; } }
   function startMove(f, name) {
-    const mv = MOVES[name];
-    const hitFrame = mv.find(fr => fr.hit);
+    const mv = MOVES[typeof name === 'object' ? name.name : name];
+    const hitFrame = (MOVES[typeof name === 'object' ? name.name : name] || mv).find(fr => fr.hit);
     const other = f === me ? foe : me;
+    let blocked = false;
+    if (typeof name === 'object') { blocked = name.blocked; name = name.name; }
+    f.nextBlocked = blocked;
     if (name !== 'dash' && name !== 'parry' && hitFrame) {
       const r = reach(f, hitFrame.pose) + (hitFrame.go || 0) + bodyHalf(other);
-      if (Math.abs(other.x - f.x) > r) { f.queue.unshift(name); name = 'dash'; }
+      if (Math.abs(other.x - f.x) > r) { f.queue.unshift({ name, blocked }); name = 'dash'; }
     }
-    f.state = 'attack'; f.move = MOVES[name]; f.moveName = name; f.mi = 0; f.mt = 0; f.hitDone = false;
+    f.state = 'attack'; f.move = MOVES[name]; f.moveName = name; f.blocked = f.nextBlocked; f.mi = 0; f.mt = 0; f.hitDone = false;
     setPose(f, f.move[0].pose);
   }
 
   const world = {
     hit(att, def, h) {
-      if (att === me && att.moveName === 'finisher' && def.koOnFinisher) { def.koOnFinisher = false; def.koNext = true; }
+      if (h.ko || (att === me && att.moveName === 'finisher' && def.koOnFinisher)) { def.koOnFinisher = false; def.koNext = true; }
       const ds = def.set.idle.h;
       const hy = FLOOR() - def.y - ds * (h.kind === 'low' ? 0.18 : h.kind === 'mid' ? 0.5 : 0.8);
       const hx = def.x - def.dir * bodyHalf(def) * 0.6;
       const big = h.big || att.crit || def.koNext;
+      // 막힘: 막는 자세로 버티며 조금 밀린다
+      if (att.blocked && !def.koNext && def.state !== 'air') {
+        def.state = 'block'; def.reactT = 0.2; def.move = null; setPose(def, h.kind === 'low' ? 'lowguard' : 'guard'); def.vx = att.dir * 70;
+        burst(hx, hy, 14, att.dir, 'block'); flash(hx, hy, '120,190,255', 0.8, 50, 0.14); freeze = Math.max(freeze, 0.05);
+        if (hooks.onHit) hooks.onHit(att === me ? 'me' : 'foe', h, false, true);
+        return;
+      }
       if (def.koNext) { def.ko = true; def.koNext = false; def.state = 'air'; def.vy = 330; def.vx = att.dir * 150; slow = 1.1; setPose(def, 'air'); }
       else if (h.kind === 'launch' || h.kind === 'down') { def.state = 'air'; def.vy = h.kind === 'launch' ? 300 : 200; def.vx = att.dir * (h.kind === 'down' ? 140 : 40); setPose(def, 'air'); }
       else if (def.state === 'air' || def.y > 0) { def.state = 'air'; def.vy = 190; def.vx = att.dir * 30; }
-      else { def.state = 'react'; def.reactT = 0.24; setPose(def, 'hurt'); def.vx = att.dir * (h.push || 0.8) * 90; def.move = null; if (def === foe) def.queue.length = 0; }
+      else {
+        def.state = 'react'; def.reactT = big || (h.push || 0) > 1.3 ? 0.34 : 0.24;
+        setPose(def, big || (h.push || 0) > 1.3 ? 'stumble' : h.kind === 'high' ? 'hurthi' : 'hurtlo');
+        def.vx = att.dir * (h.push || 0.8) * 90; def.move = null; if (def === foe) def.queue.length = 0;
+      }
       if ((def.x <= LEFT + 2 || def.x >= RIGHT - 2) && def.vx) att.vx = -att.dir * 60;
       def.flashT = big ? 0.07 : 0.04;
       burst(hx, hy, big ? 40 : 18, att.dir, 'spark');
       flash(hx, hy, big ? '255,214,122' : '255,255,255', big ? 1 : 0.75, big ? 90 : 55, big ? 0.28 : 0.13);
       freeze = Math.max(freeze, big ? 0.13 : 0.06);
       if (big) shakeT = Math.max(shakeT, 0.25);
-      if (hooks.onHit) hooks.onHit(att === me ? 'me' : 'foe', h, big);
+      if (h.kind === 'low' || h.kind === 'down') burst(hx, FLOOR() - 3, 10, 0, 'dust');
+      if (hooks.onHit) hooks.onHit(att === me ? 'me' : 'foe', h, big, false);
     },
     land(f) {
       burst(f.x, FLOOR() - 2, f.ko ? 26 : 14, 0, 'dust');
@@ -162,8 +202,9 @@ export async function mountArena(canvas) {
     }
     if (f.state === 'down') {
       f.downT += dt;
-      if (!f.ko && f.downT > 0.55) { f.state = 'getup'; f.reactT = 0.22; setPose(f, 'idle2'); }
+      if (!f.ko && f.downT > 0.55) { f.state = 'getup'; f.reactT = 0.26; setPose(f, 'getup'); }
     }
+    if (f.state === 'dizzy') { f.reactT -= dt; setPose(f, 'dizzy'); if (f.reactT <= 0) { f.state = 'idle'; } }
     if (f.state === 'getup' || f.state === 'react' || f.state === 'block') {
       f.reactT -= dt;
       if (f.reactT <= 0) { f.state = 'idle'; setPose(f, 'idle'); }
@@ -172,6 +213,9 @@ export async function mountArena(canvas) {
       const fr = f.move[f.mi];
       f.mt += dt;
       if (fr.go) { const k = Math.min(1, dt / Math.max(0.05, fr.t)); f.x += f.dir * fr.go * k; if (fr.dash && Math.random() < 0.6) ghosts.push(ghostOf(f, 0.35)); }
+      if (fr.jump && f.mt === dt) { f.vy = fr.jump; f.y = 0.1; }
+      if (fr.fire && f.mt === dt) fireSpecial(f, other);
+      if (fr.arc && f.mt === dt) arcs.push({ f, y: fr.arc, t: 0 });
       if (fr.hit && !f.hitDone) {
         f.hitDone = true;
         const r = reach(f, fr.pose) + (fr.go || 0) + bodyHalf(other) + 8;
@@ -193,9 +237,17 @@ export async function mountArena(canvas) {
         if (f.enter > 0) { f.x += f.dir * 80 * dt; if (f.dir < 0 ? f.x <= f.home : f.x >= f.home) f.enter = 0; mv = 1; }
         else if (Math.abs(d) > 4) { mv = Math.sign(d) * 42; f.x += f.dir * mv * dt; }
         f.walk += mv ? dt : 0;
-        // 숨쉬기: 두 자세를 번갈아 (오락실 격투게임처럼 또박또박)
-        const beat = Math.floor((time + (f.dir > 0 ? 0 : 0.17)) / (mv ? 0.13 : 0.32)) % 2;
-        setPose(f, beat ? 'idle2' : 'idle');
+        if (f.guard && !mv) setPose(f, f.guard === 'low' ? 'lowguard' : 'guard');
+        else if (mv) {
+          // 걷기: 앞으로는 세 걸음 그림을 돌리고, 물러날 때는 뒷걸음 자세
+          const fwd = mv > 0 || f.enter > 0;
+          const cyc = ['walk1', 'walk2', 'walk3', 'walk2'];
+          setPose(f, fwd ? cyc[Math.floor(f.walk / 0.1) % 4] : (Math.floor(f.walk / 0.16) % 2 ? 'back' : 'idle2'));
+        } else {
+          // 숨쉬기: 두 자세를 번갈아 (오락실 격투게임처럼 또박또박)
+          const beat = Math.floor((time + (f.dir > 0 ? 0 : 0.17)) / 0.32) % 2;
+          setPose(f, beat ? 'idle2' : 'idle');
+        }
       }
     }
     if (f.vx) { f.x += f.vx * dt; f.vx *= Math.pow(0.0008, dt); if (Math.abs(f.vx) < 2) f.vx = 0; }
@@ -219,6 +271,20 @@ export async function mountArena(canvas) {
     dim += ((me.superOn ? 1 : 0) - dim) * Math.min(1, d * 10);
     if (me.superOn && me.state === 'attack' && Math.random() < 0.5) ghosts.push(ghostOf(me, 0.45));
     if (me.superOn && me.state === 'idle' && !me.queue.length) me.superOn = false;
+    for (const a of arcs) a.t += d;
+    while (arcs.length && arcs[0].t > 0.14) arcs.shift();
+    for (const sh of shots) {
+      sh.t += d;
+      if (!sh.hit) {
+        sh.x += sh.dir * 300 * d;
+        if (sh.dir * (sh.x - sh.def.x) >= -(bodyHalf(sh.def) + 6)) {
+          sh.hit = true; sh.boom = 0.32; sh.x = sh.def.x;
+          sh.att.blocked = false;
+          world.hit(sh.att, sh.def, { kind: 'launch', big: true, ko: sh.ko });
+        }
+      } else sh.boom -= d;
+    }
+    for (let i = shots.length - 1; i >= 0; i--) if (shots[i].hit && shots[i].boom <= 0) shots.splice(i, 1);
     for (const g of ghosts) g.a -= d * 2.4;
     while (ghosts.length && ghosts[0].a <= 0) ghosts.shift();
   }
@@ -286,11 +352,13 @@ export async function mountArena(canvas) {
     ctx.globalCompositeOperation = 'lighter';
     for (const f of [me, foe]) if (!f.gone) glow(f.x + (stage.keyX < f.x ? -12 : 12), FLOOR() - f.set.idle.h * 0.6 - f.y, 34, stage.key, 0.06);
     ctx.globalCompositeOperation = 'source-over';
+    drawArcs(); drawShots();
     drawWeather();
     // 불꽃·먼지
     for (const p of parts) {
       const k = 1 - p.t / p.life;
       if (p.kind === 'dust') { ctx.fillStyle = `rgba(170,160,150,${0.6 * k})`; ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 2); }
+      else if (p.kind === 'block') { ctx.fillStyle = k > 0.5 ? '#e8f6ff' : '#78bfff'; ctx.fillRect(Math.round(p.x), Math.round(p.y), 2, 1); }
       else { ctx.fillStyle = k > 0.6 ? '#ffffff' : k > 0.3 ? '#ffe48a' : '#ff8a3a'; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.vx > 0 ? 3 : -3, 1); ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1); }
     }
     ctx.globalCompositeOperation = 'lighter';
@@ -306,6 +374,38 @@ export async function mountArena(canvas) {
       drawFighter(foe); drawFighter(me);
     }
     ctx.restore();
+  }
+  function drawArcs() {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const a of arcs) {
+      const f = a.f, k = 1 - a.t / 0.14, s = f.set.idle;
+      const cx = f.x + f.dir * s.w * 0.35, cy = FLOOR() - s.h * a.y - f.y, r = s.h * 0.42;
+      ctx.strokeStyle = `rgba(255,255,255,${0.75 * k})`; ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (f.dir > 0) ctx.arc(cx, cy, r, -1.1, 0.5); else ctx.arc(cx, cy, r, Math.PI - 0.5, Math.PI + 1.1);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255,220,150,${0.4 * k})`; ctx.lineWidth = 4;
+      ctx.beginPath();
+      if (f.dir > 0) ctx.arc(cx, cy, r - 3, -0.7, 0.3); else ctx.arc(cx, cy, r - 3, Math.PI - 0.3, Math.PI + 0.7);
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  function drawShots() {
+    for (const sh of shots) {
+      const fx = sh.fx;
+      if (!fx || !fx.length) { ctx.globalCompositeOperation = 'lighter'; glow(sh.x, sh.y, sh.hit ? 60 : 26, '255,220,140', sh.hit ? sh.boom * 3 : 0.8); ctx.globalCompositeOperation = 'source-over'; continue; }
+      // 앞 세 장은 날아가는 모습, 나머지는 터지는 모습
+      const travel = fx.slice(0, Math.min(3, fx.length - 1)), boom = fx.slice(travel.length);
+      const fr = sh.hit ? boom[Math.min(boom.length - 1, Math.floor((0.32 - sh.boom) / 0.32 * boom.length))] : travel[Math.min(travel.length - 1, Math.floor(sh.t / 0.08))];
+      if (!fr || !fr.im) continue;
+      const x = Math.round(sh.x - fr.w / 2), y = Math.round(sh.ground ? FLOOR() - fr.h + 2 : sh.y - fr.h / 2);
+      ctx.globalAlpha = sh.hit ? Math.min(1, sh.boom * 4) : 1;
+      if (sh.dir > 0) ctx.drawImage(fr.im, x, y);
+      else { ctx.save(); ctx.translate(x + fr.w, y); ctx.scale(-1, 1); ctx.drawImage(fr.im, 0, 0); ctx.restore(); }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'lighter'; glow(sh.x, sh.y, fr.h * 0.7, '255,230,170', 0.25); ctx.globalCompositeOperation = 'source-over';
+    }
   }
   function drawWeather() {
     if (stage.weather === 'rain') {
@@ -352,17 +452,18 @@ export async function mountArena(canvas) {
       getSet(foeIds[1]); getSet(foeIds[2]);
     },
     foeName(i) { const id = foeIds[i % foeIds.length]; return (ROSTER.find(r => r.id === id) || ROSTER[0]).name; },
-    attack(power = 1, crit = false) {
+    /** level: 'high' 상단 | 'low' 하단, blocked: 상대가 그 높이를 막고 있음 */
+    attack(power = 1, crit = false, level = 'high', blocked = false) {
       if (foe.ko || me.ko) return null;
       me.combo++;
-      const name = pickMove(me.combo, power, foe.state === 'air' || foe.y > 0);
-      if (me.queue.length < 2) me.queue.push(name);
+      const name = pickMove(me.combo, power, level, !blocked && (foe.state === 'air' || foe.y > 0));
+      if (me.queue.length < 2) me.queue.push({ name, blocked });
       me.crit = crit;
       return name;
     },
     superArt(ko = false) {
       me.queue.length = 0;
-      me.queue.push('jab', 'straight', 'hook', 'body', 'jab', 'highkick', 'finisher');
+      me.queue.push('jab', 'gut', 'lowkick', 'elbow', 'knee', 'highkick', 'finisher');
       me.superOn = true; me.crit = true;
       if (ko) foe.koOnFinisher = true;
     },
@@ -373,15 +474,18 @@ export async function mountArena(canvas) {
       flash(me.x + me.dir * 26, FLOOR() - me.set.idle.h * 0.8, '160,220,255', 1, 90, 0.25); freeze = 0.12;
       burst(me.x + me.dir * 26, FLOOR() - me.set.idle.h * 0.8, 26, me.dir, 'spark');
     },
-    enemyCombo(n = 2) {
+    enemyCombo(n = 2, level = 'high') {
       if (foe.ko) return;
-      const pool = ['jab', 'straight', 'lowkick', 'hook', 'highkick'];
-      foe.queue.length = 0;
+      const pool = level === 'low' ? ['lowjab', 'lowkick', 'gut', 'knee'] : ['jab', 'straight', 'elbow', 'highkick'];
+      foe.queue.length = 0; foe.guard = null;
       for (let i = 0; i < n; i++) foe.queue.push(pool[Math.floor(Math.random() * pool.length)]);
       me.combo = 0;
     },
-    ko() { foe.koNext = true; if (!me.queue.length && me.state !== 'attack') me.queue.push('roundhouse'); },
-    lose() { me.koNext = true; foe.queue.length = 0; foe.queue.push('roundhouse'); },
+    /** 상대가 막는 높이 ('high' | 'low' | null) */
+    setGuard(level) { foe.guard = level; },
+    dizzy(sec = 1.2) { if (foe.state === 'idle' || foe.state === 'react') { foe.state = 'dizzy'; foe.reactT = sec; foe.queue.length = 0; foe.guard = null; } },
+    ko() { foe.koNext = true; foe.guard = null; if (!me.queue.length && me.state !== 'attack') me.queue.push('spin'); },
+    lose() { me.koNext = true; foe.queue.length = 0; foe.guard = null; foe.queue.push('spin'); },
     spawn(i) {
       foeIdx = i;
       const id = foeIds[i % foeIds.length];

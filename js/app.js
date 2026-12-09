@@ -1,15 +1,15 @@
 // 화면 흐름 — 로그인 → 로비 → 준비 → 게임 → 결과 → 순위
-import * as store from './store.js?v=11';
-import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js?v=11';
-import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js?v=11';
-import { bindShake, Particles, isCalm, setCalm } from './fx.js?v=11';
-import { computeAwards, levelOf, MODES } from './season.js?v=11';
-import { SHORT_SOURCES, longList } from './texts.js?v=11';
-import { Fight, preloadArena } from './modes/fight.js?v=11';
-import { ROSTER } from '../arena/roster.js?v=11';
-import { BOSSES, bossOfWeek } from '../arena/bosses.js?v=11';
-import { Race } from './modes/race.js?v=11';
-import { Raid, preloadRaid } from './modes/raid.js?v=11';
+import * as store from './store.js?v=12';
+import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js?v=12';
+import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js?v=12';
+import { bindShake, Particles, isCalm, setCalm } from './fx.js?v=12';
+import { computeAwards, levelOf, MODES } from './season.js?v=12';
+import { SHORT_SOURCES, longList } from './texts.js?v=12';
+import { Fight, preloadArena } from './modes/fight.js?v=12';
+import { ROSTER } from '../arena/roster.js?v=12';
+import { BOSSES, bossOfWeek } from '../arena/bosses.js?v=12';
+import { Race } from './modes/race.js?v=12';
+import { Raid, preloadRaid } from './modes/raid.js?v=12';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -124,9 +124,9 @@ function setup(mode) {
   if (mode === 'fight') {
     preloadArena();
     $('#setup-title').textContent = '낱말 격투';
-    body.innerHTML = `<p class="setup-desc">낱말을 치고 <kbd>Enter</kbd>나 <kbd>띄어쓰기</kbd>를 누르면 주먹이 날아가요. 적의 공격 게이지가 차기 전에 쳐야 해요! 60초 동안 몇 명을 쓰러뜨릴까?</p>
+    body.innerHTML = `<p class="setup-desc">낱말을 치고 <kbd>Enter</kbd>나 <kbd>띄어쓰기</kbd>를 누르면 공격이 나가요. <b>위 낱말은 상단 공격, 아래 낱말은 하단 공격</b>이에요. 상대가 위를 막으면 아래를, 아래를 막으면 위를 치세요. 필살기 게이지가 차면 캐릭터마다 다른 필살기가 나가요. 60초 동안 몇 명을 쓰러뜨릴까?</p>
       <h3>내 캐릭터</h3><div class="opt-row fighters" data-g="fighter">
-        ${ROSTER.map(r => `<button data-v="${r.id}"><img class="fpic" src="assets/px/f/${r.id}/idle.png" alt="">${esc(r.name)}<small>${esc(r.tag)}</small></button>`).join('')}
+        ${ROSTER.map(r => `<button data-v="${r.id}"><img class="fpic" src="assets/px/f/${r.id}/idle.png" alt="">${esc(r.name)}<small>${esc(r.tag)}</small><small class="sp">필살 · ${esc(r.special)}</small></button>`).join('')}
       </div>
       <h3>난이도</h3><div class="opt-row" data-g="level">
       <button data-v="1">쉬움<small>두 글자 낱말</small></button>

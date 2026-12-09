@@ -1,11 +1,11 @@
 // 낱말 격투 — 낱말 하나 = 주먹 한 방, 콤보·필살기·K.O.
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=11';
-import { TypingInput } from '../input.js?v=11';
-import { wordsOf, shuffle } from '../texts.js?v=11';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=11';
-import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=11';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=12';
+import { TypingInput } from '../input.js?v=12';
+import { wordsOf, shuffle } from '../texts.js?v=12';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=12';
+import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=12';
 
-import { ROSTER } from '../../arena/roster.js?v=11';
+import { ROSTER } from '../../arena/roster.js?v=12';
 const COMBO_WORDS = [[3, '좋아'], [5, '잘한다'], [10, '굉장해'], [15, '엄청나'], [20, '멈출 수 없어'], [30, '전설의 손가락'], [50, '타자의 신']];
 const ROUND_SEC = 60;
 
@@ -15,7 +15,7 @@ export function preloadArena() {
   if (!arenaP) {
     arenaCanvas = document.createElement('canvas');
     arenaCanvas.className = 'f-canvas';
-    arenaP = import('../../arena/main.js?v=11').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
+    arenaP = import('../../arena/main.js?v=12').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
   }
   return arenaP;
 }
@@ -25,7 +25,9 @@ export class Fight {
     this.ctx = ctx; this.level = ctx.opts.level || 1;
     this.fighter = ctx.opts.fighter || 'c1';
     this.foes = ROSTER.filter(r => r.id !== this.fighter);
-    this.myName = (ROSTER.find(r => r.id === this.fighter) || ROSTER[0]).name;
+    const me = ROSTER.find(r => r.id === this.fighter) || ROSTER[0];
+    this.myName = me.name; this.special = me.special || '필살기';
+    this.guard = null; this.guardT = 2;
   }
 
   start() {
@@ -38,20 +40,22 @@ export class Fight {
         <div class="hp-box me"><div class="hp"><i id="f-php"></i><b id="f-php-lag"></b></div><div class="hp-name">${esc(this.ctx.student.name)} <small>${esc(this.myName)}</small></div></div>
         <div class="f-timer" id="f-timer">${ROUND_SEC}</div>
         <div class="hp-box foe"><div class="hp"><i id="f-ehp"></i><b id="f-ehp-lag"></b></div><div class="hp-name" id="f-ename"></div>
-          <div class="f-atk" id="f-atk-box"><span>공격 준비</span><div class="f-atk-bar"><i id="f-atk"></i></div></div></div>
+          <div class="f-atk" id="f-atk-box"><span id="f-atk-lbl">공격 준비</span><div class="f-atk-bar"><i id="f-atk"></i></div></div>
+          <div class="f-guard" id="f-guard"></div></div>
       </div>
       <div class="f-round" id="f-round">1라운드</div>
       <div class="f-combo" id="f-combo"><span class="num">0</span><span class="lbl">연타</span><span class="cw"></span></div>
       <div class="f-type">
-        <div class="f-word" id="f-word"></div>
+        <div class="f-pick hi" id="f-pick-hi"><span class="f-lv">▲ 상단</span><div class="f-word" id="f-word"></div></div>
+        <div class="f-pick lo" id="f-pick-lo"><span class="f-lv">▼ 하단</span><div class="f-word" id="f-word2"></div></div>
         <div class="f-slot" id="f-slot"></div>
       </div>
       <div class="f-power"><span>필살기</span><div class="f-super-bar"><i id="f-super"></i></div><b id="f-super-lbl"></b></div>
-      <div class="f-help">낱말 = 공격 입력 · <kbd>Enter</kbd>나 <kbd>띄어쓰기</kbd> · 긴 낱말은 강공격 · 상대 게이지가 붉을 때 맞히면 받아치기</div>`;
+      <div class="f-help">위 낱말 = 상단 공격 · 아래 낱말 = 하단 공격 · 상대가 막는 쪽 반대로 치면 빈틈 · 게이지가 붉을 때 맞히면 받아치기</div>`;
     const q = id => stage.querySelector('#' + id);
     this.$ = { php: q('f-php'), plag: q('f-php-lag'), dim: q('f-dim'), ehp: q('f-ehp'), lag: q('f-ehp-lag'), ename: q('f-ename'), timer: q('f-timer'), round: q('f-round'),
       combo: q('f-combo'), view: q('f-view'), atk: q('f-atk'), sup: q('f-super'), supLbl: q('f-super-lbl'),
-      word: q('f-word'), slot: q('f-slot'), heat: stage.querySelector('.f-heat') };
+      word: q('f-word'), word2: q('f-word2'), pickHi: q('f-pick-hi'), pickLo: q('f-pick-lo'), guard: q('f-guard'), atkLbl: q('f-atk-lbl'), slot: q('f-slot'), heat: stage.querySelector('.f-heat') };
     this.$.slot.appendChild(this.ctx.input);
     this.ctx.input.className = 'type-input fight-input';
     this.ctx.input.placeholder = '';
@@ -67,7 +71,7 @@ export class Fight {
       this.$.view.appendChild(arenaCanvas);
       this.arena = a;
       a.setRoster(this.fighter).then(() => { if (this.over) return; a.reset(); });
-      a.hooks.onHit = (who, h, big) => this.onArenaHit(who, h, big);
+      a.hooks.onHit = (who, h, big, blocked) => this.onArenaHit(who, h, big, blocked);
       a.hooks.onLand = (who, ko) => this.onArenaLand(who, ko);
     });
     this.spawnEnemy();
@@ -102,6 +106,7 @@ export class Fight {
     this.$.lag.style.width = '100%';
     if (this.arena && this.round > 1) this.arena.spawn(this.round - 1);
     this.$.round.textContent = this.round + '라운드';
+    if (this.$.guard) this.setGuard(null, 2.5);
     this.$.round.classList.remove('pop'); void this.$.round.offsetWidth; this.$.round.classList.add('pop');
     this.updateBars();
   }
@@ -113,7 +118,16 @@ export class Fight {
       const hard = shuffle(wordsOf(3)).filter(x => x.length >= 4);
       w = hard[0] || w;
     }
-    this.target = w;
+    // 하단 낱말: 첫 글자가 다른 것으로 (치는 도중에 어느 쪽인지 갈리게)
+    let w2 = null;
+    if (!isSuper) {
+      for (let k = 0; k < 12 && !w2; k++) {
+        if (this.wordIdx >= this.words.length) { this.words = this.deck(); this.wordIdx = 0; }
+        const c = this.words[this.wordIdx++];
+        if (c !== w && c[0] !== w[0]) w2 = c;
+      }
+    }
+    this.target = w; this.target2 = w2;
     this.isSuper = isSuper;
     this.wordT0 = performance.now();
     // 적 공격까지 남은 시간: 낱말 길이 + 단계 + 라운드에 따라
@@ -121,15 +135,27 @@ export class Fight {
     this.atkMax = Math.max(1.6, base * Math.pow(0.93, this.round - 1)) * (isSuper ? 1.6 : 1);
     this.atkT = 0;
     renderTarget(this.$.word, w);
+    if (w2) renderTarget(this.$.word2, w2);
+    this.$.pickLo.style.display = w2 ? '' : 'none';
+    this.$.pickHi.querySelector('.f-lv').textContent = isSuper ? '★ 필살기' : '▲ 상단';
+    this.$.pickHi.classList.remove('on'); this.$.pickLo.classList.remove('on');
     this.$.word.classList.toggle('super', isSuper);
+    this.atkLevel = Math.random() < 0.5 ? 'high' : 'low';
+    this.$.atkLbl.textContent = this.atkLevel === 'low' ? '하단 공격 준비' : '상단 공격 준비';
     this.$.word.classList.remove('pop'); void this.$.word.offsetWidth; this.$.word.classList.add('pop');
   }
 
   onChange(v) {
     this.stats.start();
     const r = compare(v, this.target);
-    paintTarget(this.$.word, r.states);
-    this.$.word.classList.toggle('err', r.badCount > 0);
+    // 두 낱말 중 지금 치는 쪽만 칠하고 다른 쪽은 흐리게
+    const r2 = this.target2 ? compare(v, this.target2) : null;
+    const lowSide = r2 && v && r2.badCount < r.badCount;
+    paintTarget(this.$.word, lowSide ? compare('', this.target).states : r.states);
+    this.$.word.classList.toggle('err', !lowSide && r.badCount > 0);
+    if (r2) { paintTarget(this.$.word2, lowSide ? r2.states : compare('', this.target2).states); this.$.word2.classList.toggle('err', lowSide && r2.badCount > 0); }
+    this.$.pickHi.classList.toggle('on', !!v && !lowSide);
+    this.$.pickLo.classList.toggle('on', !!lowSide);
   }
 
   onSubmit(v) {
@@ -138,36 +164,51 @@ export class Fight {
     this.ti.clear();
     if (!v || this.koLock) return;     // K.O. 연출 중에는 입력을 받지 않는다
     this.stats.start();
-    const ok = v === this.target;
-    if (ok) this.hit(); else this.miss(v);
+    if (v === this.target) this.hit('high');
+    else if (this.target2 && v === this.target2) this.hit('low');
+    else this.miss(v);
   }
 
-  hit() {
+  hit(level = 'high') {
     // 상대 공격 직전에 맞히면 받아치기
     if (!this.isSuper && this.atkT / this.atkMax > 0.72 && !this.pauseAtk) { this.parry(); return; }
-    const st = strokes(this.target);
+    const word = level === 'low' ? this.target2 : this.target;
+    const st = strokes(word);
+    // 막는 쪽으로 치면 막힘, 반대쪽이면 빈틈
+    const blocked = !this.isSuper && this.guard === level;
+    const opened = !this.isSuper && this.guard && this.guard !== level;
     const dt = (performance.now() - this.wordT0) / 1000;
     const crit = dt < 0.45 + st * 0.22;
-    this.stats.okStrokes += st; this.stats.okChars += this.target.length;
+    this.stats.okStrokes += st; this.stats.okChars += word.length;
+    if (blocked) this.combo = 0;
     this.combo++; this.hits++; this.maxCombo = Math.max(this.maxCombo, this.combo);
     if (crit) this.crits++;
     let dmg = Math.round(st * 4 * (1 + Math.min(this.combo, 40) * 0.05) * (crit ? 1.5 : 1));
     const wasSuper = this.isSuper;
     if (wasSuper) dmg *= 4;
+    if (blocked) dmg = Math.max(1, Math.round(dmg * 0.25));
+    if (opened) dmg = Math.round(dmg * 1.4);
     this.enemy.hp = Math.max(0, this.enemy.hp - dmg);
+    if (blocked) { const fp = this.foeScreen(); floatText(this.ctx.fxLayer, fp.x, fp.y - 50, '막힘', 'ft-miss'); }
+    else if (opened) { const fp = this.foeScreen(); floatText(this.ctx.fxLayer, fp.x, fp.y - 50, '빈틈!', 'ft-crit'); this.setGuard(null, 0.6); }
 
     // 낱말 = 공격 입력. 실제 맞는 순간(엔진이 알려 줌)에 소리·흔들림·숫자가 나온다
     const power = st <= 5 ? 1 : st <= 9 ? 2 : 3;
     const willKO = this.enemy.hp <= 0;
-    this.pendingHits.push({ dmg, crit, big: wasSuper || this.combo % 10 === 0 });
+    if (wasSuper) {
+      // 필살기는 여섯 번 치고 마지막 기술이 날아간다 — 피해를 나눠 숫자가 맞는 순간마다 뜨게
+      const parts = [0.06, 0.06, 0.08, 0.08, 0.1, 0.12, 0.5];
+      for (const k of parts) this.pendingHits.push({ dmg: Math.round(dmg * k), crit: true, big: k === 0.5 });
+    } else this.pendingHits.push({ dmg, crit, big: this.combo % 10 === 0, blocked });
     if (wasSuper) {
       sfx.charge(); this.superG = 0;
-      banner(this.ctx.fxLayer, '필살 · 키보드 폭풍권', 'b-super', 1500);
+      banner(this.ctx.fxLayer, '필살 · ' + this.special, 'b-super', 1500);
       this.$.dim.classList.add('on'); setTimeout(() => this.$.dim.classList.remove('on'), 2200);
       if (this.arena) this.arena.superArt(willKO); else this.onArenaHit('me', { kind: 'high' }, true);
     } else {
       this.superG = Math.min(100, this.superG + (crit ? 8 : 5) + Math.min(this.combo, 5));
-      if (this.arena) { if (willKO) this.arena.ko(); this.arena.attack(power, crit); } else this.onArenaHit('me', { kind: 'high' }, crit);
+      if (this.arena) { if (willKO) this.arena.ko(); this.arena.attack(power, crit, level, blocked && !willKO); } else this.onArenaHit('me', { kind: level }, crit);
+      if (this.combo > 0 && this.combo % 12 === 0 && this.arena) { this.arena.dizzy(1.4); this.setGuard(null, 1.6); banner(this.ctx.fxLayer, '어질어질', 'b-combo', 900); }
     }
     this.showCombo();
     this.updateBars();
@@ -178,9 +219,14 @@ export class Fight {
   }
 
   /** 엔진에서 실제로 주먹·발이 닿은 순간 */
-  onArenaHit(who, h, big) {
+  onArenaHit(who, h, big, blocked) {
     if (who === 'me') {
       const d = this.pendingHits.shift() || { dmg: 0, crit: false, big };
+      if (blocked || d.blocked) {
+        sfx.line(); shake(0.12);
+        const p = this.foeScreen(); if (d.dmg) floatText(this.ctx.fxLayer, p.x, p.y - 20, String(d.dmg), 'ft-dmg');
+        this.lagBars(); return;
+      }
       const { x, y } = this.foeScreen();
       sfx.punch(Math.min(this.combo, 20) / 20);
       if (d.crit || big) sfx.combo(this.combo);
@@ -249,7 +295,8 @@ export class Fight {
   enemyAttack() {
     const n = 2 + (this.round > 2 ? 1 : 0);
     this.enemyHitsLeft = n; this.enemyDmg = Math.round((12 + this.round * 2) / n);
-    if (this.arena) this.arena.enemyCombo(n); else this.onArenaHit('foe', { kind: 'high' }, false);
+    this.setGuard(null, 1.2);
+    if (this.arena) this.arena.enemyCombo(n, this.atkLevel); else this.onArenaHit('foe', { kind: 'high' }, false);
     this.combo = 0; this.showCombo(); this.pendingHits.length = 0;
     this.ti.clear();   // 치던 낱말은 버리고 새 낱말로
     this.nextWord(this.isSuper);
@@ -303,6 +350,16 @@ export class Fight {
     this.ctx.stage.style.setProperty('--heat', heat.toFixed(2));
   }
 
+  setGuard(level, sec = 2.5) {
+    this.guard = level; this.guardT = sec;
+    if (this.arena) this.arena.setGuard(level);
+    const g = this.$.guard;
+    g.textContent = level === 'high' ? '▲ 상단을 막는 중 → 하단으로!' : level === 'low' ? '▼ 하단을 막는 중 → 상단으로!' : '';
+    g.className = 'f-guard' + (level ? ' on ' + level : '');
+    this.$.pickHi.classList.toggle('blocked', level === 'high');
+    this.$.pickLo.classList.toggle('blocked', level === 'low');
+  }
+
   updateBars() {
     this.$.php.style.width = this.php + '%';
     this.$.php.classList.toggle('low', this.php < 30);
@@ -319,6 +376,13 @@ export class Fight {
     if (!isStopped() && this.stats.t0) {
       // K.O. 연출 동안은 시계도, 타수 재는 시간도 멈춘다
       if (this.koLock) this.stats.t0 += dt * 1000; else this.time -= dt;
+      if (!this.pauseAtk && !this.koLock) {
+        this.guardT -= dt;
+        if (this.guardT <= 0) {
+          const r = Math.random(), none = [0.5, 0.3, 0.2][this.level - 1];
+          this.setGuard(r < none ? null : r < none + (1 - none) / 2 ? 'high' : 'low', 2.2 + Math.random() * 1.6);
+        }
+      }
       if (!this.pauseAtk) {
         this.atkT += dt;
         if (this.atkT >= this.atkMax) this.enemyAttack();
