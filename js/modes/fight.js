@@ -1,9 +1,9 @@
 // 낱말 격투 — 낱말 하나 = 주먹 한 방, 콤보·필살기·K.O.
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=6';
-import { TypingInput } from '../input.js?v=6';
-import { wordsOf, shuffle } from '../texts.js?v=6';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=6';
-import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=6';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=7';
+import { TypingInput } from '../input.js?v=7';
+import { wordsOf, shuffle } from '../texts.js?v=7';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=7';
+import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=7';
 
 // 상대 이름 — arena/main.js의 FOES 순서와 같다
 const ENEMIES = [
@@ -22,7 +22,7 @@ export function preloadArena() {
   if (!arenaP) {
     arenaCanvas = document.createElement('canvas');
     arenaCanvas.className = 'f-canvas';
-    arenaP = import('../../arena/main.js?v=6').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
+    arenaP = import('../../arena/main.js?v=7').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
   }
   return arenaP;
 }
@@ -96,7 +96,7 @@ export class Fight {
 
   spawnEnemy() {
     const e = ENEMIES[(this.round - 1) % ENEMIES.length];
-    this.enemy = { ...e, max: 200 + (this.round - 1) * 90 };
+    this.enemy = { ...e, max: 420 + (this.round - 1) * 140 };
     this.enemy.hp = this.enemy.max;
     this.$.ename.textContent = e.name;
     this.$.lag.style.width = '100%';
@@ -166,7 +166,7 @@ export class Fight {
       this.$.dim.classList.add('on'); setTimeout(() => this.$.dim.classList.remove('on'), 2200);
       if (this.arena) this.arena.superArt(willKO); else this.onArenaHit('me', { kind: 'high' }, true);
     } else {
-      this.superG = Math.min(100, this.superG + (crit ? 14 : 9) + Math.min(this.combo, 10));
+      this.superG = Math.min(100, this.superG + (crit ? 8 : 5) + Math.min(this.combo, 5));
       if (this.arena) { if (willKO) this.arena.ko(); this.arena.attack(power, crit); } else this.onArenaHit('me', { kind: 'high' }, crit);
     }
     this.showCombo();

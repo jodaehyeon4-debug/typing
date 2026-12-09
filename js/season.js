@@ -1,5 +1,5 @@
 // 칭호 · 등급 계산
-import { getBests, getPlays } from './store.js?v=6';
+import { getBests, getPlays } from './store.js?v=7';
 
 export const MODES = {
   fight: { name: '낱말 격투', icon: '격', king: '격투왕' },
