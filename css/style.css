@@ -234,12 +234,12 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 .mk.me { background: var(--acc); z-index: 2; width: 16px; height: 16px; }
 .mk.bot { background: var(--good); } .mk.ghost { background: #9a9aa4; }
 .r-cars { position: absolute; left: 0; right: 0; bottom: 6%; height: 26%; z-index: 3; }
-.r-car { position: absolute; left: 0; width: clamp(140px, 15vw, 210px); }
+.r-car { position: absolute; left: 0; width: 144px; }   /* 차 그림 72px의 정확히 2배 */
 .r-car img { width: 100%; display: block; image-rendering: pixelated; animation: rumble .1s steps(2) infinite; }
 @keyframes rumble { to { transform: translateY(2px); } }
 .r-car span { position: absolute; left: 50%; top: -22px; transform: translateX(-50%); font-family: var(--f-pix); font-size: 12px; white-space: nowrap; background: rgba(0,0,0,.7); padding: 3px 6px; border-radius: 3px; }
-.r-car.lane0 { top: 0; } .r-car.lane1 { top: 26%; } .r-car.lane2 { top: 52%; }
-.r-car.me.lane1 { top: 40%; }
+.r-car.lane0 { top: 0; } .r-car.lane1 { top: 30%; } .r-car.lane2 { top: 60%; }
+.r-car.me.lane1 { top: 48%; }
 .r-car.me span { background: var(--acc); color: var(--acc-ink); }
 .r-car.ghost { opacity: .5; }
 .r-car.off { opacity: 0; }
@@ -399,3 +399,5 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 .boss-week b { display: block; font-family: var(--f-pix-b); font-size: 22px; color: var(--acc); margin: 2px 0; }
 .boss-week span { font-size: 14px; color: var(--tx-2); }
 .hp-name small { font-family: var(--f-body, inherit); font-size: 12px; opacity: .75; margin-left: 4px; }
+
+.r-lanes { display: none; }   /* 길 차선은 배경 그림에 이미 있음 */

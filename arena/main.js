@@ -3,13 +3,13 @@
 // 캐릭터·무대는 미리 그린 원안을 1:1 도트로 다듬은 그림. 빛(초롱·노을·창문), 날씨, 섬광, 잔상, 흔들림은
 // pixelcore 규칙대로 실행 중에 계산한다: 화면은 정수배로만 키우고, 움직임은 정수 px, 빛은 따로 더하기 합성.
 // mountArena(canvas) → { attack, superArt, parry, enemyCombo, ko, lose, spawn, win, reset, pause, pos, state, hooks, setRoster }
-import { SPR } from './sprites.js?v=10';
+import { SPR } from './sprites.js?v=11';
 
 const W = 384, H = 216;
 const BASE = new URL('../assets/px/', import.meta.url).href;
 const GRAV = 900, LEFT = 26, RIGHT = W - 26;
 
-import { ROSTER } from './roster.js?v=10';
+import { ROSTER } from './roster.js?v=11';
 export { ROSTER };
 
 // 무대: 바닥 높이, 빛(위치·색·세기), 날씨

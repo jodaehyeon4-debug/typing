@@ -1,8 +1,8 @@
 // @ts-check
 // 보스 레이드 무대 — 산속 사당 동굴, 이번 주 보스와 고른 직업. 도트 그림 + 실행 중 빛·불꽃·기술 효과
 // mountRaid(canvas, cls, bossIdx) → { hooks, basic, skill, bossAttack, dodge, setPhase, bossDie, heroDown, heroWin, reset, pause, fit, pos, attacking }
-import { SPR } from './sprites.js?v=10';
-import { BOSSES } from './bosses.js?v=10';
+import { SPR } from './sprites.js?v=11';
+import { BOSSES } from './bosses.js?v=11';
 
 const W = 384, H = 216, FLOOR = 200;
 const BASE = new URL('../assets/px/', import.meta.url).href;

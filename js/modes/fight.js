@@ -1,11 +1,11 @@
 // 낱말 격투 — 낱말 하나 = 주먹 한 방, 콤보·필살기·K.O.
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=10';
-import { TypingInput } from '../input.js?v=10';
-import { wordsOf, shuffle } from '../texts.js?v=10';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=10';
-import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=10';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=11';
+import { TypingInput } from '../input.js?v=11';
+import { wordsOf, shuffle } from '../texts.js?v=11';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=11';
+import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=11';
 
-import { ROSTER } from '../../arena/roster.js?v=10';
+import { ROSTER } from '../../arena/roster.js?v=11';
 const COMBO_WORDS = [[3, '좋아'], [5, '잘한다'], [10, '굉장해'], [15, '엄청나'], [20, '멈출 수 없어'], [30, '전설의 손가락'], [50, '타자의 신']];
 const ROUND_SEC = 60;
 
@@ -15,7 +15,7 @@ export function preloadArena() {
   if (!arenaP) {
     arenaCanvas = document.createElement('canvas');
     arenaCanvas.className = 'f-canvas';
-    arenaP = import('../../arena/main.js?v=10').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
+    arenaP = import('../../arena/main.js?v=11').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
   }
   return arenaP;
 }
