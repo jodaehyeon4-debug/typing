@@ -6,6 +6,7 @@ const Runner = (() => {
   const BPM = 128;
   const BEAT = 60 / BPM;
   const SPEEDS = [
+    { name: '입문', kpm: 60, px: 64 },
     { name: '1단', kpm: 90, px: 72 },
     { name: '2단', kpm: 150, px: 84 },
     { name: '3단', kpm: 220, px: 96 },
@@ -21,7 +22,10 @@ const Runner = (() => {
     ['#ff3df0', '#ffc8fb', '#9a108c', '#1e0828'],
     ['#7dff3d', '#e2ffc8', '#2c8a10', '#081e10'],
     ['#ffcf3d', '#fff2c8', '#a8700e', '#241606'],
+    ['#9dffcf', '#e8fff4', '#2f9a6a', '#06201a'],
   ];
+  /* 속도 단추 색: 입문은 민트, 1~4단은 원래 색 */
+  const spPal = (i) => (i + 4) % 5;
   const TYPES = {
     spike: { w: 16, h: 16, jl: 1.25, jh: 38 },
     double: { w: 32, h: 16, jl: 1.5, jh: 44 },
@@ -165,6 +169,7 @@ const Runner = (() => {
     S.crashes++;
     Sound.sfx.crash();
     Sound.music.stop();
+    Typer.lock(true);
     G.shake(6, 0.4);
     G.flash('#fff', 0.6, 4);
     const sx = CUBE_SX, sy = GY - 10 + S.cy;
@@ -186,6 +191,7 @@ const Runner = (() => {
     S.attempt++;
     S.attemptX = S.cx + 40;
     Sound.music.play(SONGS.runner, Math.min(2, S.sec));
+    Typer.lock(false);
     Typer.focus();
   }
 
@@ -196,7 +202,7 @@ const Runner = (() => {
     Sound.music.stop();
     Sound.sfx.fanfare();
     G.flash('#fff', 0.7, 3);
-    for (let i = 0; i < 4; i++) setTimeout(() => G.P.burst(rand(60, 340), rand(40, 120), { n: 30, cols: ['#fff', ...PAL[i % 4].slice(0, 3)], max: 200, g: 120, life: 1.2 }), i * 220);
+    for (let i = 0; i < 4; i++) Play.after(i * 0.22, () => G.P.burst(rand(60, 340), rand(40, 120), { n: 30, cols: ['#fff', ...PAL[i % 4].slice(0, 3)], max: 200, g: 120, life: 1.2 }));
   }
 
   function results(clear) {
@@ -208,7 +214,7 @@ const Runner = (() => {
       head: clear ? 'LEVEL COMPLETE!' : 'GAME OVER',
       sub: `${LEVELS[S.level].name} · ${SPEEDS[S.speed].name} (${SPEEDS[S.speed].kpm}타)`,
       grade: clear ? gradeOf(score) : 'D',
-      kpm: st.kpm, acc,
+      kpm: st.kpm, acc, keys: st.keys,
       score: st.score,
       extra: [['진행', prog, '%'], ['점수', fmt(st.score), ''], ['최고 콤보', st.maxCombo, ''], ['퍼펙트', S.perfects, '번']],
     });
@@ -226,7 +232,7 @@ const Runner = (() => {
     const nexts = S.obs.filter((x) => !x.armed).slice(1, 4).map((x) => esc(x.w)).join(' · ');
     const kpm = Math.round(S.stats.live());
     p.innerHTML = `<div class="rn-panel">
-      <div class="rn-side"><div class="rn-l">콤보</div><div class="rn-pct">${S.stats.combo}</div><div class="rn-l">${kpm ? kpm + '타' : '&nbsp;'}</div></div>
+      <div class="rn-side"><div class="rn-l">콤보</div><div class="rn-pct">${S.stats.combo}</div><div class="rn-l" id="rn-kpm">${kpm ? kpm + '타' : '&nbsp;'}</div></div>
       <div class="rn-word ${S.wrongT > 0 ? 'shake' : ''}">${o ? charsHTML(o.w, S.st, true) : '<span class="done">결승선까지 달려요!</span>'}</div>
       <div class="rn-side right"><div class="rn-l">다음 낱말</div><div class="rn-next">${nexts || '—'}</div>${banked > 1 ? `<div class="rn-bank">미리 쳐 둔 낱말 ${banked - 1}개</div>` : ''}</div>
     </div>
@@ -250,21 +256,29 @@ const Runner = (() => {
       G.px(c, x + Math.cos(a) * r, y + Math.sin(a) * r * 0.38, i % 2 ? '#ffe0a0' : '#ff6a3d', 1);
     }
   }
+  const tintCache = {};
+  function tinted(im, col) {
+    const k = (im.src || im.width) + col;
+    if (tintCache[k]) return tintCache[k];
+    const cv = document.createElement('canvas');
+    cv.width = im.width; cv.height = im.height;
+    const x = cv.getContext('2d');
+    x.drawImage(im, 0, 0);
+    x.globalCompositeOperation = 'hue';
+    x.globalAlpha = 0.38;
+    x.fillStyle = col;
+    x.fillRect(0, 0, cv.width, cv.height);
+    tintCache[k] = cv;
+    return cv;
+  }
   function drawBg(c) {
     const lv = LEVELS[S.level];
-    const im = G.img[lv.bg];
     const camX = S.cam || 0;
+    const pal = PAL[S.sec % 4];
+    let im = G.img[lv.bg];
+    if (im && (S.sec > 0 || lv.hole)) im = tinted(im, lv.hole && S.sec === 0 ? '#ff3d5a' : pal[0]);
     G.tileMirror(c, im, camX * 0.12, 0, G.H);
     if (lv.hole) drawHole(c, Math.round(300 - camX * 0.03), 52);
-    const pal = PAL[S.sec % 4];
-    if (S.sec > 0 || lv.hole) {
-      c.save();
-      c.globalCompositeOperation = 'hue';
-      c.globalAlpha = 0.38;
-      c.fillStyle = lv.hole && S.sec === 0 ? '#ff3d5a' : pal[0];
-      c.fillRect(0, 0, G.W, GY);
-      c.restore();
-    }
     c.fillStyle = 'rgba(6,4,20,.30)';
     c.fillRect(0, 0, G.W, GY);
     const b = Sound.music.beat();
@@ -429,23 +443,23 @@ const Runner = (() => {
     c.fillStyle = 'rgba(4,3,14,.55)'; c.fillRect(0, 0, G.W, G.H);
     G.big(c, '낱말 러너', 200, 30, { size: 24, color: 'blue' });
     G.text(c, '박자에 맞춰 낱말을 치고 장애물을 넘어라!', 200, 54, { align: 'c', valign: 'm', color: '#c4fbff' });
-    G.text(c, '무대', 39, 78, { valign: 'm', color: '#9aa0d0' });
+    G.text(c, '무대', 18, 78, { valign: 'm', color: '#9aa0d0' });
     LEVELS.forEach((lv, i) => {
-      const x = 39 + i * 110, y = 88, w = 102, on = i === S.level;
+      const x = 18 + i * 124, y = 88, w = 116, on = i === S.level;
       c.fillStyle = on ? '#29e7ff' : '#2a2850'; c.fillRect(x - 1, y - 1, w + 2, 30);
       c.fillStyle = '#0a0820'; c.fillRect(x, y, w, 28);
-      const im = G.img[lv.bg]; if (im) c.drawImage(im, 0, 60, 448, 112, x + 1, y + 1, w - 2, 22);
+      const im = G.img[lv.bg]; if (im) c.drawImage(im, 0, 64, 448, 86, x + 1, y + 1, w - 2, 22);
       G.text(c, lv.name, x + w / 2, y + 22, { align: 'c', valign: 'm', color: on ? '#fff7a8' : '#c8c8e8' });
       S.hit.push({ x, y, w, h: 28, f: () => { S.level = i; Sound.sfx.move(); } });
     });
-    G.text(c, '속도 (목표 타수)', 39, 132, { valign: 'm', color: '#9aa0d0' });
+    G.text(c, '속도 (목표 타수) · 처음이면 입문부터', 18, 132, { valign: 'm', color: '#9aa0d0' });
     SPEEDS.forEach((sp, i) => {
-      const x = 39 + i * 82, y = 142, w = 76, on = i === S.speed;
-      c.fillStyle = on ? PAL[i][0] : '#2a2850'; c.fillRect(x - 1, y - 1, w + 2, 30);
-      c.fillStyle = on ? PAL[i][3] : '#0a0820'; c.fillRect(x, y, w, 28);
-      c.drawImage(cubeSprite(i), x + 4, y + 4);
-      G.text(c, sp.name, x + 51, y + 9, { align: 'c', valign: 'm', color: on ? '#fff' : '#c8c8e8' });
-      G.text(c, `${sp.kpm}타`, x + 51, y + 20, { align: 'c', valign: 'm', color: on ? PAL[i][1] : '#8888b0' });
+      const x = 18 + i * 74, y = 142, w = 68, on = i === S.speed, pal = PAL[spPal(i)];
+      c.fillStyle = on ? pal[0] : '#2a2850'; c.fillRect(x - 1, y - 1, w + 2, 30);
+      c.fillStyle = on ? pal[3] : '#0a0820'; c.fillRect(x, y, w, 28);
+      c.drawImage(cubeSprite(spPal(i)), x + 4, y + 4);
+      G.text(c, sp.name, x + 46, y + 9, { align: 'c', valign: 'm', color: on ? '#fff' : '#c8c8e8' });
+      G.text(c, `${sp.kpm}타`, x + 46, y + 20, { align: 'c', valign: 'm', color: on ? pal[1] : '#8888b0' });
       S.hit.push({ x, y, w, h: 28, f: () => { S.speed = i; Sound.sfx.move(); } });
     });
     const blink = Math.floor(S.t * 2.5) % 2;
@@ -457,7 +471,7 @@ const Runner = (() => {
   function startRun() {
     Sound.ensure();
     if (S.opts) S.opts.last = { speed: S.speed, level: S.level };
-    Settings.set('level', S.speed);
+    Settings.set('rspeed', S.speed);
     build();
     S.phase = 'ready';
     S.phaseT = 0;
@@ -524,12 +538,12 @@ const Runner = (() => {
     preview,
     autoPause: true,
     init(o) {
-      S = { phase: 'select', t: 0, speed: clamp(Settings.get('level') || 1, 0, 3), level: 0, hit: [], st: null, wrongT: 0, hop: 0, obs: [], portals: [], decor: [], cam: 0, sec: 0, best: null };
+      S = { phase: 'select', t: 0, speed: clamp(Settings.get('rspeed') ?? 1, 0, SPEEDS.length - 1), level: 0, hit: [], st: null, wrongT: 0, hop: 0, obs: [], portals: [], decor: [], cam: 0, sec: 0, best: null };
       Store.myBest('runner').then((b) => { if (S) S.best = b; });
       Sound.music.play(SONGS.lobby, 0);
       renderPanel();
       S.opts = o;
-      if (o.retry && o.last) { S.speed = o.last.speed; S.level = o.last.level; setTimeout(() => { if (S && S.phase === 'select') startRun(); }, 0); }
+      if (o.retry && o.last) { S.speed = o.last.speed; S.level = o.last.level; Play.after(0, () => { if (S && S.phase === 'select') startRun(); }); }
       G.cv.onclick = (e) => {
         if (S.phase !== 'select') { Typer.focus(); return; }
         const [x, y] = Play.canvasPoint(e);
@@ -539,8 +553,9 @@ const Runner = (() => {
     },
     onKey(e) {
       if (S.phase !== 'select') return false;
-      if (e.key === 'ArrowLeft') { S.speed = (S.speed + 3) % 4; Sound.sfx.move(); return true; }
-      if (e.key === 'ArrowRight') { S.speed = (S.speed + 1) % 4; Sound.sfx.move(); return true; }
+      const n = SPEEDS.length;
+      if (e.key === 'ArrowLeft') { S.speed = (S.speed + n - 1) % n; Sound.sfx.move(); return true; }
+      if (e.key === 'ArrowRight') { S.speed = (S.speed + 1) % n; Sound.sfx.move(); return true; }
       if (e.key === 'ArrowUp') { S.level = (S.level + 2) % 3; Sound.sfx.move(); return true; }
       if (e.key === 'ArrowDown') { S.level = (S.level + 1) % 3; Sound.sfx.move(); return true; }
       if (e.key === 'Enter' || e.key === ' ') { startRun(); return true; }
@@ -598,7 +613,11 @@ const Runner = (() => {
         if (S.cx > o.x + TYPES[o.type].w + 6) o.passed = true;
       }
       if (S.cx >= S.finish) finish();
-      if (Math.floor(S.t * 4) !== S.lastPanel) { S.lastPanel = Math.floor(S.t * 4); if (S.phase === 'run') renderPanel(); }
+      if (Math.floor(S.t * 4) !== S.lastPanel) {
+        S.lastPanel = Math.floor(S.t * 4);
+        const k = $('#rn-kpm'), v = Math.round(S.stats.live());
+        if (k) k.innerHTML = v ? v + '타' : '&nbsp;';
+      }
     },
     render(c) {
       S.hit = [];

@@ -14,6 +14,7 @@ const SING_SONGS = [
   { id: 'sijo', title: '옛 시조 가락', sub: '옛글', lines: lineify(TEXTS.long.find((x) => x.title === '옛 시조 세 수').t, 40).slice(0, 6), bpm: 84, key: 'D', prog: ['I', 'vi', 'IV', 'I'], style: 'gugak', color: '#ffb36a' },
 ];
 const SING_LEVELS = [
+  { name: '입문', kpm: 70 },
   { name: '쉬움', kpm: 110 },
   { name: '보통', kpm: 170 },
   { name: '어려움', kpm: 240 },

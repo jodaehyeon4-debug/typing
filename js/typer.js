@@ -10,6 +10,7 @@ const Typer = (() => {
   let locked = false;
   let held = false;
   let holdT = 0;
+  let heldComp = false;
   let startT = 0;
   let counted = new Set();
   let fired = new Set();
@@ -231,11 +232,18 @@ const Typer = (() => {
       el.readOnly = b || locked;
       if (b) {
         holdT = now();
+        heldComp = composing;
         clearTimeout(pendingSubmit); pendingSubmit = 0;
         if (document.activeElement === el) el.blur();
         composing = false;
       } else {
         if (startT) startT += now() - holdT;
+        /* 조합하던 글자는 멈출 때 반쪽(ㅇ 등)으로 굳어 버리므로, 다시 시작할 때 지우고 그 글자부터 새로 치게 한다 */
+        if (heldComp && el.value) {
+          const i = el.value.length - 1;
+          if (el.value[i] !== target[i]) el.value = el.value.slice(0, -1);
+        }
+        heldComp = false;
         lastValue = null;
         if (active && !locked) onChange();
       }
@@ -257,7 +265,7 @@ const Typer = (() => {
 /* 목표 글자와 입력 상태를 글자 칸 HTML로.
    overlay: 틀린 칸·조합 중인 칸에 친 글자를 겹쳐 보여 준다(낱말용) */
 function charsHTML(target, st, overlay = false) {
-  let out = '';
+  let out = '<span class="wd">';
   const chars = st ? st.chars : [];
   for (let i = 0; i < target.length; i++) {
     const s = chars[i] || 'todo';
@@ -266,19 +274,21 @@ function charsHTML(target, st, overlay = false) {
     if (overlay && st && (s === 'bad' || s === 'comp') && st.v[i] !== undefined) shown = st.v[i];
     const sp = c === ' ';
     out += `<span class="ch ${s}${sp ? ' sp' : ''}">${sp && !(overlay && s === 'bad') ? '&nbsp;' : esc(shown)}</span>`;
+    if (sp && i < target.length - 1) out += '</span><span class="wd">';
   }
   if (overlay && st && st.extra && st.extra.trim()) out += `<span class="ch bad extra">${esc(st.extra)}</span>`;
-  return out;
+  return out + '</span>';
 }
 /* 친 글자 줄 (한컴 타자처럼 목표 글 아래에 따로 보여 준다) */
 function typedHTML(target, st) {
   if (!st || !st.v) return '<span class="caret"></span>';
-  let out = '';
+  let out = '<span class="wd">';
   for (let i = 0; i < st.v.length; i++) {
     const c = st.v[i];
     let s = i < target.length ? st.chars[i] : 'bad';
     if (i === st.v.length - 1 && st.composing && s !== 'bad') s = 'comp';
     out += `<span class="ty ${s}">${c === ' ' ? '&nbsp;' : esc(c)}</span>`;
+    if (c === ' ' && i < st.v.length - 1) out += '</span><span class="wd">';
   }
-  return out + '<span class="caret"></span>';
+  return out + '<span class="caret"></span></span>';
 }

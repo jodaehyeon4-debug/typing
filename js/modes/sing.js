@@ -16,11 +16,11 @@ const Sing = (() => {
           <span class="sg-sub">${esc(s.sub)} · ${{ pop: '팝', ballad: '발라드', hiphop: '랩', gugak: '국악' }[s.style]}</span><span class="sg-title">${esc(s.title)}</span></button>`).join('')}</div>
         <div class="sg-levels">${SING_LEVELS.map((l, i) => `<button class="sg-lv ${i === S.level ? 'on' : ''}" data-lv="${i}"><kbd>${i + 1}</kbd> ${l.name}<small>${l.kpm}타</small></button>`).join('')}</div>
       </div>
-      <div class="tp-hint"><kbd>↑</kbd><kbd>↓</kbd> 노래 · <kbd>←</kbd><kbd>→</kbd> 가수 · <kbd>1</kbd>~<kbd>4</kbd> 빠르기 · <kbd>Enter</kbd> 무대 시작 · <kbd>Esc</kbd> 나가기</div>`;
+      <div class="tp-hint"><kbd>↑</kbd><kbd>↓</kbd> 노래 · <kbd>←</kbd><kbd>→</kbd> 가수 · <kbd>1</kbd>~<kbd>${SING_LEVELS.length}</kbd> 빠르기 · <kbd>Enter</kbd> 무대 시작 · <kbd>Esc</kbd> 나가기</div>`;
       p.onclick = (e) => {
         const a = e.target.closest('[data-song]'), b = e.target.closest('[data-lv]');
         if (a) { if (S.song === +a.dataset.song) start(); else { S.song = +a.dataset.song; Sound.sfx.move(); renderPanel(); } }
-        if (b) { S.level = +b.dataset.lv; Sound.sfx.move(); renderPanel(); }
+        if (b) { S.level = +b.dataset.lv; Settings.set('singLv', S.level); Sound.sfx.move(); renderPanel(); }
       };
       const on = $('.sg-song.on', p);
       if (on) on.scrollIntoView({ block: 'nearest' });
@@ -31,14 +31,11 @@ const Sing = (() => {
     const line = song.lines[S.li];
     const next = song.lines[S.li + 1];
     p.innerHTML = `<div class="sg-play" style="--sc:${song.color}">
-      <div class="sg-count">${Math.min(S.li + 1, song.lines.length)}<small>/${song.lines.length}</small></div>
-      <div class="sg-lines">
-        <div class="sg-line ${S.wrongT > 0 ? 'shake' : ''}">${line ? charsHTML(line, S.st) : ''}</div>
-        <div class="sg-typed">${line ? typedHTML(line, S.st) : ''}</div>
-        <div class="sg-next">${next ? '다음 ▸ ' + esc(next) : '마지막 소절이에요!'}</div>
-      </div>
+      <div class="sg-line ${S.wrongT > 0 ? 'shake' : ''}">${line ? charsHTML(line, S.st) : ''}</div>
+      <div class="sg-typed">${line ? typedHTML(line, S.st) : ''}</div>
+      <div class="sg-next"><span class="sg-count">${Math.min(S.li + 1, song.lines.length)}<small>/${song.lines.length}</small></span>${next ? '다음 ▸ ' + esc(next) : '마지막 소절이에요!'}</div>
     </div>
-    <div class="tp-hint">노랫말을 치면 한 음절씩 노래해요 · 위쪽 음표 막대의 하얀 줄보다 앞서 치면 PERFECT · 다 치고 <kbd>Enter</kbd></div>`;
+    <div class="tp-hint">노랫말을 끝까지 치면 다음 소절로 넘어가요 · 위쪽 음표 막대의 하얀 줄과 함께 치면 PERFECT · <kbd>Esc</kbd> 멈춤</div>`;
   }
 
   function start() {
@@ -205,7 +202,7 @@ const Sing = (() => {
       head: score100 >= 85 ? '앙코르!' : score100 >= 60 ? '멋진 무대!' : '무대 완주!',
       sub: `${song.title} · ${SING_SONGS[S.song].sub} · ${SING_LEVELS[S.level].name} (${SING_LEVELS[S.level].kpm}타)`,
       grade: gradeOf(score100),
-      kpm: st.kpm, acc: st.acc, score: st.score,
+      kpm: st.kpm, acc: st.acc, score: st.score, keys: st.keys,
       extra: [['PERFECT', S.counts.PERFECT, '번'], ['최고 콤보', st.maxCombo, ''], ['관객 열기', Math.round(S.crowdMax), '%'], ['점수', fmt(st.score), '']],
       tip: S.tip,
     });
@@ -334,10 +331,12 @@ const Sing = (() => {
     G.text(c, s.name, SX, FLOOR + 10, { align: 'c', valign: 'm', color: s.color, bold: true });
     G.text(c, s.desc, SX, FLOOR + 20, { align: 'c', valign: 'm', color: '#e8e0ff', font: 'Galmuri9', size: 10 });
     const song = SING_SONGS[S.song];
-    c.fillStyle = 'rgba(6,4,18,.7)'; c.fillRect(8, 52, 120, 40);
+    const lvTxt = `${SING_LEVELS[S.level].name} · ${SING_LEVELS[S.level].kpm}타`;
+    const bw = Math.min(SX - 84, Math.max(G.textCanvas(song.title).width, G.textCanvas(lvTxt, { color: song.color }).width) + 10);
+    c.fillStyle = 'rgba(6,4,18,.7)'; c.fillRect(8, 52, bw, 40);
     c.fillStyle = song.color; c.fillRect(8, 52, 2, 40);
     G.text(c, song.title, 14, 62, { valign: 'm', color: '#fff' });
-    G.text(c, `${SING_LEVELS[S.level].name} · ${SING_LEVELS[S.level].kpm}타`, 14, 78, { valign: 'm', color: song.color });
+    G.text(c, lvTxt, 14, 78, { valign: 'm', color: song.color });
     if (S.best != null) G.text(c, `내 최고 ${S.best}타`, G.W - 8, 62, { align: 'r', valign: 'm', color: '#ffd0e8' });
   }
   function swap(d) {
@@ -382,9 +381,9 @@ const Sing = (() => {
     preview,
     autoPause: true,
     init(o) {
-      S = { phase: 'select', t: 0, singer: 'haram', song: 0, level: clamp(Settings.get('singLevel') ?? 1, 0, 3), hit: [], st: null, wrongT: 0, li: 0, crowd: 60, best: null };
+      S = { phase: 'select', t: 0, singer: 'haram', song: 0, level: clamp(Settings.get('singLv') ?? 1, 0, SING_LEVELS.length - 1), hit: [], st: null, wrongT: 0, li: 0, crowd: 60, best: null };
       S.opts = o;
-      if (o.retry && o.last) { Object.assign(S, o.last); setTimeout(() => { if (S && S.phase === 'select') start(); }, 0); }
+      if (o.retry && o.last) { Object.assign(S, o.last); Play.after(0, () => { if (S && S.phase === 'select') start(); }); }
       Store.myBest('sing').then((b) => { if (S) S.best = b; });
       Sound.music.play(SONGS.lobby, 0);
       renderPanel();
@@ -401,7 +400,8 @@ const Sing = (() => {
       if (e.key === 'ArrowDown') { S.song = (S.song + 1) % SING_SONGS.length; Sound.sfx.move(); renderPanel(); return true; }
       if (e.key === 'ArrowLeft') { swap(-1); return true; }
       if (e.key === 'ArrowRight') { swap(1); return true; }
-      if (/^[1-4]$/.test(e.key)) { S.level = +e.key - 1; Settings.set('singLevel', S.level); Sound.sfx.move(); renderPanel(); return true; }
+      const lv = +e.key;
+      if (lv >= 1 && lv <= SING_LEVELS.length && e.key.length === 1) { S.level = lv - 1; Settings.set('singLv', S.level); Sound.sfx.move(); renderPanel(); return true; }
       if (e.key === 'Enter' || e.key === ' ') { start(); return true; }
       return false;
     },

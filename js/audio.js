@@ -255,6 +255,13 @@ const Sound = (() => {
     },
     tick() {
       if (!this.playing) return;
+      /* 탭을 잠깐 떠났다 오면 밀린 박자를 한꺼번에 울리지 않고 건너뛴다 */
+      const behind = T() - this.nextT;
+      if (behind > 0.25) {
+        const missed = Math.floor(behind / this.stepDur);
+        this.step += missed;
+        this.nextT += missed * this.stepDur;
+      }
       while (this.nextT < T() + 0.12) {
         for (const tr of this.tracks) {
           if ((tr.min || 0) > this.intensity) continue;

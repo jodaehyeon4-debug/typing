@@ -152,6 +152,8 @@ kbd {
 
 /* 글자 칸 상태 */
 .ch { position: relative; display: inline-block; white-space: pre; }
+/* 낱말 묶음: 줄을 바꿀 수 있는 곳에서도 낱말 가운데서는 끊지 않는다 */
+.wd { display: inline-block; white-space: nowrap; }
 .ch.todo { color: #7a76a8; }
 .ch.ok { color: #fff; }
 .ch.cur { color: #fff; }
@@ -199,13 +201,12 @@ body.big-text .rn-word { font-size: 60px; }
 .sg-lv small { margin-left: 6px; color: var(--dim2); }
 .sg-lv.on { color: #10101a; background: var(--c1); box-shadow: 0 0 0 2px #000; }
 .sg-lv.on small { color: #3a1030; }
-.sg-play { display: grid; grid-template-columns: 74px 1fr; gap: 14px; align-items: center; min-height: 96px; }
-.sg-count { font-family: 'Galmuri11'; font-size: 36px; line-height: 1; color: var(--sc); text-align: center; }
-.sg-count small { font-size: 12px; color: var(--dim2); }
-.sg-lines { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.sg-line { font-family: 'Galmuri11'; font-size: calc(12px * var(--fs, 2)); line-height: 1.45; letter-spacing: 1px; white-space: pre; }
+.sg-play { display: flex; flex-direction: column; gap: 2px; min-height: 96px; justify-content: center; min-width: 0; }
+.sg-count { font-family: 'Galmuri11'; font-size: 12px; color: var(--sc); margin-right: 12px; }
+.sg-count small { color: var(--dim2); }
+.sg-line { font-family: 'Galmuri11'; font-size: calc(12px * var(--fs, 2)); line-height: 1.45; letter-spacing: 1px; white-space: normal; }
 .sg-line .ch.ok { color: var(--sc); text-shadow: 0 0 6px color-mix(in srgb, var(--sc) 60%, transparent); }
-.sg-typed { font-family: 'Galmuri11'; font-size: calc(12px * var(--fs, 2)); line-height: 1.45; min-height: 1.45em; letter-spacing: 1px; border-top: 2px dashed #2f2a5c; white-space: pre; }
+.sg-typed { font-family: 'Galmuri11'; font-size: calc(12px * var(--fs, 2)); line-height: 1.45; min-height: 1.45em; letter-spacing: 1px; border-top: 2px dashed #2f2a5c; white-space: normal; }
 .sg-next { font-size: 15px; color: var(--dim2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.big-text .sg-line, body.big-text .sg-typed { font-size: calc(12px * var(--fs, 2) + 12px); }
 
@@ -222,11 +223,12 @@ body.big-text .sg-line, body.big-text .sg-typed { font-size: calc(12px * var(--f
 .rd-pct small { font-size: 12px; }
 .rd-l { font-family: 'Galmuri11'; font-size: 12px; color: var(--dim2); }
 .rd-lines { font-family: 'Galmuri11'; font-size: calc(12px * var(--fs, 2)); line-height: 1.4; min-width: 0; }
-.rd-line { white-space: pre; overflow: hidden; }
+.rd-line { white-space: normal; }
+.rd-line.done, .rd-line.next { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rd-line.done { color: #57527e; font-size: calc(6px * var(--fs, 2) + 3px); font-family: 'Galmuri14'; }
 .rd-line.next { color: #6f6aa0; }
 .rd-line.next + .rd-line.next { opacity: .6; }
-.rd-typed { white-space: pre; min-height: 1.4em; border-top: 2px dashed #2f2a5c; border-bottom: 2px dashed #2f2a5c; margin-bottom: 2px; }
+.rd-typed { white-space: normal; min-height: 1.4em; border-top: 2px dashed #2f2a5c; border-bottom: 2px dashed #2f2a5c; margin-bottom: 2px; }
 body.big-text .rd-lines { font-size: calc(12px * var(--fs, 2) + 12px); }
 
 /* 타자 격투 */
@@ -247,10 +249,15 @@ body.big-text .rd-lines { font-size: calc(12px * var(--fs, 2) + 12px); }
 .ft-max kbd { font-size: 12px; }
 .ft-time { font-family: 'Galmuri11'; font-size: 36px; line-height: 1; color: var(--c2); }
 .ft-word { text-align: center; font-family: 'Galmuri11'; font-size: 48px; line-height: 1.25; letter-spacing: 3px; }
-.ft-sent { min-width: 0; }
+.ft-panel.sent { display: flex; flex-direction: column; gap: 2px; justify-content: center; align-items: stretch; }
+.ft-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 26px; }
 .ft-tag { font-family: 'Galmuri11'; font-size: 12px; color: var(--c2); }
-.ft-sent.super .ft-tag { color: #ff8a1f; animation: blink .6s steps(1) infinite; }
-.ft-line, .ft-typed { font-family: 'Galmuri11'; font-size: calc(12px * var(--fs, 2)); line-height: 1.45; white-space: pre; overflow: hidden; }
+.ft-panel.super .ft-tag { color: #ff8a1f; animation: blink .6s steps(1) infinite; }
+.ft-headr { font-family: 'Galmuri11'; font-size: 12px; color: var(--dim2); display: flex; align-items: center; gap: 8px; }
+.ft-headr b { font-size: 24px; font-weight: 400; color: var(--c2); min-width: 2.2em; text-align: right; }
+.ft-maxs { color: var(--c2); animation: pulse .6s ease-in-out infinite; }
+.ft-pow.sm { width: 90px; height: 10px; }
+.ft-line, .ft-typed { font-family: 'Galmuri11'; font-size: calc(12px * var(--fs, 2)); line-height: 1.45; white-space: normal; }
 .ft-typed { min-height: 1.45em; border-top: 2px dashed #3a2030; }
 body.big-text .ft-word { font-size: 60px; }
 body.big-text .ft-line, body.big-text .ft-typed { font-size: calc(12px * var(--fs, 2) + 12px); }

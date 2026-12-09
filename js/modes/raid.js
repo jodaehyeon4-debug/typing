@@ -3,8 +3,31 @@
 const Raid = (() => {
   const FLOOR = 204;
   const PX = 104, BX = 296;
-  const MAXC = 30;
   let S = null;
+
+  /* 한 줄 글자 수: 타자 칸 너비와 글씨 크기에 맞춰 (큰 글씨면 줄을 짧게) */
+  function maxChars() {
+    /* 글 칸이 이미 있으면 그 너비와 글씨 크기를 그대로 잰다 */
+    const el = $('.rd-lines');
+    if (el && el.clientWidth) {
+      const fontPx = parseFloat(getComputedStyle(el).fontSize) || 24;
+      return clamp(Math.floor(el.clientWidth / (0.9 * fontPx)), 10, 30);
+    }
+    const p = $('#type-panel');
+    if (!p || !p.clientWidth) return 30;
+    const cs = getComputedStyle(p);
+    const inner = p.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+    const fs = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs')) || 2;
+    const fontPx = 12 * fs + (Settings.get('big') ? 12 : 0);
+    return clamp(Math.floor((inner - 110) / (0.9 * fontPx)), 10, 30);
+  }
+  /* 글을 줄로 나누고 줄에 딸린 값을 다시 센다 */
+  function layoutLines(max) {
+    S.maxc = max;
+    S.lines = wrap(TEXTS.long[S.text].t, max);
+    S.totalChars = S.lines.reduce((a, l) => a + l.length, 0);
+    S.totalKeys = S.lines.reduce((a, l) => a + Hangul.keysOf(l), 0);
+  }
 
   function wrap(t, max) {
     const out = [];
@@ -40,17 +63,18 @@ const Raid = (() => {
     const i = S.li;
     const pct = Math.floor((S.doneChars / S.totalChars) * 100);
     const rows = [];
-    if (i > 0) rows.push(`<div class="rd-line done">${esc(L[i - 1])}</div>`);
+    const big = !!Settings.get('big');
+    if (i > 0 && !big) rows.push(`<div class="rd-line done">${esc(L[i - 1])}</div>`);
     if (L[i] != null) {
       rows.push(`<div class="rd-line cur ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(L[i], S.st)}</div>`);
       rows.push(`<div class="rd-typed">${typedHTML(L[i], S.st)}</div>`);
     }
-    for (let k = i + 1; k < Math.min(L.length, i + 3); k++) rows.push(`<div class="rd-line next">${esc(L[k])}</div>`);
+    for (let k = i + 1; k < Math.min(L.length, i + (big ? 2 : 3)); k++) rows.push(`<div class="rd-line next">${esc(L[k])}</div>`);
     p.innerHTML = `<div class="rd-play">
-      <div class="rd-side"><div class="rd-pct">${pct}<small>%</small></div><div class="rd-l">${Math.min(i + 1, L.length)} / ${L.length}줄</div><div class="rd-l">${liveKpm()}타</div></div>
+      <div class="rd-side"><div class="rd-pct">${pct}<small>%</small></div><div class="rd-l">${Math.min(i + 1, L.length)} / ${L.length}줄</div><div class="rd-l" id="rd-kpm">${liveKpm()}타</div></div>
       <div class="rd-lines">${rows.join('')}</div>
     </div>
-    <div class="tp-hint">글자마다 공격 · 줄을 다 치면 <b>문장 강타</b> · 보스가 기를 모을 때 <b>틀리지 않고 6글자</b>를 치면 막고 반격 · 오타는 보스가 먹고 회복해요</div>`;
+    <div class="tp-hint">글자마다 공격 · 줄 끝에 <b>문장 강타</b> · 보스가 기를 모으면 <b>틀리지 말고 이어 쳐서</b> 막기 · 틀린 글자는 그냥 두고 계속 쳐도 돼요</div>`;
   }
 
   function liveKpm() {
@@ -68,13 +92,12 @@ const Raid = (() => {
   }
 
   function start() {
+    if (!S || !S.boss || S.phase !== 'select') return;
     Sound.ensure();
     Sound.sfx.select();
     if (S.opts) S.opts.last = { fighter: S.fighter, text: S.text };
-    const tx = TEXTS.long[S.text];
-    S.lines = wrap(tx.t, MAXC);
-    S.totalChars = S.lines.reduce((a, l) => a + l.length, 0);
-    S.totalKeys = S.lines.reduce((a, l) => a + Hangul.keysOf(l), 0);
+    layoutLines(maxChars());
+    S.rewrapped = false;
     S.doneChars = 0;
     S.li = 0;
     S.phase = 'intro';
@@ -85,7 +108,9 @@ const Raid = (() => {
     S.php = 100; S.shownPhp = 100;
     S.dmg = 0;
     S.enrage = 0;
-    S.atk = { st: 'wait', t: 0, next: 7 };
+    /* 보스 공격 빠르기는 이 학생의 타자 빠르기에 맞춘다 (처음엔 분당 120타로 보고 줄마다 고친다) */
+    S.paceKpm = 120;
+    S.atk = { st: 'wait', t: 0, next: 9 };
     S.guard = 0;
     S.counters = 0; S.hits = 0; S.strikes = 0;
     S.anim = { f: F.IDLE[0], t: 0 };
@@ -142,7 +167,7 @@ const Raid = (() => {
     damage(k * 10 * mult * fighter().dmg, hx, hy - 10);
     if (S.atk.st === 'windup') {
       S.guard++;
-      if (S.guard >= 6) counter();
+      if (S.guard >= S.atk.need) counter();
     }
   }
 
@@ -164,6 +189,7 @@ const Raid = (() => {
   function lineDone(res) {
     S.stats.add(res);
     S.doneChars += S.lines[S.li].length;
+    if (res.time > 0) S.paceKpm = S.paceKpm * 0.4 + clamp(res.keys / (res.time / 60000), 30, 600) * 0.6;
     if (S.phase === 'fight' && S.hp > 0) {
       const lineKeys = res.keys;
       const pure = res.errors === 0;
@@ -171,7 +197,7 @@ const Raid = (() => {
       special(dmg, pure);
     }
     S.li++;
-    if (S.li >= S.lines.length) { if (S.hp > 0) setTimeout(() => survived(), 600); renderPanel(); return; }
+    if (S.li >= S.lines.length) { if (S.hp > 0) Play.after(0.6, survived); renderPanel(); return; }
     setLine();
     renderPanel();
   }
@@ -287,7 +313,7 @@ const Raid = (() => {
   function playerHit() {
     if (S.phase !== 'fight') return;
     if (S.atk.blocked) return;
-    const d = 12 + S.enrage * 4;
+    const d = 10 + S.enrage * 3;
     S.php = Math.max(0, S.php - d);
     S.anim = { f: F.HIT, t: 0.4 };
     S.stats.miss();
@@ -311,8 +337,8 @@ const Raid = (() => {
     G.shake(9, 1.0);
     S.banim = { f: 7, t: 99 };
     S.anim = { f: F.WIN, t: 99 };
-    for (let i = 0; i < 6; i++) setTimeout(() => { if (S) G.P.spark(BX - 20 + rand(-40, 40), FLOOR - 70 + rand(-50, 30), 3, bossDef().fx); }, i * 160);
-    setTimeout(() => { if (S) Sound.sfx.fanfare(); }, 900);
+    for (let i = 0; i < 6; i++) Play.after(i * 0.16, () => { if (S) G.P.spark(BX - 20 + rand(-40, 40), FLOOR - 70 + rand(-50, 30), 3, bossDef().fx); });
+    Play.after(0.9, () => { if (S) Sound.sfx.fanfare(); });
   }
   function playerDown() {
     S.phase = 'lose';
@@ -343,7 +369,7 @@ const Raid = (() => {
       head: win ? 'BOSS DOWN!' : S.phase === 'lose' ? '쓰러졌다…' : '끝까지 버텼다!',
       sub: `${bossDef().name} · 「${TEXTS.long[S.text].title}」 · ${fighter().name}`,
       grade: gradeOf(score100),
-      kpm: st.kpm, acc: st.acc, score: S.dmg,
+      kpm: st.kpm, acc: st.acc, score: S.dmg, keys: st.keys,
       raidDmg: S.dmg,
       extra: [['보스 피해', fmt(S.dmg), ''], ['글 진행', Math.round(prog * 100), '%'], ['막고 반격', S.counters, '번'], ['최고 콤보', st.maxCombo, '']],
     });
@@ -386,13 +412,14 @@ const Raid = (() => {
       if (blink) G.big(c, '!', BX - 10, FLOOR - sh.ch + 6, { size: 24, color: 'red' });
       G.bar(c, BX - 40, FLOOR + 6, 80, 4, k, ['#ffd0c0', '#ff4a4a', '#8a0a1e'], { bg: '#200a10' });
       /* 막기 칸 */
-      for (let i = 0; i < 6; i++) {
+      const need = S.atk.need || 6, gx = PX - Math.round((need * 9) / 2);
+      for (let i = 0; i < need; i++) {
         const on = i < S.guard;
-        c.fillStyle = '#05040f'; c.fillRect(PX - 27 + i * 9, FLOOR + 5, 8, 7);
-        c.fillStyle = on ? '#5ee7ff' : '#2a2850'; c.fillRect(PX - 26 + i * 9, FLOOR + 6, 6, 5);
-        if (on) { c.fillStyle = '#e0fbff'; c.fillRect(PX - 26 + i * 9, FLOOR + 6, 6, 1); }
+        c.fillStyle = '#05040f'; c.fillRect(gx + i * 9, FLOOR + 5, 8, 7);
+        c.fillStyle = on ? '#5ee7ff' : '#2a2850'; c.fillRect(gx + 1 + i * 9, FLOOR + 6, 6, 5);
+        if (on) { c.fillStyle = '#e0fbff'; c.fillRect(gx + 1 + i * 9, FLOOR + 6, 6, 1); }
       }
-      G.text(c, '틀리지 말고 6글자!', PX, FLOOR - 128, { align: 'c', valign: 'm', color: '#e0fbff', alpha: blink ? 1 : 0.7 });
+      G.text(c, `틀리지 말고 ${need}글자!`, PX, FLOOR - 128, { align: 'c', valign: 'm', color: '#e0fbff', alpha: blink ? 1 : 0.7 });
     }
   }
   function drawHud(c) {
@@ -523,6 +550,11 @@ const Raid = (() => {
       if (S.phase === 'select') return;
       S.phaseT += dt;
       if (S.phase === 'intro') {
+        if (!S.rewrapped && S.phaseT > 0.1) {
+          S.rewrapped = true;
+          const m = maxChars();
+          if (m !== S.maxc) { layoutLines(m); S.maxHp = Math.round(S.totalKeys * 15); S.hp = S.shownHp = S.maxHp; setLine(); Typer.lock(true); renderPanel(); G.fit(); }
+        }
         if (S.phaseT > 2.2) { S.phase = 'fight'; Typer.lock(false); Typer.focus(); Sound.sfx.go(); }
         return;
       }
@@ -534,15 +566,22 @@ const Raid = (() => {
       /* 보스 공격 주기 */
       const a = S.atk;
       a.t += dt;
+      /* 느리게 치는 학생에게는 공격을 드물고 길게, 막기 글자 수도 그만큼 적게 */
+      const pace = clamp(S.paceKpm, 45, 400), k = 150 / pace;
       if (a.st === 'wait' && a.t >= a.next) {
-        const dur = [3.4, 3.0, 2.6][S.enrage];
-        S.atk = { st: 'windup', t: 0, dur };
+        const dur = [3.4, 3.0, 2.6][S.enrage] * clamp(k, 0.6, 2.5);
+        const cps = pace / 60 / 2.3;
+        S.atk = { st: 'windup', t: 0, dur, need: clamp(Math.round(cps * dur * 1.15), 2, 6) };
         S.guard = 0;
         Sound.sfx.charge();
       } else if (a.st === 'windup' && a.t >= a.dur) bossStrike();
-      else if (a.st === 'strike' && a.t >= 0.8) S.atk = { st: 'wait', t: 0, next: [9, 7.5, 6][S.enrage] + rand(-1, 1) };
-      else if (a.st === 'stagger' && a.t >= 1.2) S.atk = { st: 'wait', t: 0, next: [9, 7.5, 6][S.enrage] + rand(0, 2) };
-      if (Math.floor(S.t * 2) !== S.lastPanel) { S.lastPanel = Math.floor(S.t * 2); renderPanel(); }
+      else if (a.st === 'strike' && a.t >= 0.8) S.atk = { st: 'wait', t: 0, next: [14, 12, 10][S.enrage] * k + rand(-1, 1) };
+      else if (a.st === 'stagger' && a.t >= 1.2) S.atk = { st: 'wait', t: 0, next: [14, 12, 10][S.enrage] * k + rand(0, 2) };
+      if (Math.floor(S.t * 2) !== S.lastPanel) {
+        S.lastPanel = Math.floor(S.t * 2);
+        const el = $('#rd-kpm');
+        if (el) el.textContent = liveKpm() + '타';
+      }
     },
     render(c) {
       S.hit = [];

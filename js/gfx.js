@@ -20,6 +20,17 @@ const G = (() => {
     ctx = off.getContext('2d', { alpha: false });
     ctx.imageSmoothingEnabled = false;
     window.addEventListener('resize', () => { if (cv.offsetParent) fit(); });
+    /* 타자 칸 높이가 바뀌면(긴 줄이 두 줄이 될 때 등) 무대 크기를 다시 맞춘다 */
+    const panel = $('#type-panel');
+    if (panel && window.ResizeObserver) {
+      let lastH = 0, pending = 0;
+      new ResizeObserver(() => {
+        const h = panel.offsetHeight;
+        if (Math.abs(h - lastH) <= 1 || pending) return;
+        lastH = h;
+        pending = requestAnimationFrame(() => { pending = 0; if (cv.offsetParent) fit(); });
+      }).observe(panel);
+    }
   }
   function present() {
     dctx.imageSmoothingEnabled = false;
@@ -120,8 +131,12 @@ const G = (() => {
     const shadow = o.shadow || null;
     const key = [str, font, size, weight, color, outline, ow, grad && grad.join(','), shadow, o.spacing || 0].join('|');
     let c = textCache.get(key);
-    if (c) return c;
-    if (textCache.size > 600) textCache.clear();
+    /* 오래 안 쓴 글씨부터 버린다 (한꺼번에 비우면 다음 화면에서 수백 개를 다시 찍느라 멈칫한다) */
+    if (c) { textCache.delete(key); textCache.set(key, c); return c; }
+    if (textCache.size > 600) {
+      let n = 0;
+      for (const k of textCache.keys()) { textCache.delete(k); if (++n >= 100) break; }
+    }
     const m = document.createElement('canvas').getContext('2d');
     m.font = `${weight}${size}px "${font}"`;
     const sp = o.spacing || 0;

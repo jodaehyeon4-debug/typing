@@ -112,7 +112,8 @@ const Fight = (() => {
   function startSuperTyping() {
     setTarget('super');
     S.superT = 0;
-    S.superMax = clamp(Hangul.keysOf(S.target) / 2.0, 10, 40);
+    const kps = (S.stats.live() || 120) / 60;
+    S.superMax = clamp(Hangul.keysOf(S.target) / Math.max(0.7, kps * 0.8), 10, 60);
     Typer.lock(false);
     Typer.focus();
   }
@@ -142,7 +143,7 @@ const Fight = (() => {
       const acc = res ? res.okChars / Math.max(1, res.chars) : 1;
       setAnim(S.p1, [{ f: F.UB, t: 0.6 }]);
       Sound.sfx.special();
-      setTimeout(() => {
+      Play.after(0.38, () => {
         if (!S || S.phase !== 'fight') return;
         G.flash('#ffffff', 0.9, 3);
         G.shake(9, 0.5);
@@ -150,14 +151,23 @@ const Fight = (() => {
         Sound.sfx.boom();
         for (let i = 0; i < 4; i++) G.P.spark(S.cpu.x - 20 + rand(-20, 20), FLOOR - 60 + rand(-40, 20), 3, FX[f.fx]);
         hurt(S.cpu, 18 * f.dmg * acc, { heavy: true, noGuard: true, label: f.super });
+        if (f.fx === 'ice') chill(4);
         if (S.phase === 'fight') setTarget('word');
-      }, 380);
+      });
     } else {
       G.P.num(200, 80, '초필살기 시간 끝!', { big: true, size: 12, color: 'white', vy: -10, g: 0, life: 1, pop: true });
       setAnim(S.cpu, [{ f: F.IDLE[0], t: 0.1 }]);
       setTarget('word');
     }
-    S.cpuNext = S.t + 2.5;
+    S.cpuNext = S.cpuClock + 2.5;
+  }
+
+  /* 서리의 얼음: 얼린 상대는 잠깐 느려진다 (상대 시계가 반 빠르기로) */
+  function chill(sec) {
+    if (S.phase !== 'fight') return;
+    S.chill = Math.max(S.chill || 0, sec);
+    G.P.num(S.cpu.x - 4, FLOOR - 136, '얼음!', { big: true, size: 12, color: 'blue', vy: -16, g: 0, life: 0.9, pop: true });
+    G.P.burst(S.cpu.x - 10, FLOOR - 60, { n: 14, cols: ['#ffffff', '#c8f4ff', '#6ae0ff'], max: 110 });
   }
 
   /* ---------- 공격 ---------- */
@@ -169,13 +179,13 @@ const Fight = (() => {
       setAnim(p, seq);
       p.lunge = 0.24;
       Sound.sfx.swing();
-      setTimeout(() => { if (S && S.phase === 'fight') hurt(S.cpu, dmg * (countered ? 1.5 : 1), { counter: countered }); }, 110);
+      Play.after(0.11, () => { if (S && S.phase === 'fight') hurt(S.cpu, dmg * (countered ? 1.5 : 1), { counter: countered }); });
     } else {
       setAnim(p, [{ f: F.SA, t: 0.22 }, { f: F.SB, t: 0.42 }]);
       Sound.sfx.special();
       S.banner = { t: 1.0, txt: f.special, sub: '' };
       const fx = f.fx;
-      setTimeout(() => {
+      Play.after(0.22, () => {
         if (!S || S.phase !== 'fight') return;
         G.P.add({
           type: 'fn', x: p.x + 40, y: FLOOR - 62, vx: 360, vy: 0, life: 0.9, fn: (c, q, k) => {
@@ -184,12 +194,13 @@ const Fight = (() => {
               G.P.spark(S.cpu.x - 26, FLOOR - 64, 3, FX[fx]);
               G.hitstop(6);
               hurt(S.cpu, dmg * (countered ? 1.3 : 1), { heavy: true, noGuard: true, counter: countered });
+              if (fx === 'ice') chill(3);
               return;
             }
             drawProj(c, q.x, q.y, fx, k);
           },
         });
-      }, 220);
+      });
     }
   }
 
@@ -218,7 +229,7 @@ const Fight = (() => {
       if (o.counter) {
         S.counters++;
         S.cpuAtk = null;
-        S.cpuNext = S.t + rand(...S.lv.interval);
+        S.cpuNext = S.cpuClock + rand(...S.lv.interval);
         G.P.num(p.x - 4, FLOOR - 128, 'COUNTER!', { big: true, size: 12, color: 'blue', vy: -20, g: 0, life: 0.9, pop: true });
         G.flash('#ffffff', 0.35, 6);
       }
@@ -242,7 +253,7 @@ const Fight = (() => {
   function cpuThink() {
     if (S.freeze || S.phase !== 'fight') return;
     const lv = S.lv;
-    if (!S.cpuAtk && S.t >= S.cpuNext) {
+    if (!S.cpuAtk && S.cpuClock >= S.cpuNext) {
       const special = S.cpu.pow >= 100;
       S.cpuAtk = { st: 'windup', t: 0, dur: special ? lv.windup + 0.7 : lv.windup, special };
       if (special) S.cpu.pow = 0;
@@ -268,9 +279,9 @@ const Fight = (() => {
       setAnim(c, [{ f: F.WALK, t: 0.06 }, { f: Math.random() < 0.5 ? F.PB : F.KB, t: 0.18 }]);
       c.lunge = 0.24;
       Sound.sfx.swing();
-      setTimeout(() => { if (S && S.phase === 'fight' && !S.freeze) hurt(S.p1, S.lv.dmg * rand(0.85, 1.15)); }, 110);
+      Play.after(0.11, () => { if (S && S.phase === 'fight' && !S.freeze) hurt(S.p1, S.lv.dmg * rand(0.85, 1.15)); });
     }
-    S.cpuNext = S.t + rand(...S.lv.interval);
+    S.cpuNext = S.cpuClock + rand(...S.lv.interval);
   }
 
   function drawProj(c, x, y, kind, k) {
@@ -308,7 +319,10 @@ const Fight = (() => {
     S.p1.anim = S.cpu.anim = null;
     S.time = ROUND_T;
     S.cpuAtk = null;
-    S.cpuNext = 3 + rand(0, 1.5);
+    S.cpuClock = 0;
+    S.cpuNext = 2.5 + rand(0, 1.5);
+    S.chill = 0;
+    S.timeover = false;
     S.chain = 0;
     S.kind = 'word';
     S.freeze = false;
@@ -378,7 +392,7 @@ const Fight = (() => {
       head: win ? 'YOU WIN!' : 'YOU LOSE',
       sub: `${def(S.p1).name} vs ${def(S.cpu).name} · ${S.lv.name} · ${S.p1.wins} : ${S.cpu.wins}`,
       grade: gradeOf(score100),
-      kpm: st.kpm, acc: st.acc, score: Math.round(S.dmgDone * 10) + (win ? 5000 : 0),
+      kpm: st.kpm, acc: st.acc, keys: st.keys, score: Math.round(S.dmgDone * 10) + (win ? 5000 : 0),
       extra: [['결과', `${S.p1.wins}:${S.cpu.wins}`, win ? '승' : '패'], ['카운터', S.counters, '번'], ['필살기', S.specialsN, '번'], ['초필살기', S.superN, '번']],
     });
   }
@@ -396,16 +410,26 @@ const Fight = (() => {
     const f = def(S.p1);
     const kind = S.kind;
     const chainDots = Array.from({ length: f.chain }, (_, i) => `<i class="${i < S.chain ? 'on' : ''}"></i>`).join('');
-    let center;
-    if (kind === 'word') center = `<div class="ft-word ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(S.target, S.st, true)}</div>`;
-    else center = `<div class="ft-sent ${kind}"><div class="ft-tag">${kind === 'special' ? '필살기 · ' + esc(f.special) : '초필살기 · ' + esc(f.super)}</div>
-      <div class="ft-line ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(S.target, S.st)}</div><div class="ft-typed">${typedHTML(S.target, S.st)}</div></div>`;
     const powFull = S.p1.pow >= 100;
+    if (kind !== 'word') {
+      const right = kind === 'super'
+        ? `남은 시간 <b id="ft-time">${Math.max(0, S.superMax - S.superT).toFixed(1)}</b>초`
+        : powFull ? '<span class="ft-maxs">MAX! <kbd>↑</kbd> 또는 <kbd>Tab</kbd> 초필살기</span>'
+          : `POW <span class="ft-pow sm"><i style="width:${S.p1.pow}%"></i></span>`;
+      p.innerHTML = `<div class="ft-panel sent ${kind}">
+        <div class="ft-head"><span class="ft-tag">${kind === 'special' ? '필살기 · ' + esc(f.special) : '초필살기 · ' + esc(f.super)}</span><span class="ft-headr">${right}</span></div>
+        <div class="ft-line ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(S.target, S.st)}</div>
+        <div class="ft-typed">${typedHTML(S.target, S.st)}</div>
+      </div>
+      <div class="tp-hint">다 치면 저절로 발동 · 틀린 글자는 그냥 두고 계속 쳐도 돼요 · <kbd>Enter</kbd>로 바로 발동 · <kbd>Esc</kbd> 멈춤</div>`;
+      return;
+    }
+    const center = `<div class="ft-word ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(S.target, S.st, true)}</div>`;
     p.innerHTML = `<div class="ft-panel">
       <div class="ft-side"><div class="ft-l">필살기까지</div><div class="ft-chain">${kind === 'word' ? chainDots : kind === 'special' ? '<b>지금!</b>' : '<b>초필살!</b>'}</div>
         <div class="ft-l">POW</div><div class="ft-pow ${powFull ? 'max' : ''}"><i style="width:${S.p1.pow}%"></i></div></div>
       ${center}
-      <div class="ft-side right">${powFull && kind !== 'super' ? '<div class="ft-max">MAX!<br><kbd>↑</kbd> 또는 <kbd>Tab</kbd></div>' : kind === 'super' ? `<div class="ft-l">남은 시간</div><div class="ft-time">${Math.max(0, S.superMax - S.superT).toFixed(1)}</div>` : '<div class="ft-l">상대가 <b class="r">!</b> 할 때<br>낱말을 끝내면 카운터</div>'}</div>
+      <div class="ft-side right">${powFull ? '<div class="ft-max">MAX!<br><kbd>↑</kbd> 또는 <kbd>Tab</kbd></div>' : '<div class="ft-l">상대가 <b class="r">!</b> 할 때<br>낱말을 끝내면 카운터</div>'}</div>
     </div>
     <div class="tp-hint">낱말 + <kbd>Space</kbd> 공격 · 필살기·초필살기는 다 치면 자동 발동 (틀려도 <kbd>Enter</kbd>로 발동) · <kbd>Esc</kbd> 멈춤</div>`;
   }
@@ -415,13 +439,25 @@ const Fight = (() => {
     drawFace(c, id, x, y, 52, flip);
     if (sil) { c.fillStyle = sil; c.fillRect(x, y, 52, 52); }
   }
+  const stripeCache = {};
   function stripes(c, t, col1, col2) {
-    c.fillStyle = col1; c.fillRect(0, 0, G.W, G.H);
-    c.fillStyle = col2;
-    const off = Math.round((t * 30) % 16);
-    for (let x = -G.H; x < G.W + 16; x += 16) {
-      for (let y = 0; y < G.H; y += 2) c.fillRect(x + off + y, y, 6, 2);
+    const key = col1 + col2;
+    let pat = stripeCache[key];
+    if (!pat) {
+      const tile = document.createElement('canvas');
+      tile.width = 16; tile.height = 16;
+      const x = tile.getContext('2d');
+      x.fillStyle = col1; x.fillRect(0, 0, 16, 16);
+      x.fillStyle = col2;
+      for (let y = 0; y < 16; y += 2) for (const x0 of [-16, 0]) x.fillRect(x0 + y, y, 6, 2);
+      pat = stripeCache[key] = c.createPattern(tile, 'repeat');
     }
+    const off = Math.round((t * 30) % 16);
+    c.save();
+    c.translate(off, 0);
+    c.fillStyle = pat;
+    c.fillRect(-16, 0, G.W + 32, G.H);
+    c.restore();
   }
   function drawSelect(c) {
     stripes(c, S.t, '#14060c', '#200a14');
@@ -522,6 +558,7 @@ const Fight = (() => {
         for (let i = 1; i <= 2; i++) G.frame(c, sh, f, x - i * 6, FLOOR, { flip, sil: def(p).color, alpha: 0.3 / i });
       }
       G.frame(c, sh, f, x, FLOOR, { flip });
+      if (p === S.cpu && S.chill > 0) G.frame(c, sh, f, x, FLOOR, { flip, sil: '#a8ecff', alpha: 0.32 + 0.08 * Math.sin(S.t * 10) });
       if (p.flash > 0) G.frame(c, sh, f, x, FLOOR, { flip, sil: '#ffffff', alpha: 0.6 });
     }
     if (S.cpuAtk && S.cpuAtk.st === 'windup') {
@@ -627,7 +664,7 @@ const Fight = (() => {
     init(o) {
       S = { phase: 'select', t: 0, phaseT: 0, pick: 'hanbit', pickT: 1, lvI: clamp(Settings.get('fightLv') ?? 1, 0, 2), hit: [], cpuPick: null, st: null, wrongT: 0, banner: null, hits: 0, hitT: 0 };
       S.opts = o;
-      if (o.retry && o.last) { Object.assign(S, o.last); setTimeout(() => { if (S && S.phase === 'select') confirm(); }, 0); }
+      if (o.retry && o.last) { Object.assign(S, o.last); Play.after(0, () => { if (S && S.phase === 'select') confirm(); }); }
       Sound.music.play(SONGS.lobby, 0);
       renderPanel();
       G.cv.onclick = (e) => {
@@ -673,7 +710,7 @@ const Fight = (() => {
         else if (S.phase === 'fight') p.x = lerp(p.x, HOME[p.side], 0.05);
         p.x = clamp(p.x, 40, 360);
       }
-      if (S.cut) { S.cut.t -= dt; if (S.cut.t <= 0) { S.cut = null; startSuperTyping(); } }
+      if (S.cut) { S.cut.t -= dt; if (S.cut.t <= 0) { S.cut = null; if (S.phase === 'fight' && S.kind === 'super') startSuperTyping(); } }
       if (S.phase === 'round') {
         if (S.phaseT > 2.0) { S.phase = 'fight'; Typer.lock(false); Typer.focus(); Sound.sfx.go(); Sound.announce('Fight!'); }
         return;
@@ -687,17 +724,25 @@ const Fight = (() => {
       if (S.phase !== 'fight') return;
       if (S.kind === 'super' && !S.cut) {
         S.superT += dt;
-        if (S.superT >= S.superMax) superFinish(false);
-        if (Math.floor(S.superT * 4) !== S.lastSp) { S.lastSp = Math.floor(S.superT * 4); renderPanel(); }
+        if (S.superT >= S.superMax) { superFinish(false); return; }
+        if (Math.floor(S.superT * 10) !== S.lastSp) {
+          S.lastSp = Math.floor(S.superT * 10);
+          const el = $('#ft-time');
+          if (el) el.textContent = Math.max(0, S.superMax - S.superT).toFixed(1);
+        }
         return;
       }
       if (S.freeze) return;
       S.time -= dt;
       if (S.time <= 0) { S.time = 0; timeUp(); return; }
-      S.cpu.pow = Math.min(100, S.cpu.pow + S.lv.powRate * dt);
+      /* 상대 시계: 얼어 있으면 반 빠르기 */
+      const cdt = S.chill > 0 ? dt * 0.5 : dt;
+      if (S.chill > 0) S.chill -= dt;
+      S.cpuClock += cdt;
+      S.cpu.pow = Math.min(100, S.cpu.pow + S.lv.powRate * cdt);
       cpuThink();
       if (S.cpuAtk) {
-        S.cpuAtk.t += dt;
+        S.cpuAtk.t += cdt;
         if (S.cpuAtk.st === 'windup' && S.cpuAtk.t >= S.cpuAtk.dur) cpuStrike();
         else if (S.cpuAtk.st === 'strike' && S.cpuAtk.t >= 0.5) S.cpuAtk = null;
       }
