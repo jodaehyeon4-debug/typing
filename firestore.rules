@@ -36,15 +36,23 @@ service cloud.firestore {
     // 판 수(꾸준왕)
     match /plays/{id} {
       allow read: if true;
-      allow create, update: if codeExists(request.resource.data.code)
-        && id == request.resource.data.period + '_' + request.resource.data.code;
+      allow create: if codeExists(request.resource.data.code)
+        && id == request.resource.data.period + '_' + request.resource.data.code
+        && request.resource.data.plays == 1 && request.resource.data.strokes <= 5000;
+      allow update: if request.resource.data.code == resource.data.code
+        && request.resource.data.period == resource.data.period
+        && request.resource.data.plays == resource.data.plays + 1
+        && request.resource.data.strokes <= resource.data.strokes + 5000;
       allow delete: if isTeacher();
     }
 
     // 반 공동 보스 (주 단위 누적 피해)
     match /raid/{week} {
       allow read: if true;
-      allow create, update: if request.resource.data.keys().hasOnly(['dmg']) && request.resource.data.dmg is int;
+      allow create: if request.resource.data.keys().hasOnly(['dmg']) && request.resource.data.dmg is int
+        && request.resource.data.dmg > 0 && request.resource.data.dmg <= 5000;
+      allow update: if request.resource.data.keys().hasOnly(['dmg']) && request.resource.data.dmg is int
+        && request.resource.data.dmg > resource.data.dmg && request.resource.data.dmg <= resource.data.dmg + 5000;
       allow delete: if isTeacher();
     }
   }

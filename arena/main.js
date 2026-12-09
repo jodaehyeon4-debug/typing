@@ -8,6 +8,7 @@ import {
   createWind, createLife, createBiped, rampFrom, createParticles, createWeather,
   shapeOf, formOf, materialOf, paintSurface,
 } from './engine/pixelcore.js';
+import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js';
 
 const [W, H] = plan.size;
 setFrame(W, H);
@@ -36,64 +37,112 @@ const ENV = withUrlEnv(B.stack.apply({ ...B.env, palette: 'plan', bloom: { halo:
 const LAMPS = B.lamps.map((l, i) => ({ name: `lamp${i + 1}`, ...l, color: hexToLinear(l.color), kind: 'point', important: i < 2 }));
 
 // ---- 파이터 -------------------------------------------------------------------------------------------------------
-const lerp = (a, b, k) => a + (b - a) * k;
-const follow = (cur, to, rate, dt) => cur + (to - cur) * (1 - Math.exp(-rate * dt));
+const BLEND = 0.07;          // 동작이 바뀔 때 이어 붙이는 시간(초): 튀지 않게
+const GRAV = 900;            // 공중 중력 px/s²
+const LEFT = 30, RIGHT = W - 30;
 
-/** @param {any} o */
 function makeFighter(o) {
+  const band = o.band;
   const R = createBiped({ H: FH, head: 0.23, build: o.build ?? 1, skin: SKIN, top: o.top, legs: o.legs, hair: HAIR, outline: OUT,
-    belt: true, folds: 3, hem: 0.4, brow: HAIR[0], face: true, name: o.name });
-  const f = {
-    R, home: o.x, x: o.x, dir: o.dir, act: 'idle', t: 0, hit: 0, flash: 0, ko: 0, alpha: 1, lunge: 0,
-    // 현재 자세 (부드럽게 따라감)
-    h: new Float64Array(4), ft: new Float64Array(4), bow: 0, lean: 0, crouch: 0, air: 0, nod: 0,
+    belt: true, folds: 3, hem: 0.4, brow: HAIR[0], face: true, name: o.name, smooth: true,
+    ...(band ? {
+      parts: { band: { ramp: band, layer: 'head' } },
+      add(fig, J, layer) {
+        if (layer !== 'head') return;
+        const v = J.headV + J.headR * 0.35, r = J.headR, sw = Math.sin(fighterClock * 14) * 1.6;
+        fig.capsule(J.headU - r * 0.95, v, J.headU + r * 0.9, v, 1.4, 1.4, fig.part.band);
+        fig.capsule(J.headU - r * 0.95, v, J.headU - r * 2, v - 2 + sw, 1.1, 0.8, fig.part.band);
+      } } : {}) });
+  return {
+    R, name: o.name, x: o.x, home: o.x, dir: o.dir, y: 0, vy: 0, vx: 0,
+    state: 'idle', clip: null, t: 0, hitDone: false, queue: [], from: blank(), pose: copy(GUARD, blank()), blendT: 1,
+    downT: 0, ko: false, combo: 0, walk: 0, enter: 0,
   };
-  return f;
 }
-/** 상태별 목표 자세. 손·발은 몸 높이 비율 (u 앞, v 위) */
-function targets(f, time) {
-  const g = { h: [0.2, 0.72, 0.12, 0.8], ft: [0.13, 0, -0.15, 0], bow: 0.06, lean: 0, crouch: 3 + Math.round(Math.sin(time * 9 + f.home) * 1.2), air: 0, nod: 0, fx: 0 };
-  const k = f.t;
-  switch (f.act) {
-    case 'jab': g.h = [0.7, 0.8, 0.1, 0.8]; g.bow = 0.16; g.fx = 1; break;
-    case 'cross': g.h = [0.16, 0.74, 0.72, 0.78]; g.bow = 0.22; g.lean = 0.06; g.fx = 1; break;
-    case 'kick': g.ft = [0.62, 0.55, -0.16, 0]; g.bow = -0.22; g.h = [0.1, 0.8, -0.12, 0.7]; g.fx = 1; break;
-    case 'super':
-      if (k < 0.12) { g.crouch = 10; g.h = [0.2, 0.5, 0.1, 0.6]; g.bow = 0.3; }
-      else { g.h = [0.45, 1.2, 0.08, 0.75]; g.air = 10; g.bow = -0.1; g.ft = [0.06, 0.12, -0.1, 0.02]; g.fx = 1.2; }
-      break;
-    case 'hit': g.h = [0.05, 0.6, -0.05, 0.62]; g.bow = -0.28; g.lean = -0.1; g.nod = -0.35; g.crouch = 6; break;
-    case 'ko': g.h = [-0.25, 0.45, -0.3, 0.5]; g.bow = -0.9; g.nod = -0.5; g.crouch = 22; g.ft = [0.36, 0, 0.2, 0]; break;
-    case 'win': g.h = [0.1, 1.25, -0.05, 0.75]; g.air = Math.max(0, Math.round(Math.sin(time * 10) * 3)); g.crouch = 0; break;
-  }
-  return g;
-}
-const ACT_LEN = { jab: 0.2, cross: 0.24, kick: 0.3, super: 0.55, hit: 0.32, win: 99, ko: 99, idle: 0 };
+let fighterClock = 0;
 
-function stepFighter(f, dt, time, foe) {
-  f.t += dt;
-  if (!f.hold && ACT_LEN[f.act] && f.act !== 'ko' && f.act !== 'win' && f.t >= ACT_LEN[f.act]) { f.act = 'idle'; f.t = 0; }
-  const g = targets(f, time);
-  const snap = f.act === 'idle' ? 18 : 40;
-  for (let i = 0; i < 4; i++) { f.h[i] = follow(f.h[i], g.h[i] * FH, snap, dt); f.ft[i] = follow(f.ft[i], g.ft[i] * FH, snap, dt); }
-  f.bow = follow(f.bow, g.bow, snap * 0.6, dt); f.lean = follow(f.lean, g.lean, 20, dt); f.nod = follow(f.nod, g.nod, 20, dt);
-  f.crouch = follow(f.crouch, g.crouch, 25, dt); f.air = follow(f.air, g.air, 30, dt);
-  // 공격할 때는 상대 앞으로 파고들고, 끝나면 제자리로
-  const reach = foe ? foe.x - f.dir * 58 : f.home;
-  const goal = g.fx ? lerp(f.home, reach, Math.min(1, g.fx)) : f.home;
-  f.x = follow(f.x, goal, g.fx ? 45 : 9, dt);
-  if (f.act === 'ko') { f.x += f.dir * -40 * dt * Math.max(0, 1 - f.t * 1.5); f.alpha = f.t > 1.6 ? 0 : 1; }
-  if (f.hit > 0) f.hit -= dt;
+/** 동작 하나 시작 (지금 자세에서 부드럽게 이어진다) */
+function play(f, clip, state) {
+  copy(f.pose, f.from); f.blendT = 0;
+  f.clip = clip; f.t = 0; f.hitDone = false; f.state = state;
 }
+
+function stepFighter(f, dt, foe, world) {
+  fighterClock += dt / 2;
+  const gap = Math.abs(foe.x - f.x);
+  // ── 공중(띄워졌을 때) ──
+  if (f.state === 'air' || f.y > 0 || f.vy > 0) {
+    f.vy -= GRAV * dt; f.y = Math.max(0, f.y + f.vy * dt);
+    if (f.state === 'air') mix(f.pose, REACT.air, Math.min(1, dt * 14), f.pose);
+    if (f.y <= 0 && f.vy < 0) {
+      f.y = 0; f.vy = 0;
+      if (f.state === 'air') { f.state = 'down'; f.downT = 0; world.land(f); }
+    }
+  }
+  // ── 쓰러짐 → 일어나기 ──
+  if (f.state === 'down') {
+    f.downT += dt;
+    mix(f.pose, REACT.down, Math.min(1, dt * 16), f.pose);
+    if (!f.ko && f.downT > 0.75) { play(f, { dur: 0.42, keys: [[0, REACT.down], [0.2, { ...GUARD, cr: 0.3, bow: 0.4 }, 'out'], [0.42, GUARD, 'io']] }, 'getup'); }
+  }
+  // ── 키프레임 동작 ──
+  if (f.clip && (f.state === 'attack' || f.state === 'react' || f.state === 'getup' || f.state === 'win')) {
+    f.t += dt;
+    const target = sample(f.clip, f.t, blank());
+    f.blendT = Math.min(1, f.blendT + dt / BLEND);
+    mix(f.from, target, f.blendT, f.pose);
+    // 앞으로 파고들기 (상대와 최소 간격 유지)
+    if (f.state === 'attack' && f.clip.go && f.t < f.clip.dur * 0.5) {
+      const step = (f.clip.go * FH / (f.clip.dur * 0.5)) * dt;
+      if (gap - step > FH * 0.36) f.x += f.dir * step;
+    }
+    // 타격 순간
+    const h = f.clip.hit;
+    if (h && !f.hitDone && f.t >= h.t) { f.hitDone = true; world.hit(f, foe, h, f.clip); }
+    if (!f.clip.loop && f.t >= f.clip.dur) {
+      if (f.queue.length) startNext(f, foe);
+      else { f.state = 'idle'; f.clip = null; }
+    }
+  }
+  // ── 서 있기: 숨 쉬듯 출렁, 상대와 알맞은 간격으로 걷기 ──
+  if (f.state === 'idle') {
+    if (f.queue.length) startNext(f, foe);
+    else {
+      const ideal = FH * 0.95, d = gap - ideal;
+      let mv = 0;
+      if (f.enter <= 0 && Math.abs(d) > 3) mv = Math.sign(d) * 38;
+      if (f.enter > 0) { f.x += f.dir * 70 * dt; if (Math.abs(f.x - f.home) < 4 || (f.dir < 0 ? f.x < f.home : f.x > f.home)) f.enter = 0; }
+      else if (mv) f.x += f.dir * mv * dt;
+      f.walk += (Math.abs(mv) > 0 || f.enter > 0 ? dt * 6 : 0);
+      const bob = Math.sin(fighterClock * 9 + f.home) * 0.018;
+      const tgt = { ...GUARD, cr: GUARD.cr + 0.02 + bob, h: [GUARD.h[0], GUARD.h[1] + bob * 0.6, GUARD.h[2], GUARD.h[3] + bob * 0.6] };
+      if (f.walk && (Math.abs(mv) > 0 || f.enter > 0)) { const w = Math.sin(f.walk); tgt.f = [0.15 + w * 0.08, Math.max(0, w) * 0.05, -0.17 - w * 0.06, Math.max(0, -w) * 0.05]; }
+      mix(f.pose, tgt, Math.min(1, dt * 12), f.pose);
+    }
+  }
+  // 밀려남
+  if (f.vx) { f.x += f.vx * dt; f.vx *= Math.pow(0.0008, dt); if (Math.abs(f.vx) < 2) f.vx = 0; }
+  f.x = Math.max(LEFT, Math.min(RIGHT, f.x));
+}
+
+function startNext(f, foe) {
+  const name = f.queue.shift();
+  const clip = MOVES[name];
+  // 너무 멀면 먼저 대시
+  if (name !== 'dash' && name !== 'parry' && Math.abs(foe.x - f.x) > FH * (0.75 + (clip.go || 0))) { f.queue.unshift(name); play(f, MOVES.dash, 'attack'); return; }
+  play(f, clip, 'attack');
+}
+
 function drawFighter(r, f) {
-  if (f.alpha <= 0) return;
-  const p = f.R.pose;
-  p.legs = f.act === 'ko' && f.t > 0.35 ? 'sit' : 'free';
+  if (f.gone) return;
+  const p = f.R.pose, q = f.pose;
+  p.legs = f.state === 'down' ? 'sit' : 'free';
   p.turn = f.dir;
-  p.hands[0] = f.h[0]; p.hands[1] = f.h[1]; p.hands[2] = f.h[2]; p.hands[3] = f.h[3];
-  p.feet[0] = f.ft[0]; p.feet[1] = Math.max(0, f.ft[1]); p.feet[2] = f.ft[2]; p.feet[3] = Math.max(0, f.ft[3]);
-  p.bow = f.bow; p.lean = f.lean; p.nod = f.nod; p.crouch = Math.round(f.crouch); p.air = Math.round(f.air);
-  p.blink = f.act === 'hit' || f.act === 'ko' ? 1 : 0;
+  for (let i = 0; i < 4; i++) { p.hands[i] = q.h[i] * FH; p.feet[i] = q.f[i] * FH; }
+  if (f.state === 'down') { p.feet[0] = p.feet[1] = p.feet[2] = p.feet[3] = NaN; }
+  p.feet[1] = Math.max(0, p.feet[1]); p.feet[3] = Math.max(0, p.feet[3]);
+  p.bow = q.bow; p.lean = q.lean; p.nod = q.nod; p.crouch = q.cr * FH; p.air = q.air * FH + f.y;
+  p.blink = f.state === 'react' || f.state === 'air' || f.state === 'down' ? 1 : 0;
   f.R.build();
   f.R.draw(r, Math.round(f.x), FLOOR);
 }
@@ -101,15 +150,49 @@ function drawFighter(r, f) {
 // ---- 장면 --------------------------------------------------------------------------------------------------------
 /** @param {HTMLCanvasElement} canvas */
 export async function mountArena(canvas, opts = {}) {
-  let me, foe, foeIdx = 0, life, ps, SP, DUST, flashes = [], freeze = 0, time = 0, heat = 0;
+  let me, foe, foeIdx = 0, life, ps, SP, DUST, flashes = [], freeze = 0, time = 0, heat = 0, slow = 0, dim = 0;
+  const hooks = { onHit: null };
   const reset = () => {
-    me = makeFighter({ x: 126, dir: 1, top: GI, legs: GI, name: 'me' });
-    foe = makeFighter({ x: 258, dir: -1, ...FOES[foeIdx % FOES.length] });
-    flashes = [];
-    const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
-    if (q && q.get('pose')) { me.act = q.get('pose'); me.hold = true; if (q.get('foe')) { foe.act = q.get('foe'); foe.hold = true; } }
+    me = makeFighter({ x: 140, dir: 1, top: GI, legs: GI, name: 'me', band: RED });
+    foe = makeFighter({ x: 244, dir: -1, ...FOES[foeIdx % FOES.length] });
+    flashes = []; slow = 0; dim = 0;
   };
-  const impactAt = (target, hi) => ({ x: target.x - target.dir * 6, y: FLOOR - FH * (hi ? 0.78 : 0.55) });
+  const flash = (x, y, color, i, rad, life) => flashes.push({ x, y, color: hexToLinear(color), i, r: rad, life, max: life });
+
+  // 타격 판정 — 맞는 쪽 반응, 불꽃, 섬광, 멈춤
+  const world = {
+    hit(att, def, h, clip) {
+      const hy = FLOOR - def.y - FH * (h.kind === 'low' ? 0.18 : h.kind === 'mid' ? 0.5 : 0.78);
+      const hx = def.x - def.dir * FH * 0.12;
+      const big = h.big || att.crit || def.koNext;
+      if (def.blocking) {
+        play(def, REACT.block, 'react'); def.vx = -def.dir * 90;
+        ps.burst(SP, hx, hy, 8, att.dir > 0 ? 0 : 180); flash(hx, hy, 0x9fd8ff, 1, 60, 0.1); freeze = 0.05; return;
+      }
+      // 반응
+      if (def.koNext) {
+        def.ko = true; def.koNext = false; def.state = 'air'; def.vy = 330; def.vx = att.dir * 150; slow = 1.1;
+      } else if (h.kind === 'launch' || h.kind === 'down') {
+        def.state = 'air'; def.vy = h.kind === 'launch' ? 300 : 200; def.vx = att.dir * (h.kind === 'down' ? 140 : 40);
+      } else if (def.state === 'air' || def.y > 0) {
+        def.state = 'air'; def.vy = 190; def.vx = att.dir * 30;          // 공중 추가타: 다시 띄움
+      } else {
+        play(def, REACT[h.kind] || REACT.high, 'react'); def.vx = att.dir * (h.push || 0.08) * FH * 9;
+      }
+      // 벽에 몰리면 때린 쪽이 밀려남
+      if ((def.x <= LEFT + 2 || def.x >= RIGHT - 2) && def.vx) { att.vx = -att.dir * 60; }
+      const n = big ? 46 : 20;
+      ps.burst(SP, hx, hy, n, att.dir > 0 ? 0 : 180);
+      flash(hx, hy, big ? 0xffd27a : 0xffffff, big ? 3 : 1.6, big ? 150 : 90, big ? 0.3 : 0.14);
+      freeze = Math.max(freeze, big ? 0.13 : 0.06);
+      if (hooks.onHit) hooks.onHit(att === me ? 'me' : 'foe', h, big);
+    },
+    land(f) {
+      ps.burst(DUST, f.x, FLOOR, f.ko ? 30 : 16);
+      flash(f.x, FLOOR - 4, 0xbfc4e0, 0.6, 50, 0.12);
+      if (hooks.onLand) hooks.onLand(f === me ? 'me' : 'foe', f.ko);
+    },
+  };
 
   const scene = (app) => {
     const sc = {
@@ -121,35 +204,41 @@ export async function mountArena(canvas, opts = {}) {
         app.setLayers(baked);
         const wind = createWind({ x: 6, gust: 10, seed: B.seed });
         life = createLife({ wind, events: app.events, view: [W, H], seed: B.seed, layers: B.stack });
-        ps = createParticles({ capacity: 1024, seed: B.seed });
-        SP = ps.define({ burst: 16, angle: 0, spread: 80, speed: [90, 240], life: [0.12, 0.32], drag: 5, gravity: 200, size: [2, 1], colors: SPARK.slice().reverse(), alpha: [1, 0.3], emissive: [1, 0.3], blend: 'add' });
-        DUST = ps.define({ burst: 10, angle: -90, spread: 150, speed: [20, 70], life: [0.3, 0.6], gravity: 120, drag: 4, size: [2.4, 1], colors: [0x8a8894, 0x5a5866], alpha: [0.8, 0] });
-        if (!(typeof location !== 'undefined' && location.search.includes('norain'))) life.add(createWeather(ps, { kind: 'rain', density: 0.55, splash: false, colors: [0x9aa6d8, 0xc4ccf0], lit: true }));
+        ps = createParticles({ capacity: 1536, seed: B.seed });
+        SP = ps.define({ burst: 16, angle: 0, spread: 70, speed: [110, 280], life: [0.1, 0.28], drag: 6, gravity: 160, size: [2, 1], colors: SPARK.slice().reverse(), alpha: [1, 0.3], emissive: [1, 0.3], blend: 'add' });
+        DUST = ps.define({ burst: 10, angle: -90, spread: 160, speed: [24, 80], life: [0.3, 0.7], gravity: 90, drag: 4, size: [2.6, 1.2], colors: [0x8a8894, 0x5a5866], alpha: [0.8, 0] });
+        if (!(typeof location !== 'undefined' && location.search.includes('norain'))) life.add(createWeather(ps, { kind: 'rain', density: 0.5, splash: false, colors: [0x9aa6d8, 0xc4ccf0], lit: true }));
         reset();
       },
       update() {
         time += STEP;
-        if (freeze > 0) { freeze -= STEP; return; }
-        stepFighter(me, STEP, time, foe); stepFighter(foe, STEP, time, me);
-        ps.update(STEP);
-        life.update(STEP, sc.camera);
         for (const f of flashes) f.life -= STEP;
         flashes = flashes.filter((f) => f.life > 0);
+        if (freeze > 0) { freeze -= STEP; return; }
+        let dt = STEP;
+        if (slow > 0) { slow -= STEP; dt = STEP * 0.3; }
+        stepFighter(me, dt, foe, world); stepFighter(foe, dt, me, world);
+        ps.update(dt);
+        life.update(dt, sc.camera);
+        dim += ((me.superOn ? 1 : 0) - dim) * 0.15;
       },
       time(t) { reset(); time = 0; for (let i = 0, n = Math.round(t / STEP); i < n; i++) sc.update(); },
       render(r) {
         life.draw(r.batch, 0, r.camera);
-        drawFighter(r, foe); drawFighter(r, me);
+        // 공격하는 쪽이 앞에 그려지게
+        if (me.state === 'attack') { drawFighter(r, foe); drawFighter(r, me); } else { drawFighter(r, me); drawFighter(r, foe); }
         life.draw(r.batch, 1);
         ps.drawInto(r.batch, r.fx, {});
         const fl = 1 + Math.sin(time * 23) * 0.06 + Math.sin(time * 7.1) * 0.05;   // 초롱불 깜박임
-        for (const l of LAMPS) r.addLight({ ...l, intensity: (l.intensity ?? 1) * (l.important ? fl * (1 + heat * 0.6) : 1) });
+        const lampK = 1 - dim * 0.75;
+        for (const l of LAMPS) r.addLight({ ...l, intensity: (l.intensity ?? 1) * lampK * (l.important ? fl * (1 + heat * 0.5) : 1) });
+        if (dim > 0.05) r.addLight({ x: me.x, y: FLOOR - FH * 0.9 - me.y, color: hexToLinear(0xffc070), intensity: 2.4 * dim, radius: 120, kind: 'point', gi: 0, important: true });
         for (const f of flashes) r.addLight({ x: f.x, y: f.y, color: f.color, intensity: f.i * (f.life / f.max), radius: f.r, kind: 'spark', gi: 0 });
       },
-      inspect: () => ({ me: me.act, foe: foe.act, flashes: flashes.length }),
+      inspect: () => ({ me: me.state, foe: foe.state, flashes: flashes.length }),
       boxes: () => [
-        { name: 'me', role: 'hero', x: Math.round(me.x) - 20, y: FLOOR - FH - 4, w: 40, h: FH + 4 },
-        { name: 'foe', x: Math.round(foe.x) - 20, y: FLOOR - FH - 4, w: 40, h: FH + 4 }],
+        { name: 'me', role: 'hero', x: Math.round(me.x) - 24, y: FLOOR - FH - 4, w: 48, h: FH + 4 },
+        { name: 'foe', x: Math.round(foe.x) - 24, y: FLOOR - FH - 4, w: 48, h: FH + 4 }],
     };
     return sc;
   };
@@ -159,55 +248,70 @@ export async function mountArena(canvas, opts = {}) {
   if (pg) pg.lights = () => LAMPS;
   app.start();
 
-  const flash = (x, y, color, i, rad, life) => flashes.push({ x, y, color: hexToLinear(color), i, r: rad, life, max: life });
+  const busy = (f) => f.state === 'air' || f.state === 'down' || f.state === 'getup';
   const api = {
-    /** 내가 때림: kind 'jab'|'cross'|'kick'|'super' */
-    attack(kind = 'jab', crit = false) {
-      if (foe.act === 'ko') return null;
-      me.act = kind; me.t = 0;
-      const hi = kind !== 'kick';
-      setTimeout(() => {
-        foe.act = 'hit'; foe.t = 0; foe.x += foe.dir * -(kind === 'super' ? 14 : crit ? 8 : 5);
-        const p = impactAt(foe, hi);
-        ps.burst(SP, p.x, p.y, kind === 'super' ? 60 : crit ? 30 : 16, foe.dir > 0 ? 180 : 0);
-        flash(p.x, p.y, kind === 'super' ? 0xffd27a : crit ? 0xfff0c0 : 0xffffff, kind === 'super' ? 3.5 : crit ? 2.2 : 1.4, kind === 'super' ? 160 : 90, kind === 'super' ? 0.4 : 0.16);
-        freeze = kind === 'super' ? 0.22 : crit ? 0.08 : 0.05;
-      }, kind === 'super' ? 120 : 45);
-      return true;
+    hooks,
+    /** 내가 때림. power 1~3(낱말 길이), crit: 빨리 쳤음. 고른 기술 이름을 돌려준다 */
+    attack(power = 1, crit = false) {
+      if (foe.ko || me.ko) return null;
+      me.combo++;
+      const name = pickMove(me.combo, power, foe.state === 'air' || foe.y > 0);
+      if (me.queue.length < 2) me.queue.push(name);
+      me.crit = crit;
+      return name;
     },
-    enemyAttack() {
-      if (foe.act === 'ko') return;
-      foe.act = Math.random() < 0.5 ? 'jab' : 'kick'; foe.t = 0;
-      setTimeout(() => {
-        me.act = 'hit'; me.t = 0; me.x -= 6;
-        const p = impactAt(me, true);
-        ps.burst(SP, p.x, p.y, 20, 180);
-        flash(p.x, p.y, 0xff4030, 1.8, 110, 0.2);
-        freeze = 0.08;
-      }, 60);
+    /** 필살기: 대시 → 연타 → 마무리 띄우기, 조명이 나에게 모인다 */
+    superArt(ko = false) {
+      me.queue.length = 0;
+      me.queue.push('jab', 'straight', 'hook', 'body', 'jab', 'straight', 'finisher');
+      me.superOn = true; me.crit = true;
+      if (ko) foe.koOnFinisher = true;
+      setTimeout(() => { me.superOn = false; }, 2300);
     },
+    comboReset() { me.combo = 0; },
+    /** 받아치기: 상대 공격 직전에 맞혔을 때 */
+    parry() {
+      me.queue.length = 0; play(me, MOVES.parry, 'attack');
+      foe.queue.length = 0; play(foe, REACT.stagger, 'react'); foe.vx = foe.dir * -60;
+      flash(me.x + me.dir * 30, FLOOR - FH * 0.9, 0x9fd8ff, 2.6, 130, 0.25); freeze = 0.12;
+      ps.burst(SP, me.x + me.dir * 30, FLOOR - FH * 0.9, 30, me.dir > 0 ? 0 : 180);
+    },
+    /** 상대의 연속기 (n타) */
+    enemyCombo(n = 2) {
+      if (foe.ko || busy(foe)) return;
+      const pool = ['jab', 'straight', 'lowkick', 'hook', 'highkick'];
+      foe.queue.length = 0;
+      for (let i = 0; i < n; i++) foe.queue.push(pool[Math.floor(Math.random() * pool.length)]);
+      me.combo = 0;
+    },
+    setBlock(v) { me.blocking = v; },
+    /** 다음 타격으로 K.O. */
     ko() {
-      foe.act = 'ko'; foe.t = 0; me.act = 'win'; me.t = 0;
-      const p = impactAt(foe, true);
-      ps.burst(SP, p.x, p.y, 90, foe.dir > 0 ? 180 : 0);
-      setTimeout(() => ps.burst(DUST, foe.x, FLOOR, 24), 380);
-      flash(p.x, p.y, 0xffe08a, 4, 200, 0.6);
-      freeze = 0.3;
+      foe.koNext = true;
+      if (!me.queue.length && me.state !== 'attack') me.queue.push('roundhouse');
     },
+    lose() { me.koNext = true; foe.queue.length = 0; foe.queue.push('roundhouse'); },
     spawn(i) {
-      foeIdx = i; const keepMe = me;
-      foe = makeFighter({ x: W + 40, dir: -1, ...FOES[i % FOES.length] });
-      foe.home = 258;
-      me = keepMe; me.act = 'idle'; me.t = 0; me.x = me.home;
+      foeIdx = i;
+      foe = makeFighter({ x: W + 30, dir: -1, ...FOES[i % FOES.length] });
+      foe.home = 244; foe.enter = 1;
+      me.queue.length = 0; me.combo = 0;
+      if (me.state === 'win') me.state = 'idle';
     },
-    lose() { me.act = 'ko'; me.t = 0; foe.act = 'win'; foe.t = 0; },
+    win() { play(me, MOVES.win, 'win'); },
     hitstop(ms) { freeze = Math.max(freeze, ms / 1000); },
     setHeat(v) { heat = v; },
-    /** 새 판: 첫 상대부터, 화면 다시 돌리기 */
     reset() { foeIdx = 0; reset(); time = 0; app.start(); },
     pause() { app.stop(); },
-    /** 프레임 좌표(px): 상대·나의 가슴 높이 — DOM 글자 띄우기용 */
-    pos(who = 'foe') { const f = who === 'me' ? me : foe; return { x: f.x, y: FLOOR - FH * 0.7, W, H }; },
+    /** 화면(프레임 px) 좌표: DOM 글자 띄우기용 */
+    pos(who = 'foe') { const f = who === 'me' ? me : foe; return { x: f.x, y: FLOOR - FH * 0.75 - f.y, W, H }; },
+    state(who = 'foe') { const f = who === 'me' ? me : foe; return f.state; },
+  };
+  // 필살기 마무리로 K.O.
+  const origHit = world.hit;
+  world.hit = (att, def, h, clip) => {
+    if (att === me && clip === MOVES.finisher && def.koOnFinisher) { def.koOnFinisher = false; def.koNext = true; }
+    origHit(att, def, h, clip);
   };
   return api;
 }
@@ -219,8 +323,10 @@ if (view) {
   /** @type {any} */ (globalThis).arena = a;
   const demo = new URLSearchParams(location.search).get('demo');
   if (demo) {
-    const seq = ['jab', 'cross', 'kick', 'jab', 'super'];
     let i = 0;
-    setInterval(() => { a.attack(seq[i++ % seq.length], i % 3 === 0); if (i % 4 === 0) setTimeout(() => a.enemyAttack(), 400); }, 700);
+    setInterval(() => {
+      i++;
+      if (i % 9 === 0) a.enemyCombo(3); else if (i % 13 === 0) a.superArt(); else a.attack(1 + (i % 3), i % 4 === 0);
+    }, 650);
   }
 }

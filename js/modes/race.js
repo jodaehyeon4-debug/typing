@@ -38,7 +38,7 @@ export class Race {
         <div class="r-src" id="r-src"></div>
         <div class="r-text" id="r-text"></div>
         <div class="r-slot" id="r-slot"></div>
-        <div class="r-help">글을 다 치면 자동으로 다음 문장! (<kbd>Enter</kbd>·<kbd>띄어쓰기</kbd>로 넘겨도 돼요) · 틀림없이 치면 <b>니트로</b></div>
+        <div class="r-help">글을 다 치면 자동으로 다음 문장! (<kbd>Enter</kbd>·<kbd>띄어쓰기</kbd>로 넘겨도 돼요)</div>
       </div>
       <div class="r-count" id="r-count"></div>
       <div class="r-drift" id="r-drift"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/><circle id="r-drift-ring" cx="50" cy="50" r="44"/></svg><b id="r-drift-sec">20</b><span>드리프트</span></div>`;
@@ -206,7 +206,7 @@ export class Race {
     this.$.lanes.style.backgroundPositionX = -this.scroll + 'px';
     this.$.lines.style.opacity = Math.max(0, (this.speed - 0.45) * 2).toFixed(2);
     this.$.num.textContent = inst;
-    this.$.needle.style.transform = `rotate(${-120 + Math.min(1.1, inst / 600) * 240}deg)`;
+    this.$.needle.style.transform = `scaleX(${Math.min(1, inst / 600).toFixed(3)})`;
     engineSpeed(Math.min(1, this.speed));
 
     // 진행률
