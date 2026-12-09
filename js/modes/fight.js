@@ -1,11 +1,11 @@
 // 낱말 격투 — 낱말 하나 = 주먹 한 방, 콤보·필살기·K.O.
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=16';
-import { TypingInput } from '../input.js?v=16';
-import { wordsOf, shuffle } from '../texts.js?v=16';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=16';
-import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=16';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=17';
+import { TypingInput } from '../input.js?v=17';
+import { wordsOf, shuffle } from '../texts.js?v=17';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=17';
+import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=17';
 
-import { ROSTER } from '../../arena/roster.js?v=16';
+import { ROSTER } from '../../arena/roster.js?v=17';
 const COMBO_WORDS = [[3, '좋아'], [5, '잘한다'], [10, '굉장해'], [15, '엄청나'], [20, '멈출 수 없어'], [30, '전설의 손가락'], [50, '타자의 신']];
 const ROUND_SEC = 60;
 
@@ -15,7 +15,7 @@ export function preloadArena() {
   if (!arenaP) {
     arenaCanvas = document.createElement('canvas');
     arenaCanvas.className = 'f-canvas';
-    arenaP = import('../../arena/main.js?v=16').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
+    arenaP = import('../../arena/main.js?v=17').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
   }
   return arenaP;
 }
@@ -73,6 +73,7 @@ export class Fight {
       a.setRoster(this.fighter).then(() => { if (this.over) return; a.reset(); });
       a.hooks.onHit = (who, h, big, blocked) => this.onArenaHit(who, h, big, blocked);
       a.hooks.onLand = (who, ko) => this.onArenaLand(who, ko);
+      a.hooks.onOugi = phase => this.onOugi(phase);
     });
     this.spawnEnemy();
     this.nextWord();
@@ -164,6 +165,7 @@ export class Fight {
     v = v.trim();
     this.ti.clear();
     if (!v || this.koLock) return;     // K.O. 연출 중에는 입력을 받지 않는다
+    if (this.cineUntil && performance.now() < this.cineUntil) return;   // 오의 연출 중에도
     this.stats.start();
     if (v === this.target) this.hit('high');
     else if (this.target2 && v === this.target2) this.hit('low');
@@ -203,9 +205,8 @@ export class Fight {
     } else this.pendingHits.push({ dmg, crit, big: this.combo % 10 === 0, blocked });
     if (wasSuper) {
       sfx.charge(); this.superG = 0;
-      // 컷신(약 1.1초)이 끝나면 기술 이름과 함께 연타 시작
-      setTimeout(() => { if (!this.dead) banner(this.ctx.fxLayer, '필살 · ' + this.special, 'b-super', 1500); }, 1050);
-      setTimeout(() => { if (!this.dead) { this.$.dim.classList.add('on'); setTimeout(() => this.$.dim.classList.remove('on'), 2200); } }, 1100);
+      // 오의 연출 중(약 4초)에는 시계·상대 공격이 멈춘다
+      this.cineUntil = performance.now() + 4200;
       if (this.arena) this.arena.superArt(willKO); else this.onArenaHit('me', { kind: 'high' }, true);
     } else {
       this.superG = Math.min(100, this.superG + (crit ? 8 : 5) + Math.min(this.combo, 5));
@@ -324,7 +325,7 @@ export class Fight {
     this.php = Math.min(100, this.php + 20);
     if (!this.arena) this.koBanner();
     clearTimeout(this.koT);
-    this.koT = setTimeout(() => this.koBanner(), this.isSuperKO ? 5500 : 2600);   // 엔진이 늦으면 그래도 띄운다
+    this.koT = setTimeout(() => this.koBanner(), this.isSuperKO ? 8500 : 2600);   // 엔진이 늦으면 그래도 띄운다
   }
 
   koBanner() {
@@ -359,6 +360,21 @@ export class Fight {
     this.ctx.stage.style.setProperty('--heat', heat.toFixed(2));
   }
 
+  onOugi(phase) {
+    if (this.dead) return;
+    if (phase === 'cut') { sfx.super ? sfx.super() : sfx.nitro(); shake(0.5); }
+    if (phase === 'title') {
+      // 화면 가운데에 붓글씨처럼 기술 이름이 쾅 찍힌다
+      const el = document.createElement('div');
+      el.className = 'ougi-title';
+      el.innerHTML = `<span class="seal">오의</span><b>${this.special}</b>`;
+      this.ctx.fxLayer.appendChild(el);
+      setTimeout(() => el.remove(), 900);
+      sfx.ko(); shake(0.7); flash(this.ctx.flashEl, '#fff', 90);
+    }
+    if (phase === 'impact') { sfx.ko(); shake(1); flash(this.ctx.flashEl, '#fff', 260); }
+  }
+
   setGuard(level, sec = 2.5) {
     this.guard = level; this.guardT = sec;
     if (this.arena) this.arena.setGuard(level);
@@ -384,7 +400,9 @@ export class Fight {
     const dt = Math.min(0.1, (t - this.lastT) / 1000); this.lastT = t;
     if (!isStopped() && this.stats.t0) {
       // K.O. 연출 동안은 시계도, 타수 재는 시간도 멈춘다
-      if (this.koLock) this.stats.t0 += dt * 1000; else this.time -= dt;
+      const cine = this.cineUntil && performance.now() < this.cineUntil;
+      if (this.koLock || cine) this.stats.t0 += dt * 1000; else this.time -= dt;
+      if (cine) { this.raf = requestAnimationFrame(tt => this.loop(tt)); return; }
       if (!this.pauseAtk && !this.koLock) {
         this.guardT -= dt;
         if (this.guardT <= 0) {

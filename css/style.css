@@ -421,3 +421,11 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 .f-combo.hot .num { color: #ff9a3c; }
 .f-combo.fire .num { color: #ff4a2a; text-shadow: 4px 4px 0 #000, 0 0 0 #000, -2px 0 0 #ffd23f; }
 @keyframes bump { 0% { transform: scale(calc(var(--cs, 1) * 1.45)) rotate(-6deg); } 50% { transform: scale(calc(var(--cs, 1) * 1.15)) rotate(3deg); } 100% { transform: scale(var(--cs, 1)); } }
+
+/* 오의 기술 이름: 화면 가운데 쾅 */
+.ougi-title { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 40; display: flex; align-items: center; gap: 18px; pointer-events: none;
+  animation: ougiSlam .9s steps(9) forwards; }
+.ougi-title .seal { font-family: var(--f-pix-b); font-size: 30px; color: #fff; background: #c8201c; padding: 10px 12px; line-height: 1; box-shadow: 0 0 0 3px #000, 0 0 0 6px #c8201c; writing-mode: vertical-rl; letter-spacing: 6px; }
+.ougi-title b { font-family: var(--f-pix-b); font-size: clamp(64px, 8vw, 112px); color: #fff; white-space: nowrap; letter-spacing: 4px;
+  text-shadow: 6px 6px 0 #000, -3px 0 0 #000, 0 -3px 0 #000, 0 0 0 #000, 10px 10px 0 rgba(200,32,28,.85); }
+@keyframes ougiSlam { 0% { opacity: 0; transform: translate(-50%, -50%) scale(2.4); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(.94); } 20% { transform: translate(-50%, -50%) scale(1.04); } 30%, 80% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1.15); } }

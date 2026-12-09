@@ -3,14 +3,14 @@
 // 캐릭터·무대는 미리 그린 원안을 1:1 도트로 다듬은 그림. 빛(초롱·노을·창문), 날씨, 섬광, 잔상, 흔들림은
 // pixelcore 규칙대로 실행 중에 계산한다: 화면은 정수배로만 키우고, 움직임은 정수 px, 빛은 따로 더하기 합성.
 // mountArena(canvas) → { attack, superArt, parry, enemyCombo, ko, lose, spawn, win, reset, pause, pos, state, hooks, setRoster }
-import { SPR } from './sprites.js?v=16';
+import { SPR } from './sprites.js?v=17';
 
 const W = 384, H = 216;
 const BASE = new URL('../assets/px/', import.meta.url).href;
 const GRAV = 900, LEFT = 26, RIGHT = W - 26;
 
-import { drawCutin, CUT_LEN } from './cutin.js?v=16';
-import { ROSTER } from './roster.js?v=16';
+import { drawCutin, CUT_LEN } from './cutin.js?v=17';
+import { ROSTER } from './roster.js?v=17';
 export { ROSTER };
 
 // 무대: 바닥 높이, 빛(위치·색·세기), 날씨
@@ -59,6 +59,8 @@ function pickMove(n, power, level, foeAir) {
 const FALLBACK = { walk1: 'idle', walk2: 'idle2', walk3: 'idle', back: 'idle2', crouch: 'idle2', jump: 'idle2', fall: 'air', jabwind: 'idle2', jabhi: 'punch', kneeup: 'idle2',
   kickhi: 'kick', spin: 'kick', axe: 'kick', elbow: 'punch', lowpunch: 'sweep', lowkick: 'sweep', sweepwind: 'sweep', knee: 'kick', gut: 'punch', lowguard: 'guard', slide: 'sweep',
   hurthi: 'hurt', hurtlo: 'hurt', stumble: 'hurt', getup: 'idle2', dizzy: 'hurt', grab: 'punch', special: 'charge' };
+// 오의(필살기) 기운 색
+const AURA = { c1: '140,200,255', c2: '255,190,90', c3: '160,240,255', c4: '255,110,50', c5: '255,215,90', c6: '255,150,200', c7: '90,150,255', c8: '220,240,255', c9: '255,240,80', c10: '230,40,60' };
 const FX_OF = { c1: 'fx1', c2: 'fx2', c3: 'fx3', c4: 'fx4', c5: 'fx5', c6: 'fx6', c7: 'fx7', c8: 'fx8', c9: 'fx9', c10: 'fx10' };
 
 // ---- 그림 불러오기 ----
@@ -110,6 +112,9 @@ export async function mountArena(canvas) {
   const hooks = { onHit: null, onLand: null };
   const parts = [], flashes = [], ghosts = [], arcs = [], shots = [], stars = [];
   let cut = null, zoomT = 0, zoomX = W / 2, zoomY = H / 2;
+  // 오의 연출: 기 모으기 → 컷신 → 기술 이름 → 연타 → 마지막 한 방(반전 화면·하얗게·충격파)
+  let ougi = null, negT = 0, whiteT = 0;
+  const rings = [], aura = [];
   const cuts = {};
   const cutOf = id => (cuts[id] ||= img(`${BASE}cut/${id}.png`));
   /** 필살기: 캐릭터마다 다른 기술 그림이 날아가 맞힌다 */
@@ -184,6 +189,7 @@ export async function mountArena(canvas) {
       burst(hx, hy, big ? 40 : 18, att.dir, 'spark');
       flash(hx, hy, big ? '255,214,122' : '255,255,255', big ? 1 : 0.75, big ? 90 : 55, big ? 0.28 : 0.13);
       const cmb = att === me ? Math.min(me.combo, 25) : 0;
+      if (att === me && ougi && ougi.phase === 'rush') { zoomT = Math.max(zoomT, 0.16); zoomX = def.x; zoomY = hy; freeze = Math.max(freeze, 0.1); shakeT = Math.max(shakeT, 0.3); flash(hx, hy, AURA[me.id] || '255,255,255', 1, 90, 0.2); }
       freeze = Math.max(freeze, (big ? 0.15 : 0.06) + cmb * 0.004);
       stars.push({ x: hx, y: hy, t: 0, r: (big ? 26 : 14) + cmb * 0.6, n: big ? 12 : 8, seed: Math.random() * 6 });
       if (big) shakeT = Math.max(shakeT, 0.25 + cmb * 0.01);
@@ -271,6 +277,27 @@ export async function mountArena(canvas) {
     stepWeather(dt);
     if (shakeT > 0) shakeT -= dt;
     if (cut) { cut.t += dt; if (cut.t >= CUT_LEN) cut = null; }
+    if (negT > 0) negT -= dt;
+    if (whiteT > 0) whiteT -= dt;
+    for (const r of rings) r.t += dt;
+    while (rings.length && rings[0].t > 0.7) rings.shift();
+    if (ougi) {
+      ougi.t += dt;
+      // 기운 알갱이: 몸 쪽으로 빨려 들어간다
+      if (ougi.phase === 'charge' || ougi.phase === 'rush') for (let k = 0; k < 3; k++) { const a = Math.random() * Math.PI * 2, r = 60 + Math.random() * 60; aura.push({ x: me.x + Math.cos(a) * r, y: FLOOR() - me.set.idle.h * 0.55 + Math.sin(a) * r * 0.7, t: 0 }); }
+      for (const p of aura) { p.t += dt; const tx = me.x, ty = FLOOR() - me.set.idle.h * 0.55; p.x += (tx - p.x) * Math.min(1, dt * 6); p.y += (ty - p.y) * Math.min(1, dt * 6); }
+      while (aura.length && aura[0].t > 0.45) aura.shift();
+      if (ougi.phase === 'charge') {
+        setPose(me, Math.floor(ougi.t / 0.12) % 2 ? 'charge' : 'special');
+        shakeT = Math.max(shakeT, 0.05 + ougi.t * 0.25);
+        if (ougi.t >= 0.95) { ougi.phase = 'cut'; ougi.t = 0; cut = { t: 0, img: ougi.cutImg }; flash(me.x, FLOOR() - 60, '255,255,255', 1, 200, 0.2); if (hooks.onOugi) hooks.onOugi('cut'); }
+      } else if (ougi.phase === 'cut') {
+        if (ougi.t >= CUT_LEN) { ougi.phase = 'title'; ougi.t = 0; if (hooks.onOugi) hooks.onOugi('title'); }
+      } else if (ougi.phase === 'title') {
+        if (ougi.t >= 0.6) { ougi.phase = 'rush'; ougi.t = 0; setPose(me, 'idle2'); me.state = 'idle'; }
+      } else if (ougi.phase === 'rush' && !me.superOn && me.state === 'idle') { ougi = null; aura.length = 0; }
+      if (ougi && ougi.phase !== 'rush') { dim += (1 - dim) * Math.min(1, dt * 8); for (const g of ghosts) g.a -= dt * 2.4; return; }
+    }
     if (zoomT > 0) zoomT -= dt;
     for (const st of stars) st.t += dt;
     while (stars.length && stars[0].t > 0.12) stars.shift();
@@ -288,17 +315,25 @@ export async function mountArena(canvas) {
     for (const sh of shots) {
       sh.t += d;
       if (!sh.hit) {
-        sh.x += sh.dir * 300 * d;
+        sh.x += sh.dir * 380 * d;
+        if (Math.random() < 0.7) burst(sh.x - sh.dir * 20, sh.y + (Math.random() - 0.5) * 30, 2, sh.dir, 'spark');
         if (sh.dir * (sh.x - sh.def.x) >= -(bodyHalf(sh.def) + 6)) {
-          sh.hit = true; sh.boom = 0.32; sh.x = sh.def.x;
+          sh.hit = true; sh.boom = 0.5; sh.x = sh.def.x;
           sh.att.blocked = false;
           world.hit(sh.att, sh.def, { kind: 'launch', big: true, ko: sh.ko });
           // 마지막 한 방: 화면을 2배로 당겨(정수배라 도트가 그대로) 맞는 순간을 크게
-          zoomT = 0.55; zoomX = sh.def.x; zoomY = FLOOR() - sh.def.set.idle.h * 0.6; slow = Math.max(slow, 0.6); shakeT = 0.5;
+          zoomT = 1.0; zoomX = sh.def.x; zoomY = FLOOR() - sh.def.set.idle.h * 0.6; slow = Math.max(slow, 1.1); shakeT = 0.9;
+          negT = 0.18; whiteT = 0.28; freeze = Math.max(freeze, 0.12);
+          const col = AURA[sh.att.id] || '255,220,140';
+          for (let k = 0; k < 4; k++) rings.push({ x: sh.def.x, y: zoomY, t: -k * 0.07, col });
+          for (let k = 0; k < 3; k++) burst(sh.def.x, zoomY, 50, sh.dir, 'spark');
+          burst(sh.def.x, FLOOR() - 3, 40, 0, 'dust');
+          if (hooks.onOugi) hooks.onOugi('impact');
         }
       } else sh.boom -= d;
     }
     for (let i = shots.length - 1; i >= 0; i--) if (shots[i].hit && shots[i].boom <= 0) shots.splice(i, 1);
+    // 오의 막바지: 마지막 기술이 터지면 끝
     for (const g of ghosts) g.a -= d * 2.4;
     while (ghosts.length && ghosts[0].a <= 0) ghosts.shift();
   }
@@ -384,15 +419,41 @@ export async function mountArena(canvas) {
     ctx.globalCompositeOperation = 'source-over';
     // 필살기: 어두워지고 나에게만 조명
     if (dim > 0.02) {
-      ctx.fillStyle = `rgba(4,3,10,${0.62 * dim})`; ctx.fillRect(-8, -8, W + 16, H + 16);
+      ctx.fillStyle = `rgba(4,3,10,${(ougi && ougi.phase !== 'rush' ? 0.86 : 0.62) * dim})`; ctx.fillRect(-8, -8, W + 16, H + 16);
       ctx.globalCompositeOperation = 'lighter';
       glow(me.x, FLOOR() - me.set.idle.h * 0.6 - me.y, 110, '255,190,110', 0.5 * dim);
       ctx.globalCompositeOperation = 'source-over';
       for (const g of ghosts) drawSprite(g.s, g.x, g.y, g.dir, Math.max(0, g.a) * 0.8);
       drawFighter(foe); drawFighter(me);
     }
+    // 오의 기운: 몸에서 솟는 빛기둥과 빨려드는 알갱이
+    if (ougi || aura.length) {
+      const col = AURA[me.id] || '255,220,140';
+      ctx.globalCompositeOperation = 'lighter';
+      const k = ougi && ougi.phase === 'charge' ? Math.min(1, ougi.t / 0.6) : 0.6;
+      const px = Math.round(me.x), hgt = me.set.idle.h;
+      const g = ctx.createLinearGradient(px - 22, 0, px + 22, 0);
+      g.addColorStop(0, `rgba(${col},0)`); g.addColorStop(0.5, `rgba(${col},${0.55 * k})`); g.addColorStop(1, `rgba(${col},0)`);
+      ctx.fillStyle = g; ctx.fillRect(px - 22, 0, 44, FLOOR());
+      glow(px, FLOOR() - hgt * 0.55, 70 + 20 * Math.sin(time * 30), col, 0.5 * k);
+      for (const p of aura) { ctx.fillStyle = `rgba(${col},${1 - p.t / 0.45})`; ctx.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
+      ctx.globalCompositeOperation = 'source-over';
+      if (ougi && ougi.phase !== 'rush') drawFighter(me);
+    }
+    for (const r of rings) {
+      if (r.t < 0) continue;
+      const rr = 10 + r.t * 420, a = Math.max(0, 1 - r.t / 0.7);
+      ctx.strokeStyle = `rgba(${r.col},${a})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(Math.round(r.x), Math.round(r.y), rr, rr * 0.6, 0, 0, Math.PI * 2); ctx.stroke();
+    }
     ctx.restore();
-    drawCutin(ctx, cut, W, H);
+    // 반전 화면: 검은 바탕에 하얀 실루엣 (맞는 찰나)
+    if (negT > 0) {
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      for (const f of [me, foe]) { const s = spr(f); if (s && s.im) drawSprite(s, f.x, f.y, f.dir, 1, true); }
+      for (const r of rings) if (r.t >= 0) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(Math.round(r.x), Math.round(r.y), 10 + r.t * 420, (10 + r.t * 420) * 0.6, 0, 0, Math.PI * 2); ctx.stroke(); }
+    } else if (whiteT > 0) { ctx.fillStyle = `rgba(255,255,255,${Math.min(1, whiteT / 0.28)})`; ctx.fillRect(0, 0, W, H); }
+    drawCutin(ctx, cut, W, H, AURA[me.id]);
   }
   function drawStars() {
     // 맞는 자리에 번쩍이는 별: 세 박자로 커졌다 사라짐
@@ -436,11 +497,14 @@ export async function mountArena(canvas) {
       const fr = sh.hit ? boom[Math.min(boom.length - 1, Math.floor((0.32 - sh.boom) / 0.32 * boom.length))] : travel[Math.min(travel.length - 1, Math.floor(sh.t / 0.08))];
       if (!fr || !fr.im) continue;
       const x = Math.round(sh.x - fr.w / 2), y = Math.round(sh.ground ? FLOOR() - fr.h + 2 : sh.y - fr.h / 2);
-      ctx.globalAlpha = sh.hit ? Math.min(1, sh.boom * 4) : 1;
-      if (sh.dir > 0) ctx.drawImage(fr.im, x, y);
-      else { ctx.save(); ctx.translate(x + fr.w, y); ctx.scale(-1, 1); ctx.drawImage(fr.im, 0, 0); ctx.restore(); }
+      // 오의 기술 그림은 2배(정수배)로, 뒤에 잔상 세 장
+      const z = 2, ww = fr.w * z, hh = fr.h * z;
+      const bx = Math.round(sh.x - ww / 2), by = Math.round(sh.ground ? FLOOR() - hh + 4 : sh.y - hh / 2);
+      const blit = (xx, a) => { ctx.globalAlpha = a; if (sh.dir > 0) ctx.drawImage(fr.im, xx, by, ww, hh); else { ctx.save(); ctx.translate(xx + ww, by); ctx.scale(-1, 1); ctx.drawImage(fr.im, 0, 0, ww, hh); ctx.restore(); } };
+      if (!sh.hit) for (let k = 3; k >= 1; k--) blit(bx - sh.dir * k * 18, 0.18 * (4 - k));
+      blit(bx, sh.hit ? Math.min(1, sh.boom * 4) : 1);
       ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'lighter'; glow(sh.x, sh.y, fr.h * 0.7, '255,230,170', 0.25); ctx.globalCompositeOperation = 'source-over';
+      ctx.globalCompositeOperation = 'lighter'; glow(sh.x, sh.y, fr.h * 1.4, AURA[sh.att.id] || '255,230,170', 0.45); ctx.globalCompositeOperation = 'source-over';
     }
   }
   function drawWeather() {
@@ -498,9 +562,10 @@ export async function mountArena(canvas) {
       return name;
     },
     superArt(ko = false) {
-      cutOf(me.id).then(im => { cut = { t: 0, img: im }; });
-      freeze = Math.max(freeze, CUT_LEN);
-      me.queue.length = 0;
+      ougi = { phase: 'charge', t: 0, cutImg: null };
+      cutOf(me.id).then(im => { if (ougi) ougi.cutImg = im; });
+      me.queue.length = 0; me.move = null; me.state = 'idle';
+      foe.queue.length = 0; foe.guard = null;
       me.queue.push('jab', 'gut', 'lowkick', 'elbow', 'knee', 'highkick', 'finisher');
       me.superOn = true; me.crit = true;
       if (ko) foe.koOnFinisher = true;

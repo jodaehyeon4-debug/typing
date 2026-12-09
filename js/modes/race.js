@@ -1,9 +1,9 @@
 // 문장 레이싱 — 빨리 칠수록 가속, 틀림없이 끝내면 니트로
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=16';
-import { TypingInput } from '../input.js?v=16';
-import { shortDeck, driftDeck } from '../texts.js?v=16';
-import { sfx, bgmPlay, bgmStop, engineStart, engineSpeed, engineStop } from '../sfx.js?v=16';
-import { shake, flash, floatText, banner, isStopped } from '../fx.js?v=16';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=17';
+import { TypingInput } from '../input.js?v=17';
+import { shortDeck, driftDeck } from '../texts.js?v=17';
+import { sfx, bgmPlay, bgmStop, engineStart, engineSpeed, engineStop } from '../sfx.js?v=17';
+import { shake, flash, floatText, banner, isStopped } from '../fx.js?v=17';
 
 // 코스: 직선 2문장 → 드리프트 구간 3문장(20초 안에 연속으로!) → 직선 2문장
 const DRIFT_SEC = 20, DRIFT_N = 3;
