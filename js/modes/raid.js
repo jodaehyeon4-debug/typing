@@ -1,22 +1,28 @@
 // 보스 레이드 — 긴 글 한 편 = 골렘 한 마리. 직업을 골라 싸운다.
 // 맞게 친 글자만큼 보스 체력이 깎이고(기록은 공정하게 타수 그대로), 몇 타마다 기본 공격, 한 줄을 끝내면 직업 기술.
 // 보스는 1·2·3페이즈로 바뀌며 공격을 예고한다. 화면에 뜬 회피 낱말을 제때 치면 피하고, 못 치면 영웅이 맞는다.
-import { renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=8';
-import { TypingInput } from '../input.js?v=8';
-import { splitLines, wordsOf, shuffle } from '../texts.js?v=8';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=8';
-import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=8';
+import { renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=9';
+import { TypingInput } from '../input.js?v=9';
+import { splitLines, wordsOf, shuffle } from '../texts.js?v=9';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=9';
+import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=9';
 
 let raidCanvas = null, raidP = null;
 export function preloadRaid() {
   if (!raidP) {
     raidCanvas = document.createElement('canvas');
     raidCanvas.className = 'f-canvas';
-    raidP = import('../../arena/raid.js?v=8').catch(e => { console.warn('레이드 무대 로딩 실패', e); return null; });
+    raidP = import('../../arena/raid.js?v=9').catch(e => { console.warn('레이드 무대 로딩 실패', e); return null; });
   }
   return raidP;
 }
 
+const STATS = {
+  warrior: { name: '전사', hp: 150, dodgeBonus: 0.2, every: 8 },
+  mage: { name: '마법사', hp: 100, dodgeBonus: 0.5, every: 8, shield: true },
+  archer: { name: '궁수', hp: 110, dodgeBonus: 1.0, every: 7 },
+  monk: { name: '무도가', hp: 120, dodgeBonus: 0.4, every: 6 }
+};
 const PHASE = {
   1: { every: 13, windup: 5.0, dmg: 12, kinds: ['slam', 'sweep'] },
   2: { every: 11, windup: 4.6, dmg: 15, kinds: ['slam', 'sweep', 'rocks', 'stomp'] },
@@ -31,7 +37,7 @@ export class Raid {
     const { stage, opts } = this.ctx;
     this.passage = opts.passage;
     this.cls = opts.cls || 'warrior';
-    this.lines = splitLines(this.passage.t, innerWidth < 900 ? 22 : 30);
+    this.lines = splitLines(this.passage.t, innerWidth < 900 ? 22 : 26);
     this.maxHp = this.lines.reduce((a, l) => a + strokes(l), 0);
     this.hp = this.maxHp;
     stage.className = 'stage mode-raid';
@@ -71,8 +77,11 @@ export class Raid {
     this.idx = 0; this.live = 0; this.lastLive = 0; this.phase = 1; this.over = false; this.lastBad = 0; this.dealt = 0;
     this.sinceBasic = 0; this.nextAtk = 0; this.dodgeState = null; this.dodges = 0; this.hitsTaken = 0;
     this.arena = null;
-    this.C = { name: '', every: 8, dodgeBonus: 0, hp: 100 };
-    this.heroMax = 100; this.heroHp = 100;
+    // 직업 능력치는 그림이 늦게 오거나 실패해도 바로 쓴다
+    this.C = { ...(STATS[this.cls] || STATS.warrior) };
+    this.heroMax = this.C.hp; this.heroHp = this.C.hp;
+    this.$.heroName.textContent = this.C.name;
+    this.updateHero();
     preloadRaid().then(m => {
       if (this.over) return;
       if (!m) { this.$.view.classList.add('fallback'); return; }
@@ -80,9 +89,7 @@ export class Raid {
         if (this.over) return;
         this.$.view.appendChild(raidCanvas);
         this.arena = a; a.reset();
-        this.C = a.cls;
-        this.heroMax = this.C.hp; this.heroHp = this.C.hp;
-        this.$.heroName.textContent = this.C.name;
+
         a.hooks.onImpact = big => this.onImpact(big);
         a.hooks.onBossStrike = (kind, hit) => this.onStrike(kind, hit);
         this.updateHero();
@@ -125,8 +132,10 @@ export class Raid {
     }
     if (r.badCount > this.lastBad) { sfx.miss(); this.$.cur.classList.remove('shake-x'); void this.$.cur.offsetWidth; this.$.cur.classList.add('shake-x'); }
     this.lastBad = r.badCount;
-    // 받침이 다음 글자로 넘어가며 잠깐 줄어드는 타수 때문에 체력바가 되돌아가지 않게 이 줄 최고치를 쓴다
-    this.lastLive = Math.max(this.lastLive, r.okStrokes); this.live = this.lastLive;
+    // 받침이 넘어가며 잠깐(몇 타) 줄어드는 건 무시하고, 크게 지운 경우만 기준을 내린다
+    if (r.okStrokes < this.lastLive - 4) this.lastLive = r.okStrokes;
+    else this.lastLive = Math.max(this.lastLive, r.okStrokes);
+    this.live = r.okStrokes;
     this.updateHp();
     if (r.done && !/[가-힣]$/.test(t)) this.submit(v);
   }
@@ -135,7 +144,9 @@ export class Raid {
     if (this.over) return;
     if (this.dodgeState && !this.dodgeState.waitingStrike) { this.dodgeType(v, true); return; }
     if (!v.trim()) return;
+    if (this.dodgeCool && performance.now() < this.dodgeCool) return;
     const t = this.lines[this.idx];
+    if (v.trim().length < t.length * 0.5) return;   // 반도 안 친 줄은 제출하지 않는다
     const r = this.stats.addLine(v, t);
     this.live = 0; this.lastLive = 0; this.lastBad = 0;
     this.ti.clear();
@@ -228,8 +239,9 @@ export class Raid {
       this.stats.okStrokes += strokes(D.word); this.stats.okChars += D.word.length;
       sfx.nitro(); banner(this.ctx.fxLayer, '회피', 'b-nitro', 800);
       if (this.arena) this.arena.dodge();
+      this.dodgeCool = performance.now() + 450;   // 회피 직후 습관처럼 누른 Enter가 본문 줄을 제출하지 않게
       this.endDodge();
-    } else if (submitted && w) { sfx.miss(); this.ti.clear(); }
+    } else if (submitted && w) { sfx.miss(); this.ti.clear(); renderTarget(this.$.dWord, D.word); }
   }
 
   endDodge() {
@@ -239,7 +251,9 @@ export class Raid {
     // 회피 낱말을 비운 뒤 하던 줄의 입력을 되살린다(비우기가 끝나는 즉시)
     this.ti.clear(() => {
       if (this.over) return;
-      if (D && D.saved) { this.ctx.input.value = D.saved.trimEnd(); this.onChange(this.ctx.input.value); }
+      // 조합 중이던 낱자(ㄱ, ㅏ 같은)만 떼고 되살린다 — 띄어쓰기는 그대로
+      const back = (D && D.saved || '').replace(/[\u3131-\u3163]$/, '');
+      if (back) { this.ctx.input.value = back; this.onChange(back); }
     });
     this.nextAtk = PHASE[this.phase].every;
     this.dodgeState = D && D.done ? { ...D, waitingStrike: true } : null;
@@ -249,13 +263,19 @@ export class Raid {
     const D = this.dodgeState;
     if (D && !D.waitingStrike) this.endDodge();
     this.dodgeState = null;
+    const r = this.takeStrike(hit);
+    // 페이즈 전환은 이 공격(지금 페이즈 기준)을 다 처리한 다음에
     if (this.phaseDue && !this.over) { this.phaseDue = false; this.checkPhase(); }
-    if (!hit || this.over || this.dead) return;
+    return r;
+  }
+
+  takeStrike(hit) {
+    if (!hit || this.over || this.dead) return true;
     if (this.C.shield && this.shieldUsed !== this.phase) {
       // 마법사: 페이즈마다 첫 공격 한 번을 보호막이 막는다
       this.shieldUsed = this.phase;
       sfx.line(); banner(this.ctx.fxLayer, '보호막', 'b-nitro', 800);
-      return;
+      return false;
     }
     const dmg = PHASE[this.phase].dmg;
     this.hitsTaken++;
@@ -297,7 +317,7 @@ export class Raid {
     if (this.arena) { this.arena.bossDie(); setTimeout(() => !this.dead && this.arena && this.arena.heroWin(), 900); }
     banner(this.ctx.fxLayer, '보스 격파', 'b-ko', 1800);
     bgmStop();
-    setTimeout(() => sfx.win(), 900);
+    setTimeout(() => !this.dead && sfx.win(), 900);
     this.finish('보스 격파');
   }
 

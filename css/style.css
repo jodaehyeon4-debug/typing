@@ -172,7 +172,7 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 .f-canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
 .f-dim { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 1; mix-blend-mode: multiply; }
 .f-dim.on { opacity: .55; }
-.f-hud { position: absolute; top: var(--s4); left: 96px; right: 96px; display: grid; grid-template-columns: 1fr 96px 1fr; gap: var(--s4); align-items: start; z-index: 5; }
+.f-hud { position: absolute; top: var(--s4); left: 112px; right: 112px; display: grid; grid-template-columns: 1fr 96px 1fr; gap: var(--s4); align-items: start; z-index: 5; }
 .hp-box .hp-name { font-family: var(--f-pix-b); font-size: 18px; color: #fff; text-shadow: 2px 2px 0 #000; margin-top: 10px; }
 .hp-box.foe { text-align: right; }
 .hp { position: relative; height: 22px; background: #2a0d0d; box-shadow: 0 0 0 3px #000, 0 0 0 5px #d8d8d8, 0 0 0 7px #000; overflow: hidden; }
@@ -229,7 +229,7 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 @keyframes speedL { to { background-position: 48px 0; } }
 .r-track { position: absolute; top: var(--s5); left: 50%; transform: translateX(-50%); width: min(640px, 64vw); z-index: 5; }
 .r-track-bar { position: relative; height: 8px; background: rgba(0,0,0,.6); box-shadow: 0 0 0 2px #000; }
-.r-track-bar::after { content: 'GOAL'; position: absolute; right: -48px; top: -4px; font-family: var(--f-pix); font-size: 11px; color: #fff; }
+.r-track-bar::after { content: '결승'; position: absolute; right: -48px; top: -4px; font-family: var(--f-pix); font-size: 11px; color: #fff; }
 .r-track-bar .mk { position: absolute; top: 50%; width: 12px; height: 12px; transform: translate(-50%, -50%); box-shadow: 0 0 0 2px #000; }
 .mk.me { background: var(--acc); z-index: 2; width: 16px; height: 16px; }
 .mk.bot { background: var(--good); } .mk.ghost { background: #9a9aa4; }
@@ -283,7 +283,7 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 
 /* ───── 보스 레이드 — 위는 무대(픽셀), 아래는 긴 글 ───── */
 .mode-raid { background: #07050c; }
-.d-view { position: absolute; left: 0; right: 0; top: 0; bottom: 196px; display: grid; place-items: center; }
+.d-view { position: absolute; left: 0; right: 0; top: 0; bottom: 214px; display: grid; place-items: center; }
 .d-view.fallback { background: #120a1a url(../arena/raid.png) center/contain no-repeat; image-rendering: pixelated; }
 .d-hud { position: absolute; top: var(--s3); left: 50%; transform: translateX(-50%); width: min(760px, 70vw); z-index: 5; }
 .d-bossname { font-family: var(--f-pix-b); font-size: 18px; color: #fff; text-shadow: 2px 2px 0 #000; margin-bottom: var(--s2); }
@@ -315,7 +315,7 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 .d-dodge-bar i { display: block; height: 100%; width: 100%; background: var(--hud-dmg); }
 .d-cur.paused { opacity: .3; }
 /* 긴 글 */
-.d-panel { position: absolute; left: 50%; bottom: var(--s3); transform: translateX(-50%); width: min(1060px, 96vw); height: 176px; z-index: 6; padding: var(--s3) var(--s6); border-radius: 10px;
+.d-panel { position: absolute; left: 50%; bottom: var(--s3); transform: translateX(-50%); width: min(1060px, 96vw); height: auto; max-height: 196px; overflow: hidden; z-index: 6; padding: var(--s3) var(--s6); border-radius: 10px;
   background: var(--ink-1); box-shadow: 0 0 0 1px var(--line-2), inset 0 -4px 0 rgba(0,0,0,.4); display: flex; flex-direction: column; justify-content: center; }
 .d-title { display: flex; justify-content: space-between; font-size: 13px; color: var(--tx-3); }
 .d-prev, .d-next { font-size: 15px; color: var(--tx-3); min-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -372,7 +372,7 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 @media (max-height: 800px) {
   .mc-name { font-size: 28px; } .mc-desc { font-size: 14px; }
   .f-combo .num { font-size: 56px; }
-  .d-arena { bottom: 220px; } .d-boss { max-height: 380px; }
+  .r-panel { top: 21%; }
   .logo-main { font-size: 72px; }
 }
 @media (max-width: 900px) {

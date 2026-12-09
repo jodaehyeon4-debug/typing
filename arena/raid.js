@@ -5,7 +5,7 @@
 import { createBiped } from './engine/anim/body.js';
 import { rampFrom } from './engine/gfx/palette.js';
 import { setFrame } from './engine/core/scale.js';
-import { sample, mix, blank, copy, EASE } from './moves.js';
+import { sample, mix, blank, copy, EASE } from './moves.js?v=9';
 
 const W = 384, H = 216;
 setFrame(W, H);
@@ -254,13 +254,17 @@ export async function mountRaid(canvas, heroClass = 'warrior') {
     if (kind === 'sweep') waves.push({ kind: 'swipe', x: hero.x, y: FLOOR - HH * 0.5, t: 0, life: 0.25 });
     if (kind === 'laser') waves.push({ kind: 'laser', x: boss.x - 20, y: FLOOR - BH * 0.55, t: 0, life: 0.7 });
     if (kind === 'stomp') waves.push({ kind: 'spikes', x: hero.home, y: FLOOR, t: 0, life: 0.6 });
-    if (hit) {
+    dodged = false; attack = null;
+    // 화면 쪽이 막았다고(false) 알려 주면 맞는 연출 대신 푸른 방어막
+    const took = hooks.onBossStrike ? hooks.onBossStrike(kind, hit) !== false : hit;
+    if (hit && took) {
       playOn(hero, HERO_MOVES, 'hurt'); hero.flashT = 0.08; freeze = 0.08;
       burst(hero.x + 6, FLOOR - HH * 0.6, 26, '255,90,60', 150);
       flash(hero.x, FLOOR - HH * 0.6, '255,60,40', 0.8, 80, 0.25);
+    } else if (hit) {
+      burst(hero.x + 10, FLOOR - HH * 0.6, 30, '120,200,255', 140);
+      flash(hero.x + 6, FLOOR - HH * 0.6, '90,170,255', 1, 90, 0.35);
     }
-    if (hooks.onBossStrike) hooks.onBossStrike(kind, hit);
-    dodged = false; attack = null;
   }
 
   function draw() {

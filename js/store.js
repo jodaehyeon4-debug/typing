@@ -1,6 +1,6 @@
 // 저장 계층 — Firebase(설정값이 있으면) 또는 이 기기 localStorage(연습 모드)
-import { firebaseConfig, TEACHER_EMAIL } from './firebase-config.js?v=8';
-import { seasonKeys } from './hangul.js?v=8';
+import { firebaseConfig, TEACHER_EMAIL } from './firebase-config.js?v=9';
+import { seasonKeys } from './hangul.js?v=9';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const LS_KEY = 'tadadak_v1';
@@ -47,6 +47,7 @@ export async function login(code) {
   const snap = await F.getDoc(F.doc(db, 'codes', code));
   if (!snap.exists()) return null;
   const d = snap.data();
+  if (!d.sid) throw new Error('NO_SID');   // 선생님 페이지에서 학생을 다시 등록해야 함
   // 순위표에는 로그인 코드 대신 공개 번호(sid)만 남긴다 — 친구 코드가 새어 나가지 않게
   return { code: d.sid || code, name: d.name, no: d.no };
 }
@@ -83,7 +84,7 @@ export async function submitResult(student, gameMode, r) {
         d.plays[pid] = pl;
       }
     }
-    if (r.raidDmg) d.raid[keys.week] = (d.raid[keys.week] || 0) + r.raidDmg;
+    if (r.raidDmg && valid) d.raid[keys.week] = (d.raid[keys.week] || 0) + r.raidDmg;
     lsSave(d);
     out.recorded = valid;
     return out;
@@ -107,12 +108,12 @@ export async function submitResult(student, gameMode, r) {
         code: student.code, name: student.name, period: keys[p],
         plays: F.increment(1), strokes: F.increment(Math.min(r.strokes || 0, 5000))
       }, { merge: true });
-    } catch (e) { console.warn('판 수 저장 실패', e); out.failed = true; }
+    } catch (e) { console.warn('판 수 저장 실패', e); out.playsFailed = true; }
   }
-  if (r.raidDmg) {
+  if (r.raidDmg && valid) {
     try {
       await F.setDoc(F.doc(db, 'raid', keys.week), { dmg: F.increment(Math.min(r.raidDmg, 5000)) }, { merge: true });
-    } catch (e) { console.warn('레이드 저장 실패', e); }
+    } catch (e) { console.warn('레이드 저장 실패', e); out.failed = true; }
   }
   out.recorded = valid && !out.failed;
   return out;

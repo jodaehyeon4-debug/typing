@@ -1,5 +1,5 @@
 // 한글 입력기(IME)를 안전하게 다루는 입력창 도우미
-import { sfx } from './sfx.js?v=8';
+import { sfx } from './sfx.js?v=9';
 
 /**
  * opt.onChange(value) — 글자가 바뀔 때마다
@@ -66,6 +66,10 @@ export class TypingInput {
   }
   submit() {
     if (this.clearing) return;
+    // 입력기에 따라 조합 끝과 Enter가 겹쳐 두 번 들어오는 경우 막기
+    const now = performance.now();
+    if (this.lastSubmitAt && now - this.lastSubmitAt < 80) return;
+    this.lastSubmitAt = now;
     const v = this.el.value;
     this.opt.onSubmit && this.opt.onSubmit(v);
   }

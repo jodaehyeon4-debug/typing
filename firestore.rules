@@ -13,6 +13,9 @@ service cloud.firestore {
     function okStudent(d) {
       return exists(/databases/$(database)/documents/sids/$(d.code)) && d.name == student(d.code).name;
     }
+    function okSeason(p) {
+      return p is string && p.matches('^(W[0-9]{4}-[0-9]{2}|M[0-9]{4}-[0-9]{2})$');
+    }
     function okPeriod(p) {
       return p is string && p.matches('^(W[0-9]{4}-[0-9]{2}|M[0-9]{4}-[0-9]{2}|ALL)$');
     }
@@ -32,11 +35,13 @@ service cloud.firestore {
     match /bests/{id} {
       allow read: if true;
       allow create: if okStudent(request.resource.data) && okPeriod(request.resource.data.period)
+        && request.resource.data.keys().hasOnly(['code', 'name', 'mode', 'period', 'cpm', 'acc', 'ts'])
         && id == request.resource.data.period + '_' + request.resource.data.mode + '_' + request.resource.data.code
         && request.resource.data.cpm is int && request.resource.data.cpm > 0 && request.resource.data.cpm <= 1000
         && request.resource.data.acc is number && request.resource.data.acc >= 80 && request.resource.data.acc <= 100
         && request.resource.data.mode in ['fight', 'race', 'raid'];
       allow update: if okStudent(request.resource.data)
+        && request.resource.data.keys().hasOnly(['code', 'name', 'mode', 'period', 'cpm', 'acc', 'ts'])
         && request.resource.data.code == resource.data.code
         && request.resource.data.period == resource.data.period
         && request.resource.data.mode == resource.data.mode
@@ -48,11 +53,14 @@ service cloud.firestore {
     // 판 수(꾸준왕)
     match /plays/{id} {
       allow read: if true;
-      allow create: if okStudent(request.resource.data) && okPeriod(request.resource.data.period)
+      allow create: if okStudent(request.resource.data) && okSeason(request.resource.data.period)
+        && request.resource.data.keys().hasOnly(['code', 'name', 'period', 'plays', 'strokes'])
         && id == request.resource.data.period + '_' + request.resource.data.code
         && request.resource.data.plays == 1 && request.resource.data.strokes is int
         && request.resource.data.strokes >= 20 && request.resource.data.strokes <= 5000;
       allow update: if okStudent(request.resource.data)
+        && request.resource.data.keys().hasOnly(['code', 'name', 'period', 'plays', 'strokes'])
+        && request.resource.data.strokes is int
         && request.resource.data.code == resource.data.code
         && request.resource.data.period == resource.data.period
         && request.resource.data.plays == resource.data.plays + 1
@@ -64,9 +72,9 @@ service cloud.firestore {
     // 반 공동 보스 (주 단위 누적 피해)
     match /raid/{week} {
       allow read: if true;
-      allow create: if request.resource.data.keys().hasOnly(['dmg']) && request.resource.data.dmg is int
+      allow create: if week.matches('^W[0-9]{4}-[0-9]{2}$') && request.resource.data.keys().hasOnly(['dmg']) && request.resource.data.dmg is int
         && request.resource.data.dmg > 0 && request.resource.data.dmg <= 5000;
-      allow update: if request.resource.data.keys().hasOnly(['dmg']) && request.resource.data.dmg is int
+      allow update: if week.matches('^W[0-9]{4}-[0-9]{2}$') && request.resource.data.keys().hasOnly(['dmg']) && request.resource.data.dmg is int
         && request.resource.data.dmg > resource.data.dmg && request.resource.data.dmg <= resource.data.dmg + 5000;
       allow delete: if isTeacher();
     }

@@ -7,7 +7,7 @@
 import { createBiped } from './engine/anim/body.js';
 import { rampFrom } from './engine/gfx/palette.js';
 import { setFrame } from './engine/core/scale.js';
-import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js?v=8';
+import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js?v=9';
 
 const W = 384, H = 216;
 setFrame(W, H);
@@ -64,6 +64,7 @@ function play(f, clip, state) {
 
 function stepFighter(f, dt, foe, world) {
   fighterClock += dt / 2;
+  if (f.superOffWhenIdle && f.queue && f.queue.length === 0 && f.state === 'idle') { f.superOn = false; f.superOffWhenIdle = false; }
   const gap = Math.abs(foe.x - f.x);
   // ── 공중(띄워졌을 때) ──
   if (f.state === 'air' || f.y > 0 || f.vy > 0) {
@@ -309,7 +310,8 @@ export async function mountArena(canvas) {
       me.queue.push('jab', 'straight', 'hook', 'body', 'jab', 'straight', 'finisher');
       me.superOn = true; me.crit = true;
       if (ko) foe.koOnFinisher = true;
-      setTimeout(() => { me.superOn = false; }, 2300);
+      const f = me;   // 그 판의 파이터만 끈다
+      setTimeout(() => { if (f === me && f.queue.length === 0) f.superOn = false; else if (f === me) f.superOffWhenIdle = true; }, 2300);
     },
     comboReset() { me.combo = 0; },
     parry() {

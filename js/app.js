@@ -1,13 +1,13 @@
 // 화면 흐름 — 로그인 → 로비 → 준비 → 게임 → 결과 → 순위
-import * as store from './store.js?v=8';
-import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js?v=8';
-import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js?v=8';
-import { bindShake, Particles, isCalm, setCalm } from './fx.js?v=8';
-import { computeAwards, levelOf, MODES } from './season.js?v=8';
-import { SHORT_SOURCES, longList } from './texts.js?v=8';
-import { Fight, preloadArena } from './modes/fight.js?v=8';
-import { Race } from './modes/race.js?v=8';
-import { Raid, preloadRaid } from './modes/raid.js?v=8';
+import * as store from './store.js?v=9';
+import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js?v=9';
+import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js?v=9';
+import { bindShake, Particles, isCalm, setCalm } from './fx.js?v=9';
+import { computeAwards, levelOf, MODES } from './season.js?v=9';
+import { SHORT_SOURCES, longList } from './texts.js?v=9';
+import { Fight, preloadArena } from './modes/fight.js?v=9';
+import { Race } from './modes/race.js?v=9';
+import { Raid, preloadRaid } from './modes/raid.js?v=9';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,6 +35,8 @@ $('#login-form').addEventListener('submit', async e => {
   e.preventDefault();
   unlockAudio();
   const code = $('#login-code').value;
+  if (loggingIn) return;
+  loggingIn = true;
   $('#login-msg').textContent = '확인 중…';
   try {
     const s = await store.login(code);
@@ -45,9 +47,12 @@ $('#login-form').addEventListener('submit', async e => {
     enterLobby();
   } catch (err) {
     console.error(err);
-    $('#login-msg').textContent = '서버에 연결하지 못했어요. 인터넷을 확인해 주세요.';
-  }
+    $('#login-msg').textContent = err && err.message === 'NO_SID'
+      ? '이 코드는 예전 방식이에요. 선생님께 코드를 새로 받아 주세요.'
+      : '서버에 연결하지 못했어요. 인터넷을 확인해 주세요.';
+  } finally { loggingIn = false; }
 });
+let loggingIn = false;
 
 // ───────── 로비 ─────────
 async function enterLobby() {
@@ -135,7 +140,7 @@ function setup(mode) {
     const list = longList();
     body.innerHTML = `<p class="setup-desc">긴 글 한 편이 골렘 한 마리. 맞게 친 글자만큼 체력이 깎이고, 몇 타마다 기본 공격, <b>한 줄을 끝내면 직업 기술</b>이 터져요. 골렘이 공격을 예고하면 <b>화면에 뜬 낱말</b>을 쳐서 피하세요. 체력이 줄면 2페이즈·3페이즈로 바뀌어요.</p>
       <h3>직업</h3><div class="opt-row classes" data-g="cls">
-        ${[['warrior', '전사', '체력 많음 · 돌진 베기'], ['mage', '마법사', '체력 적음 · 화염구'], ['archer', '궁수', '피할 시간 넉넉 · 화살비'], ['monk', '무도가', '공격이 잦음 · 기공포']].map(([id, n, d]) => `<button data-v="${id}"><canvas class="cls-pic" data-cls="${id}"></canvas>${n}<small>${d}</small></button>`).join('')}
+        ${[['warrior', '전사', '체력 많음 · 돌진 베기'], ['mage', '마법사', '페이즈마다 첫 공격 방어 · 화염구'], ['archer', '궁수', '피할 시간 넉넉 · 화살비'], ['monk', '무도가', '공격이 잦음 · 기공포']].map(([id, n, d]) => `<button data-v="${id}"><canvas class="cls-pic" data-cls="${id}"></canvas>${n}<small>${d}</small></button>`).join('')}
       </div>
       <h3>도전할 글</h3><div class="opt-row passages" data-g="passage">${list.map((l, i) => `<button data-v="${i}">${esc(l.title)}<small>${esc(l.subj || '')} · ${l.t.length}자</small></button>`).join('')}</div>`;
     sel.cls = lastSetup?.raid?.cls || 'warrior';
@@ -183,8 +188,10 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && game && $('#scr-game').classList.contains('active')) { game.destroy(); game = null; enterLobby(); }
 });
 
+let resSeq = 0;
 async function endGame(mode, sel, r) {
   game && game.destroy(); game = null;
+  const seq = ++resSeq;   // 결과 화면을 떠난 뒤 늦게 끝난 저장은 화면을 건드리지 않게
   show('scr-result');
   $('#res-head').textContent = r.head;
   $('#scr-result .result-box').dataset.mode = mode;
@@ -198,6 +205,8 @@ async function endGame(mode, sel, r) {
   $('#res-rank').onclick = () => openRank(mode);
   try {
     const out = await store.submitResult(student, mode, r);
+    if (seq !== resSeq || !$('#scr-result').classList.contains('active')) return;
+    if (out.recorded) myBests[mode] = Math.max(myBests[mode] || 0, r.cpm);
     if (out.failed) {
       $('#res-record').innerHTML = '<span class="warn">기록을 저장하지 못했어요 (인터넷 연결 확인)</span>';
     } else if (!out.recorded) {
@@ -215,10 +224,10 @@ async function endGame(mode, sel, r) {
     }
   } catch (e) {
     console.error(e);
+    if (seq !== resSeq) return;
     $('#res-record').innerHTML = '<span class="warn">기록을 저장하지 못했어요 (인터넷 연결 확인)</span>';
   }
-  myBests[mode] = Math.max(myBests[mode] || 0, r.acc >= store.MIN_ACC ? r.cpm : 0);
-  setTimeout(() => $('#res-again').focus(), 1200);
+  setTimeout(() => { if (seq === resSeq && $('#scr-result').classList.contains('active')) $('#res-again').focus(); }, 1200);
 }
 function countUp(elm, to) {
   const t0 = performance.now(), d = 900;
@@ -261,7 +270,7 @@ async function drawRank() {
         <span class="cp"><b>${b.cpm}</b>타</span>
         <span class="ac">${b.acc}%</span>
       </li>`).join('') : '<li class="dim">아직 기록이 없어요</li>';
-  } catch (e) { list.innerHTML = '<li class="warn">순위를 불러오지 못했어요.</li>'; }
+  } catch (e) { if (req === rankReq) list.innerHTML = '<li class="warn">순위를 불러오지 못했어요.</li>'; }
   const aw = $('#awards-list');
   $('#awards-title').textContent = rankP === 'week' ? '이번 주 칭호' : rankP === 'month' ? '이번 달 칭호' : '명예의 전당';
   try {
@@ -270,7 +279,7 @@ async function drawRank() {
     if (req !== rankReq) return;
     aw.innerHTML = awards.length ? awards.map(a => `<li class="${a.code === student?.code ? 'me' : ''}"><span class="ai">${a.icon}</span><span class="at">${esc(a.title)}</span><span class="an">${esc(a.name)}</span><span class="av">${esc(a.value)}</span></li>`).join('')
       : '<li class="dim">아직 칭호 주인이 없어요</li>';
-  } catch (e) { aw.innerHTML = ''; }
+  } catch (e) { if (req === rankReq) aw.innerHTML = ''; }
 }
 
 document.addEventListener('keydown', e => {
