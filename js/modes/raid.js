@@ -1,19 +1,19 @@
 // 보스 레이드 — 긴 글 한 편 = 골렘 한 마리. 직업을 골라 싸운다.
 // 맞게 친 글자만큼 보스 체력이 깎이고(기록은 공정하게 타수 그대로), 몇 타마다 기본 공격, 한 줄을 끝내면 직업 기술.
 // 보스는 1·2·3페이즈로 바뀌며 공격을 예고한다. 화면에 뜬 회피 낱말을 제때 치면 피하고, 못 치면 영웅이 맞는다.
-import { renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=14';
-import { TypingInput } from '../input.js?v=14';
-import { splitLines, wordsOf, shuffle } from '../texts.js?v=14';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=14';
-import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=14';
-import { BOSSES } from '../../arena/bosses.js?v=14';
+import { renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=15';
+import { TypingInput } from '../input.js?v=15';
+import { splitLines, wordsOf, shuffle } from '../texts.js?v=15';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=15';
+import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=15';
+import { BOSSES } from '../../arena/bosses.js?v=15';
 
 let raidCanvas = null, raidP = null;
 export function preloadRaid() {
   if (!raidP) {
     raidCanvas = document.createElement('canvas');
     raidCanvas.className = 'f-canvas';
-    raidP = import('../../arena/raid.js?v=14').catch(e => { console.warn('레이드 무대 로딩 실패', e); return null; });
+    raidP = import('../../arena/raid.js?v=15').catch(e => { console.warn('레이드 무대 로딩 실패', e); return null; });
   }
   return raidP;
 }

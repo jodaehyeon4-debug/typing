@@ -1,9 +1,9 @@
 // 문장 레이싱 — 빨리 칠수록 가속, 틀림없이 끝내면 니트로
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=14';
-import { TypingInput } from '../input.js?v=14';
-import { shortDeck, driftDeck } from '../texts.js?v=14';
-import { sfx, bgmPlay, bgmStop, engineStart, engineSpeed, engineStop } from '../sfx.js?v=14';
-import { shake, flash, floatText, banner, isStopped } from '../fx.js?v=14';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=15';
+import { TypingInput } from '../input.js?v=15';
+import { shortDeck, driftDeck } from '../texts.js?v=15';
+import { sfx, bgmPlay, bgmStop, engineStart, engineSpeed, engineStop } from '../sfx.js?v=15';
+import { shake, flash, floatText, banner, isStopped } from '../fx.js?v=15';
 
 // 코스: 직선 2문장 → 드리프트 구간 3문장(20초 안에 연속으로!) → 직선 2문장
 const DRIFT_SEC = 20, DRIFT_N = 3;
@@ -212,10 +212,11 @@ export class Race {
 
   loop(t) {
     if (this.over) return;
-    const dt = Math.min(0.1, (t - this.lastT) / 1000); this.lastT = t;
+    const real = Math.min(1, (t - this.lastT) / 1000);   // 드리프트 시계는 실제 시간 (느린 기기에서도 20초는 20초)
+    const dt = Math.min(0.1, real); this.lastT = t;
     const z = this.zone;
     if (z.on && !this.crashing) {
-      if (z.armed && !z.free) z.t -= dt;
+      if (z.armed && !z.free) z.t -= real;
       this.$.dsec.textContent = Math.max(0, Math.ceil(z.t));
       this.$.ring.style.strokeDashoffset = String(276.5 * (1 - Math.max(0, z.t) / z.max));
       this.$.drift.classList.toggle('hurry', z.t <= 5);
@@ -238,7 +239,7 @@ export class Race {
     const mins = (performance.now() - this.raceT0) / 60000;
     for (const r of this.rivals) {
       r.prog = Math.min(1, r.cpm * mins / this.total);
-      if (r.prog >= 1 && !r.fin) { r.fin = true; this.finished.push(r.name); floatText(this.ctx.fxLayer, innerWidth * 0.8, innerHeight * 0.3, `${r.name} 도착!`, 'ft-miss'); }
+      if (r.prog >= 1 && !r.fin) { r.fin = true; this.finished.push(r.name); floatText(this.ctx.fxLayer, innerWidth * 0.8, innerHeight * 0.6, `${r.name} 도착!`, 'ft-miss'); }
     }
     // 화면 배치 — 카메라가 나를 따라간다
     const W = this.$.cars.clientWidth;
