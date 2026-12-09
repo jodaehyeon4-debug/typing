@@ -1,13 +1,21 @@
 // @ts-check
 // 보스 레이드 무대 — 산속 사당 동굴, 이번 주 보스와 고른 직업. 도트 그림 + 실행 중 빛·불꽃·기술 효과
 // mountRaid(canvas, cls, bossIdx) → { hooks, basic, skill, bossAttack, dodge, setPhase, bossDie, heroDown, heroWin, reset, pause, fit, pos, attacking }
-import { SPR } from './sprites.js?v=13';
-import { BOSSES } from './bosses.js?v=13';
+import { SPR } from './sprites.js?v=14';
+import { BOSSES } from './bosses.js?v=14';
+import { drawCutin, CUT_LEN } from './cutin.js?v=14';
 
 const W = 384, H = 216, FLOOR = 200;
 const BASE = new URL('../assets/px/', import.meta.url).href;
 const HERO_X = 92, BOSS_X = 286;
 const HERO_OF = { warrior: 'h1', mage: 'h2', archer: 'h3', monk: 'h4' };
+// 직업별 기술 그림: a=기본 공격, b=기술. travel=날아감, target=보스 자리에서 터짐
+const HFX = { warrior: { a: ['hx1a', 'travel'], b: ['hx1b', 'travel'] }, mage: { a: ['hx2a', 'travel'], b: ['hx2b', 'target'] },
+  archer: { a: ['hx3a', 'travel'], b: ['hx3b', 'target'] }, monk: { a: ['hx4a', 'travel'], b: ['hx4b', 'travel'] } };
+const SEQ = {
+  basic: [['atk1', 0.07], ['atk2', 0.09, 'fire'], ['atk3', 0.1]],
+  skill: [['sk1', 0.12], ['sk2', 0.14], ['sk3', 0.16, 'fire'], ['sk4', 0.18]],
+};
 const SHOT = {
   warrior: { basic: 'slash', skill: 'dash', color: '255,220,160' },
   mage: { basic: 'charm', skill: 'bigcharm', color: '255,210,90' },
@@ -25,8 +33,12 @@ function img(url) {
 }
 async function loadSet(kind, id, poses) {
   const meta = SPR[kind][id]; const set = {};
-  await Promise.all(poses.map(async p => { if (meta[p]) set[p] = { im: await img(`${BASE}${kind === 'heroes' ? 'h' : 'b'}/${id}/${p}.png`), ...meta[p] }; }));
+  await Promise.all((poses || Object.keys(meta)).map(async p => { if (meta[p]) set[p] = { im: await img(`${BASE}${kind === 'heroes' ? 'h' : 'b'}/${id}/${p}.png`), ...meta[p] }; }));
   return set;
+}
+async function loadFx(key) {
+  const m = SPR.fx && SPR.fx[key]; if (!m) return null;
+  return Promise.all(m.map(async (f, i) => ({ im: await img(`${BASE}fx/${key}/${i}.png`), ...f })));
 }
 const whiteCache = new WeakMap();
 function tinted(im, color) {
@@ -46,11 +58,15 @@ export async function mountRaid(canvas, heroClass = 'warrior', bossIdx = 0) {
   const B = BOSSES[bossIdx % BOSSES.length];
   const [bg, heroSet, bossSet] = await Promise.all([
     img(`${BASE}bg/shrine.png`),
-    loadSet('heroes', HERO_OF[heroClass] || 'h1', ['idle', 'attack', 'skill', 'hurt', 'down', 'win']),
+    loadSet('heroes', HERO_OF[heroClass] || 'h1'),
     loadSet('bosses', B.id, ['idle', 'windup', 'strike', 'hurt', 'rage', 'dead']),
   ]);
   const S = SHOT[heroClass] || SHOT.warrior;
+  const HX = HFX[heroClass] || HFX.warrior;
+  const [fxA, fxB, cutImg] = await Promise.all([loadFx(HX.a[0]), loadFx(HX.b[0]), img(`${BASE}cut/${HERO_OF[heroClass] || 'h1'}.png`)]);
+  for (const [p, alt] of Object.entries({ idle2: 'idle', atk1: 'attack', atk2: 'attack', atk3: 'attack', sk1: 'skill', sk2: 'skill', sk3: 'skill', sk4: 'skill', leap: 'idle', land: 'idle', block: 'idle', stumble: 'hurt', dizzy: 'hurt' })) if (!heroSet[p]) heroSet[p] = heroSet[alt] || heroSet.idle;
   const hooks = { onImpact: null, onBossStrike: null };
+  let cut = null;
   let hero, boss, phase = 1, time = 0, raf = 0, last = 0, acc = 0, running = false, freeze = 0, shakeT = 0, attack = null, dodged = false;
   const shots = [], parts = [], flashes = [], waves = [], rocks = [], ghosts = [];
   const timers = [];
@@ -79,14 +95,22 @@ export async function mountRaid(canvas, heroClass = 'warrior', bossIdx = 0) {
     if (big) { shakeT = 0.25; freeze = 0.08; }
     if (hooks.onImpact) hooks.onImpact(big);
   }
-  function fire(big) {
-    const kind = big ? S.skill : S.basic;
+  /** 공격: 자세를 차례로 넘기다가 'fire' 자세에서 기술 그림을 쏜다 */
+  function fire(big, ult = false) {
+    hero.seq = SEQ[big ? 'skill' : 'basic'].map(([p, t, f]) => ({ p, t, f }));
+    hero.si = 0; hero.st = 0; hero.big = big; hero.ult = ult;
+    pose(hero, hero.seq[0].p, 1);
+    if (heroClass === 'warrior' && big) hero.dash = 0.34;
+  }
+  function launch(big, ult) {
+    const fx = big ? fxB : fxA, mode = big ? HX.b[1] : HX.a[1];
     const h = heroMid();
-    pose(hero, big ? 'skill' : 'attack', big ? 0.4 : 0.22);
-    if (kind === 'dash') { hero.dash = 0.32; ghosts.push({ s: heroSet.skill, x: hero.x, y: hero.y, a: 0.5 }); later(() => impact(true), 160); return; }
-    if (kind === 'slash') { waves.push({ kind: 'slash', x: h.x + 26, y: h.y, t: 0, life: 0.18 }); shots.push({ kind: 'wave', x: h.x + 20, y: h.y, vx: 520, big: false }); return; }
-    if (kind === 'rain') { for (let k = 0; k < 9; k++) later(() => shots.push({ kind: 'drop', x: boss.x - 40 + k * 9, y: -10 - Math.random() * 20, vy: 420, big: k === 8 }), k * 40); return; }
-    shots.push({ kind, x: h.x + 18, y: h.y - (kind === 'arrow' ? 2 : 0), vx: kind === 'arrow' ? 620 : big ? 300 : 420, big });
+    if (!fx) { shots.push({ kind: big ? 'blast' : 'palm', x: h.x + 18, y: h.y, vx: 380, big }); return; }
+    const travel = fx.slice(0, Math.min(3, fx.length - 1)), boom = fx.slice(travel.length);
+    const b = bossHit();
+    if (mode === 'target') shots.push({ kind: 'fx', travel, boom, x: b.x, y: b.y - 10, tx: b.x, t: 0, target: true, big, ult, life: 0.36 });
+    else shots.push({ kind: 'fx', travel, boom, x: h.x + 16, y: h.y, vx: big ? 340 : 460, t: 0, big, ult });
+    flash(h.x + 14, h.y, S.color, big ? 1 : 0.6, big ? 50 : 26, 0.12);
   }
 
   function bossStrike(kind) {
@@ -99,8 +123,8 @@ export async function mountRaid(canvas, heroClass = 'warrior', bossIdx = 0) {
     dodged = false; attack = null;
     const took = hooks.onBossStrike ? hooks.onBossStrike(kind, hit) !== false : hit;
     const h = heroMid();
-    if (hit && took) { pose(hero, 'hurt', 0.4); hero.flashT = 0.08; freeze = 0.08; burst(h.x, h.y, 26, '255,90,60', 150); flash(h.x, h.y, '255,60,40', 0.8, 80, 0.25); }
-    else if (hit) { burst(h.x + 10, h.y, 30, '120,200,255', 140); flash(h.x + 6, h.y, '90,170,255', 1, 90, 0.35); }
+    if (hit && took) { hero.seq = null; pose(hero, kind === 'laser' || kind === 'slam' ? 'stumble' : 'hurt', 0.4); hero.flashT = 0.08; freeze = 0.08; burst(h.x, h.y, 26, '255,90,60', 150); flash(h.x, h.y, '255,60,40', 0.8, 80, 0.25); }
+    else if (hit) { hero.seq = null; pose(hero, 'block', 0.35); burst(h.x + 10, h.y, 30, '120,200,255', 140); flash(h.x + 6, h.y, '90,170,255', 1, 90, 0.35); }
     void fx;
   }
 
@@ -109,9 +133,15 @@ export async function mountRaid(canvas, heroClass = 'warrior', bossIdx = 0) {
     for (const f of flashes) f.life -= dt;
     for (let i = flashes.length - 1; i >= 0; i--) if (flashes[i].life <= 0) flashes.splice(i, 1);
     if (shakeT > 0) shakeT -= dt;
+    if (cut) { cut.t += dt; if (cut.t >= CUT_LEN) cut = null; }
     if (freeze > 0) { freeze -= dt; return; }
     // 영웅
-    if (hero.hold > 0) { hero.hold -= dt; if (hero.hold <= 0 && hero.pose !== 'down' && hero.pose !== 'win') hero.pose = 'idle'; }
+    if (hero.seq) {
+      hero.st += dt;
+      const fr = hero.seq[hero.si];
+      if (fr.f && !fr.done) { fr.done = true; launch(hero.big, hero.ult); }
+      if (hero.st >= fr.t) { hero.st = 0; hero.si++; if (hero.si >= hero.seq.length) { hero.seq = null; pose(hero, 'idle'); } else pose(hero, hero.seq[hero.si].p, 1); }
+    } else if (hero.hold > 0) { hero.hold -= dt; if (hero.hold <= 0 && hero.pose !== 'down' && hero.pose !== 'win') hero.pose = hero.pose === 'leap' ? 'land' : 'idle'; if (hero.pose === 'land') hero.hold = 0.12; }
     if (hero.dash > 0) { hero.dash -= dt; const k = hero.dash > 0.16 ? 1 : -1; hero.x += k * 520 * dt; hero.x = Math.max(HERO_X, Math.min(boss.x - 70, hero.x)); if (Math.random() < 0.6) ghosts.push({ s: heroSet[hero.pose] || heroSet.idle, x: hero.x, y: hero.y, a: 0.4 }); }
     else hero.x += (HERO_X - hero.x) * Math.min(1, dt * 10);
     if (hero.y > 0 || hero.vy > 0) { hero.vy -= 900 * dt; hero.y = Math.max(0, hero.y + hero.vy * dt); if (hero.y === 0) hero.vy = 0; }
@@ -125,10 +155,17 @@ export async function mountRaid(canvas, heroClass = 'warrior', bossIdx = 0) {
     }
     // 탄
     for (const s of shots) {
+      if (s.kind === 'fx') {
+        s.t += dt;
+        if (s.target) { if (!s.hit && s.t > 0.3) { s.hit = true; s.bt = 0; impact(s.big); } }
+        else if (!s.hit) { s.x += s.vx * dt; if (s.x >= bossHit().x - 10) { s.hit = true; s.bt = 0; impact(s.big); } }
+        if (s.hit) { s.bt += dt; if (s.bt > 0.3) s.gone = true; }
+        continue;
+      }
       if (s.kind === 'drop') { s.y += s.vy * dt; if (s.y >= FLOOR - bossSet.idle.h * 0.5 && !s.hit) { s.hit = true; impact(s.big); } }
       else { s.x += s.vx * dt; if (!s.hit && s.x >= bossHit().x - 10) { s.hit = true; impact(s.big); } }
     }
-    for (let i = shots.length - 1; i >= 0; i--) if (shots[i].hit) shots.splice(i, 1);
+    for (let i = shots.length - 1; i >= 0; i--) if (shots[i].kind === 'fx' ? shots[i].gone : shots[i].hit) shots.splice(i, 1);
     for (const w of waves) w.t += dt;
     for (let i = waves.length - 1; i >= 0; i--) if (waves[i].t >= waves[i].life) waves.splice(i, 1);
     for (const r of rocks) { r.vy += 600 * dt; r.y += r.vy * dt; if (!r.hit && r.y >= FLOOR - 4) { r.hit = true; burst(r.x, FLOOR - 2, 8, '170,160,150', 90, 60); } }
@@ -175,8 +212,8 @@ export async function mountRaid(canvas, heroClass = 'warrior', bossIdx = 0) {
     if (attack && Math.floor(time * 12) % 2 === 0) drawSprite(bossSet.windup, boss.x, 0, false, 0.35, '#ff5040');
     // 영웅
     for (const g of ghosts) drawSprite(g.s, g.x, g.y, false, Math.max(0, g.a), S.color === '255,220,160' ? '#ffe0a0' : null);
-    const hb = hero.pose === 'idle' ? (Math.floor(time * 3) % 2) : 0;
-    drawSprite(heroSet[hero.pose] || heroSet.idle, hero.x, hero.y + hb, false, 1, hero.flashT > 0 ? '#ffffff' : null);
+    const hp = hero.pose === 'idle' && Math.floor(time / 0.34) % 2 ? 'idle2' : hero.pose;
+    drawSprite(heroSet[hp] || heroSet.idle, hero.x, hero.y, false, 1, hero.flashT > 0 ? '#ffffff' : null);
     // 탄
     for (const s of shots) drawShot(s);
     for (const r of rocks) { ctx.fillStyle = '#6a6070'; ctx.fillRect(Math.round(r.x) - 3, Math.round(r.y) - 3, 6, 6); ctx.fillStyle = '#9a90a0'; ctx.fillRect(Math.round(r.x) - 3, Math.round(r.y) - 3, 6, 2); }
@@ -186,11 +223,20 @@ export async function mountRaid(canvas, heroClass = 'warrior', bossIdx = 0) {
     for (const f of flashes) glow(f.x, f.y, f.r, f.rgb, f.i * (f.life / f.max));
     ctx.globalCompositeOperation = 'source-over';
     // 떠다니는 불티
+    drawCutin(ctx, cut, W, H, S.color);
     for (let i = 0; i < 26; i++) { const x = (i * 71 + time * (8 + i % 5)) % W, y = H - ((i * 37 + time * (14 + i % 7) * 2) % H); ctx.fillStyle = `rgba(255,${150 + (i % 4) * 20},80,${0.4 + 0.4 * Math.sin(time * 4 + i)})`; ctx.fillRect(Math.round(x), Math.round(y), 1, 1); }
     ctx.restore();
   }
   function drawShot(s) {
     const x = Math.round(s.x), y = Math.round(s.y);
+    if (s.kind === 'fx') {
+      const fr = s.hit ? s.boom[Math.min(s.boom.length - 1, Math.floor(s.bt / 0.3 * s.boom.length))] : s.travel[Math.min(s.travel.length - 1, Math.floor(s.t / 0.1))];
+      if (!fr || !fr.im) return;
+      const ground = s.hit && s.target;
+      ctx.drawImage(fr.im, Math.round(x - fr.w / 2), Math.round(ground ? FLOOR - fr.h + 4 : (s.target && !s.hit ? y - fr.h : y - fr.h / 2)));
+      ctx.globalCompositeOperation = 'lighter'; glow(x, ground ? FLOOR - fr.h / 2 : y, fr.h * 0.6, S.color, s.hit ? 0.35 : 0.2); ctx.globalCompositeOperation = 'source-over';
+      return;
+    }
     ctx.globalCompositeOperation = 'lighter';
     if (s.kind === 'arrow') { ctx.fillStyle = '#e8ffd0'; ctx.fillRect(x - 12, y, 14, 1); glow(x, y, 8, S.color, 0.4); }
     else if (s.kind === 'drop') { ctx.fillStyle = '#e8ffd0'; ctx.fillRect(x, y - 10, 1, 12); glow(x, y, 6, S.color, 0.35); }
@@ -230,15 +276,17 @@ export async function mountRaid(canvas, heroClass = 'warrior', bossIdx = 0) {
 
   return {
     hooks,
-    basic() { if (hero.pose === 'idle' || (hero.pose === 'attack' && hero.hold < 0.12)) fire(false); },
+    basic() { if (!hero.seq && (hero.pose === 'idle' || hero.pose === 'land')) fire(false); },
     skill() { fire(true); },
+    /** 큰 기술: 컷신 뒤에 기술 (4줄마다) */
+    ultimate() { cut = { t: 0, img: cutImg }; freeze = 1.15; later(() => fire(true, true), 1150); },
     bossAttack(kind, windup = 2) {
       if (boss.dead) return 0;
       attack = kind; dodged = false; boss.wind = windup; boss.windMax = windup; pose(boss, 'windup');
       if (kind === 'rocks') later(() => { for (let k = 0; k < 6; k++) rocks.push({ x: HERO_X - 24 + k * 10, y: -20 - k * 18, vy: 60, hit: false }); }, Math.max(0, (windup - 0.7) * 1000));
       return windup;
     },
-    dodge() { dodged = true; hero.vy = 260; hero.y = 0.1; ghosts.push({ s: heroSet.idle, x: hero.x, y: 0, a: 0.6 }); },
+    dodge() { dodged = true; hero.seq = null; hero.vy = 260; hero.y = 0.1; pose(hero, 'leap', 0.42); ghosts.push({ s: heroSet.idle, x: hero.x, y: 0, a: 0.6 }); },
     setPhase(n) { phase = n; if (!attack && !boss.dead) pose(boss, 'rage', 0.7); shakeT = 0.6; const m = bossHit(); flash(m.x, m.y, n >= 3 ? B.rage : B.rgb, 1, 160, 0.6); },
     bossDie() { boss.dead = true; attack = null; shakeT = 1; for (let k = 0; k < 6; k++) later(() => { const p = bossHit(); burst(p.x + (Math.random() - 0.5) * 60, p.y + (Math.random() - 0.5) * 60, 40, '255,200,120', 220); flash(p.x, p.y, '255,180,90', 1, 120, 0.3); }, k * 220); },
     heroDown() { pose(hero, 'down'); attack = null; pose(boss, 'rage', 9); },

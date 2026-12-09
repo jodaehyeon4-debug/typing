@@ -1,19 +1,19 @@
 // 보스 레이드 — 긴 글 한 편 = 골렘 한 마리. 직업을 골라 싸운다.
 // 맞게 친 글자만큼 보스 체력이 깎이고(기록은 공정하게 타수 그대로), 몇 타마다 기본 공격, 한 줄을 끝내면 직업 기술.
 // 보스는 1·2·3페이즈로 바뀌며 공격을 예고한다. 화면에 뜬 회피 낱말을 제때 치면 피하고, 못 치면 영웅이 맞는다.
-import { renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=13';
-import { TypingInput } from '../input.js?v=13';
-import { splitLines, wordsOf, shuffle } from '../texts.js?v=13';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=13';
-import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=13';
-import { BOSSES } from '../../arena/bosses.js?v=13';
+import { renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=14';
+import { TypingInput } from '../input.js?v=14';
+import { splitLines, wordsOf, shuffle } from '../texts.js?v=14';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=14';
+import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=14';
+import { BOSSES } from '../../arena/bosses.js?v=14';
 
 let raidCanvas = null, raidP = null;
 export function preloadRaid() {
   if (!raidP) {
     raidCanvas = document.createElement('canvas');
     raidCanvas.className = 'f-canvas';
-    raidP = import('../../arena/raid.js?v=13').catch(e => { console.warn('레이드 무대 로딩 실패', e); return null; });
+    raidP = import('../../arena/raid.js?v=14').catch(e => { console.warn('레이드 무대 로딩 실패', e); return null; });
   }
   return raidP;
 }
@@ -154,7 +154,12 @@ export class Raid {
     this.ti.clear();
     this.dealt += r.okStrokes;
     this.lineDmg = r.okStrokes; this.lineClean = r.badCount === 0;
-    if (this.arena) this.arena.skill(); else this.onImpact(true);
+    const ULT = { warrior: '천근 쌍참', mage: '뇌전 부적진', archer: '빛살 화살비', monk: '천수 장풍' };
+    if (this.idx % 4 === 3 && this.arena && this.arena.ultimate) {
+      // 네 줄마다 큰 기술: 컷신이 먼저 나오고 기술이 터진다
+      this.arena.ultimate(); sfx.charge();
+      setTimeout(() => { if (!this.dead) banner(this.ctx.fxLayer, '기술 · ' + ULT[this.cls], 'b-super', 1200); }, 1100);
+    } else if (this.arena) this.arena.skill(); else this.onImpact(true);
     if (!this.lineClean) floatText(this.ctx.fxLayer, innerWidth / 2, innerHeight * 0.62, `틀린 글자 ${r.badCount}개`, 'ft-miss');
     this.idx++;
     this.updateHp();

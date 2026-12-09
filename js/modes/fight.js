@@ -1,11 +1,11 @@
 // 낱말 격투 — 낱말 하나 = 주먹 한 방, 콤보·필살기·K.O.
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=13';
-import { TypingInput } from '../input.js?v=13';
-import { wordsOf, shuffle } from '../texts.js?v=13';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=13';
-import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=13';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=14';
+import { TypingInput } from '../input.js?v=14';
+import { wordsOf, shuffle } from '../texts.js?v=14';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=14';
+import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=14';
 
-import { ROSTER } from '../../arena/roster.js?v=13';
+import { ROSTER } from '../../arena/roster.js?v=14';
 const COMBO_WORDS = [[3, '좋아'], [5, '잘한다'], [10, '굉장해'], [15, '엄청나'], [20, '멈출 수 없어'], [30, '전설의 손가락'], [50, '타자의 신']];
 const ROUND_SEC = 60;
 
@@ -15,7 +15,7 @@ export function preloadArena() {
   if (!arenaP) {
     arenaCanvas = document.createElement('canvas');
     arenaCanvas.className = 'f-canvas';
-    arenaP = import('../../arena/main.js?v=13').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
+    arenaP = import('../../arena/main.js?v=14').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
   }
   return arenaP;
 }
@@ -203,8 +203,9 @@ export class Fight {
     } else this.pendingHits.push({ dmg, crit, big: this.combo % 10 === 0, blocked });
     if (wasSuper) {
       sfx.charge(); this.superG = 0;
-      banner(this.ctx.fxLayer, '필살 · ' + this.special, 'b-super', 1500);
-      this.$.dim.classList.add('on'); setTimeout(() => this.$.dim.classList.remove('on'), 2200);
+      // 컷신(약 1.1초)이 끝나면 기술 이름과 함께 연타 시작
+      setTimeout(() => { if (!this.dead) banner(this.ctx.fxLayer, '필살 · ' + this.special, 'b-super', 1500); }, 1050);
+      setTimeout(() => { if (!this.dead) { this.$.dim.classList.add('on'); setTimeout(() => this.$.dim.classList.remove('on'), 2200); } }, 1100);
       if (this.arena) this.arena.superArt(willKO); else this.onArenaHit('me', { kind: 'high' }, true);
     } else {
       this.superG = Math.min(100, this.superG + (crit ? 8 : 5) + Math.min(this.combo, 5));
@@ -233,7 +234,12 @@ export class Fight {
       if (d.crit || big) sfx.combo(this.combo);
       shake(big ? 0.75 : d.crit ? 0.42 : 0.26);
       hitstop(big ? 110 : 50);
-      if (d.dmg) floatText(this.ctx.fxLayer, x, y - 20, (d.crit ? '치명타 ' : '') + d.dmg, big ? 'ft-super' : d.crit ? 'ft-crit' : 'ft-dmg');
+      if (d.dmg) {
+        // 연타가 쌓일수록 숫자가 커지고 흔들림이 세진다
+        const ft = floatText(this.ctx.fxLayer, x + (Math.random() - 0.5) * 30, y - 20, (d.crit ? '치명타 ' : '') + d.dmg, big ? 'ft-super' : d.crit ? 'ft-crit' : 'ft-dmg');
+        if (ft) ft.style.setProperty('--cs', (1 + Math.min(this.combo, 30) * 0.03).toFixed(2));
+      }
+      if (this.combo >= 5) shake(Math.min(0.6, 0.2 + this.combo * 0.012));
       this.lagBars();
     } else {
       sfx.hurt(); shake(0.5); hitstop(80);
@@ -342,6 +348,8 @@ export class Fight {
   showCombo() {
     const c = this.$.combo;
     c.querySelector('.num').textContent = this.combo;
+    c.style.setProperty('--cs', (1 + Math.min(this.combo, 40) * 0.015).toFixed(2));
+    c.classList.toggle('hot', this.combo >= 10); c.classList.toggle('fire', this.combo >= 20);
     c.classList.toggle('show', this.combo >= 2);
     c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump');
     const cw = COMBO_WORDS.filter(([n]) => this.combo === n).map(x => x[1])[0];

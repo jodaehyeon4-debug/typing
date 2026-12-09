@@ -1,6 +1,6 @@
 // 글 소재 묶음 — 모드별로 뽑아 쓰기
-import { PROVERBS, QUOTES, CLASSIC_LONG, BASE_WORDS } from './texts-classic.js?v=13';
-import { CREATIVE } from './texts-creative.js?v=13';
+import { PROVERBS, QUOTES, CLASSIC_LONG, BASE_WORDS } from './texts-classic.js?v=14';
+import { CREATIVE } from './texts-creative.js?v=14';
 
 export function shuffle(a) {
   a = [...a];

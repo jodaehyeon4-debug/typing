@@ -3,13 +3,14 @@
 // 캐릭터·무대는 미리 그린 원안을 1:1 도트로 다듬은 그림. 빛(초롱·노을·창문), 날씨, 섬광, 잔상, 흔들림은
 // pixelcore 규칙대로 실행 중에 계산한다: 화면은 정수배로만 키우고, 움직임은 정수 px, 빛은 따로 더하기 합성.
 // mountArena(canvas) → { attack, superArt, parry, enemyCombo, ko, lose, spawn, win, reset, pause, pos, state, hooks, setRoster }
-import { SPR } from './sprites.js?v=13';
+import { SPR } from './sprites.js?v=14';
 
 const W = 384, H = 216;
 const BASE = new URL('../assets/px/', import.meta.url).href;
 const GRAV = 900, LEFT = 26, RIGHT = W - 26;
 
-import { ROSTER } from './roster.js?v=13';
+import { drawCutin, CUT_LEN } from './cutin.js?v=14';
+import { ROSTER } from './roster.js?v=14';
 export { ROSTER };
 
 // 무대: 바닥 높이, 빛(위치·색·세기), 날씨
@@ -107,7 +108,10 @@ export async function mountArena(canvas) {
 
   let me, foe, stage = STAGES[0], foeIdx = 0, freeze = 0, slow = 0, dim = 0, heat = 0, time = 0, raf = 0, last = 0, acc = 0, running = false, shakeT = 0;
   const hooks = { onHit: null, onLand: null };
-  const parts = [], flashes = [], ghosts = [], arcs = [], shots = [];
+  const parts = [], flashes = [], ghosts = [], arcs = [], shots = [], stars = [];
+  let cut = null, zoomT = 0, zoomX = W / 2, zoomY = H / 2;
+  const cuts = {};
+  const cutOf = id => (cuts[id] ||= img(`${BASE}cut/${id}.png`));
   /** 필살기: 캐릭터마다 다른 기술 그림이 날아가 맞힌다 */
   function fireSpecial(f, other) {
     const fx = f.set.fx;
@@ -179,8 +183,12 @@ export async function mountArena(canvas) {
       def.flashT = big ? 0.07 : 0.04;
       burst(hx, hy, big ? 40 : 18, att.dir, 'spark');
       flash(hx, hy, big ? '255,214,122' : '255,255,255', big ? 1 : 0.75, big ? 90 : 55, big ? 0.28 : 0.13);
-      freeze = Math.max(freeze, big ? 0.13 : 0.06);
-      if (big) shakeT = Math.max(shakeT, 0.25);
+      const cmb = att === me ? Math.min(me.combo, 25) : 0;
+      freeze = Math.max(freeze, (big ? 0.15 : 0.06) + cmb * 0.004);
+      stars.push({ x: hx, y: hy, t: 0, r: (big ? 26 : 14) + cmb * 0.6, n: big ? 12 : 8, seed: Math.random() * 6 });
+      if (big) shakeT = Math.max(shakeT, 0.25 + cmb * 0.01);
+      else if (cmb && cmb % 5 === 0) { shakeT = Math.max(shakeT, 0.18); slow = Math.max(slow, 0.12); }
+      if (def.vx && att === me) def.vx *= 1 + cmb * 0.03;
       if (h.kind === 'low' || h.kind === 'down') burst(hx, FLOOR() - 3, 10, 0, 'dust');
       if (hooks.onHit) hooks.onHit(att === me ? 'me' : 'foe', h, big, false);
     },
@@ -262,6 +270,10 @@ export async function mountArena(canvas) {
     for (let i = flashes.length - 1; i >= 0; i--) if (flashes[i].life <= 0) flashes.splice(i, 1);
     stepWeather(dt);
     if (shakeT > 0) shakeT -= dt;
+    if (cut) { cut.t += dt; if (cut.t >= CUT_LEN) cut = null; }
+    if (zoomT > 0) zoomT -= dt;
+    for (const st of stars) st.t += dt;
+    while (stars.length && stars[0].t > 0.12) stars.shift();
     if (freeze > 0) { freeze -= dt; return; }
     let d = dt;
     if (slow > 0) { slow -= dt; d = dt * 0.3; }
@@ -281,6 +293,8 @@ export async function mountArena(canvas) {
           sh.hit = true; sh.boom = 0.32; sh.x = sh.def.x;
           sh.att.blocked = false;
           world.hit(sh.att, sh.def, { kind: 'launch', big: true, ko: sh.ko });
+          // 마지막 한 방: 화면을 2배로 당겨(정수배라 도트가 그대로) 맞는 순간을 크게
+          zoomT = 0.55; zoomX = sh.def.x; zoomY = FLOOR() - sh.def.set.idle.h * 0.6; slow = Math.max(slow, 0.6); shakeT = 0.5;
         }
       } else sh.boom -= d;
     }
@@ -319,6 +333,10 @@ export async function mountArena(canvas) {
 
   function draw() {
     ctx.save();
+    if (zoomT > 0) {
+      const ox = Math.max(0, Math.min(W / 2, Math.round(zoomX - W / 4))), oy = Math.max(0, Math.min(H / 2, Math.round(zoomY - H / 4)));
+      ctx.scale(2, 2); ctx.translate(-ox, -oy);
+    }
     if (shakeT > 0) ctx.translate(Math.round((Math.random() - 0.5) * 6 * shakeT * 4), Math.round((Math.random() - 0.5) * 4 * shakeT * 4));
     ctx.globalCompositeOperation = 'source-over';
     const bg = bgs[stage.bg];
@@ -352,7 +370,7 @@ export async function mountArena(canvas) {
     ctx.globalCompositeOperation = 'lighter';
     for (const f of [me, foe]) if (!f.gone) glow(f.x + (stage.keyX < f.x ? -12 : 12), FLOOR() - f.set.idle.h * 0.6 - f.y, 34, stage.key, 0.06);
     ctx.globalCompositeOperation = 'source-over';
-    drawArcs(); drawShots();
+    drawArcs(); drawShots(); drawStars();
     drawWeather();
     // 불꽃·먼지
     for (const p of parts) {
@@ -374,6 +392,24 @@ export async function mountArena(canvas) {
       drawFighter(foe); drawFighter(me);
     }
     ctx.restore();
+    drawCutin(ctx, cut, W, H);
+  }
+  function drawStars() {
+    // 맞는 자리에 번쩍이는 별: 세 박자로 커졌다 사라짐
+    ctx.globalCompositeOperation = 'lighter';
+    for (const st of stars) {
+      const k = st.t / 0.12, r = st.r * (0.5 + k);
+      ctx.strokeStyle = `rgba(255,${k < 0.5 ? 255 : 220},${k < 0.5 ? 255 : 140},${1 - k})`; ctx.lineWidth = k < 0.4 ? 2 : 1;
+      ctx.beginPath();
+      for (let i = 0; i < st.n; i++) {
+        const a = st.seed + i / st.n * Math.PI * 2, l = r * (i % 2 ? 0.55 : 1);
+        ctx.moveTo(Math.round(st.x + Math.cos(a) * r * 0.25), Math.round(st.y + Math.sin(a) * r * 0.25));
+        ctx.lineTo(Math.round(st.x + Math.cos(a) * l), Math.round(st.y + Math.sin(a) * l));
+      }
+      ctx.stroke();
+      if (k < 0.34) { ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(st.x) - 3, Math.round(st.y) - 3, 6, 6); }
+    }
+    ctx.globalCompositeOperation = 'source-over';
   }
   function drawArcs() {
     ctx.globalCompositeOperation = 'lighter';
@@ -462,6 +498,8 @@ export async function mountArena(canvas) {
       return name;
     },
     superArt(ko = false) {
+      cutOf(me.id).then(im => { cut = { t: 0, img: im }; });
+      freeze = Math.max(freeze, CUT_LEN);
       me.queue.length = 0;
       me.queue.push('jab', 'gut', 'lowkick', 'elbow', 'knee', 'highkick', 'finisher');
       me.superOn = true; me.crit = true;

@@ -100,6 +100,7 @@ export function floatText(container, x, y, text, cls = '') {
   el.style.left = x + 'px'; el.style.top = y + 'px';
   container.appendChild(el);
   setTimeout(() => el.remove(), 1100);
+  return el;
 }
 
 // 큰 알림 (K.O.!, 필살기!, NITRO!)
