@@ -1,0 +1,51 @@
+rules_version = '2';
+// 타다닥! 키보드 파이터 — Firestore 보안 규칙
+// ▼ 아래 이메일을 선생님 계정 이메일로 바꾸세요 (firebase-config.js의 TEACHER_EMAIL과 같게)
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isTeacher() {
+      return request.auth != null && request.auth.token.email == "TEACHER_EMAIL_HERE";
+    }
+    function codeExists(code) {
+      return exists(/databases/$(database)/documents/codes/$(code));
+    }
+
+    // 학생 코드: 학생은 자기 코드 한 개만 조회(목록 보기 불가), 선생님만 만들고 지움
+    match /codes/{code} {
+      allow get: if true;
+      allow list, create, update, delete: if isTeacher();
+    }
+
+    // 최고 기록: 누구나 보기, 있는 코드로만 쓰기, 더 높은 기록으로만 갱신
+    match /bests/{id} {
+      allow read: if true;
+      allow create: if codeExists(request.resource.data.code)
+        && id == request.resource.data.period + '_' + request.resource.data.mode + '_' + request.resource.data.code
+        && request.resource.data.cpm is int && request.resource.data.cpm > 0 && request.resource.data.cpm <= 1500
+        && request.resource.data.acc is number && request.resource.data.acc >= 80 && request.resource.data.acc <= 100
+        && request.resource.data.mode in ['fight', 'race', 'raid'];
+      allow update: if codeExists(request.resource.data.code)
+        && request.resource.data.code == resource.data.code
+        && request.resource.data.period == resource.data.period
+        && request.resource.data.mode == resource.data.mode
+        && request.resource.data.cpm is int && request.resource.data.cpm > resource.data.cpm && request.resource.data.cpm <= 1500
+        && request.resource.data.acc is number && request.resource.data.acc >= 80 && request.resource.data.acc <= 100;
+      allow delete: if isTeacher();
+    }
+
+    // 판 수(꾸준왕)
+    match /plays/{id} {
+      allow read: if true;
+      allow create, update: if codeExists(request.resource.data.code)
+        && id == request.resource.data.period + '_' + request.resource.data.code;
+      allow delete: if isTeacher();
+    }
+
+    // 반 공동 보스 (주 단위 누적 피해)
+    match /raid/{week} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(['dmg']) && request.resource.data.dmg is int;
+      allow delete: if isTeacher();
+    }
+  }
+}

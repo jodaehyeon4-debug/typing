@@ -1,0 +1,281 @@
+// 화면 흐름 — 로그인 → 로비 → 준비 → 게임 → 결과 → 순위
+import * as store from './store.js';
+import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js';
+import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js';
+import { bindShake, Particles, isCalm, setCalm } from './fx.js';
+import { computeAwards, levelOf, MODES } from './season.js';
+import { SHORT_SOURCES, longList } from './texts.js';
+import { Fight, preloadArena } from './modes/fight.js';
+import { Race } from './modes/race.js';
+import { Raid } from './modes/raid.js';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let student = null, game = null, lastSetup = null, myBests = {};
+const particles = new Particles($('#fx-canvas'));
+bindShake($('#stage'));
+
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+}
+
+// ───────── 로그인 ─────────
+async function boot() {
+  const m = await store.initStore();
+  $('#mode-badge').textContent = m === 'firebase' ? '우리 반 서버에 연결됨' : '연습 모드 · 이 기기에만 저장 · 코드 0000으로 체험';
+  const s = store.currentStudent();
+  if (s) { student = s; enterLobby(); }
+  $('#login-code').focus();
+}
+
+$('#login-code').addEventListener('input', e => {
+  e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+  if (e.target.value.length === 4) $('#login-form').requestSubmit();
+});
+$('#login-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  unlockAudio();
+  const code = $('#login-code').value;
+  $('#login-msg').textContent = '확인 중…';
+  try {
+    const s = await store.login(code);
+    if (!s) { $('#login-msg').textContent = '코드가 맞지 않아요. 다시 확인해 주세요'; sfx.miss(); $('#login-code').select(); return; }
+    student = s; store.rememberStudent(s);
+    $('#login-msg').textContent = '';
+    sfx.win();
+    enterLobby();
+  } catch (err) {
+    console.error(err);
+    $('#login-msg').textContent = '서버에 연결하지 못했어요. 인터넷을 확인해 주세요.';
+  }
+});
+
+// ───────── 로비 ─────────
+async function enterLobby() {
+  show('scr-lobby');
+  bgmPlay('lobby');
+  $('#me-name').textContent = student.name;
+  $('#btn-mute').textContent = isMuted() ? '소리 끔' : '소리 켬';
+  $('#btn-calm').classList.toggle('on', isCalm());
+  const keys = seasonKeys();
+  // 내 최고 기록
+  myBests = {};
+  let best = 0;
+  for (const m of Object.keys(MODES)) {
+    try {
+      const list = await store.getBests(keys.all, m);
+      const mine = list.find(b => b.code === student.code);
+      myBests[m] = mine ? mine.cpm : 0;
+      best = Math.max(best, myBests[m]);
+    } catch (e) { myBests[m] = 0; }
+    const b = document.querySelector(`[data-best="${m}"]`);
+    if (b) b.textContent = myBests[m] || '-';
+  }
+  const lv = levelOf(best);
+  const chip = $('#me-title');
+  chip.textContent = lv.name; chip.style.setProperty('--c', lv.color);
+  chip.title = lv.next ? `다음 등급 '${lv.next.name}'까지 ${lv.next.at - best}타` : '최고 등급!';
+  // 반 공동 보스
+  const dmg = await store.getRaid(keys.week);
+  const p = Math.min(100, dmg / store.RAID_HP * 100);
+  $('#raid-fill').style.width = (100 - p) + '%';
+  $('#raid-text').textContent = dmg >= store.RAID_HP ? `격파 · 총 ${dmg.toLocaleString()} 피해` : `남은 체력 ${(store.RAID_HP - dmg).toLocaleString()} / ${store.RAID_HP.toLocaleString()}`;
+  // 내 칭호
+  try {
+    const aw = await computeAwards(keys.week, prevWeekKey());
+    const mine = aw.filter(a => a.code === student.code);
+    $('#my-awards').innerHTML = mine.length
+      ? '이번 주 내 칭호: ' + mine.map(a => `<span class="aw">${esc(a.title)}</span>`).join(' ')
+      : '<span class="dim">1등이 아니어도 지난주보다 늘면 성장왕, 가장 많이 연습하면 꾸준왕</span>';
+  } catch (e) { $('#my-awards').textContent = ''; }
+}
+
+$('#btn-logout').onclick = () => { store.forgetStudent(); student = null; bgmStop(); show('scr-login'); $('#login-code').value = ''; $('#login-code').focus(); };
+$('#btn-mute').onclick = () => { setMuted(!isMuted()); $('#btn-mute').textContent = isMuted() ? '소리 끔' : '소리 켬'; };
+$('#btn-calm').onclick = () => { setCalm(!isCalm()); $('#btn-calm').classList.toggle('on', isCalm()); sfx.click(); };
+document.querySelectorAll('.mode-card').forEach(c => {
+  c.addEventListener('mouseenter', () => sfx.key());
+  c.addEventListener('click', () => { sfx.click(); setup(c.dataset.mode); });
+});
+$('#btn-rank').onclick = () => { sfx.click(); openRank(); };
+
+// ───────── 준비 화면 ─────────
+const BOTS = [
+  { name: '거북이 봇', cpm: 100 }, { name: '토끼 봇', cpm: 180 }, { name: '치타 봇', cpm: 280 }, { name: '번개 봇', cpm: 400 }
+];
+function setup(mode) {
+  show('scr-setup');
+  const body = $('#setup-body');
+  const box = $('#scr-setup .setup-box');
+  box.dataset.mode = mode;
+  let sel = {};
+  const pick = (group, val, btn) => {
+    sel[group] = val;
+    btn.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+    sfx.key();
+  };
+  if (mode === 'fight') {
+    preloadArena();
+    $('#setup-title').textContent = '낱말 격투';
+    body.innerHTML = `<p class="setup-desc">낱말을 치고 <kbd>Enter</kbd>나 <kbd>띄어쓰기</kbd>를 누르면 주먹이 날아가요. 적의 공격 게이지가 차기 전에 쳐야 해요! 60초 동안 몇 명을 쓰러뜨릴까?</p>
+      <h3>난이도</h3><div class="opt-row" data-g="level">
+      <button data-v="1">쉬움<small>두 글자 낱말</small></button>
+      <button data-v="2">보통<small>세·네 글자</small></button>
+      <button data-v="3">어려움<small>겹받침·긴 낱말</small></button></div>`;
+    sel.level = Number(lastSetup?.fight?.level || 1);
+  } else if (mode === 'race') {
+    $('#setup-title').textContent = '문장 레이싱';
+    body.innerHTML = `<p class="setup-desc">문장 다섯 개를 치면 결승선! 빠르게 칠수록 차가 가속하고, 틀림없이 끝내면 니트로가 터져요.${myBests.race ? ` 회색 차는 <b>내 최고 기록(${myBests.race}타)</b> 유령이에요.` : ''}</p>
+      <h3>글 종류</h3><div class="opt-row" data-g="source">${SHORT_SOURCES.map(s => `<button data-v="${s.id}">${s.name}</button>`).join('')}</div>
+      <h3>맞붙을 상대</h3><div class="opt-row" data-g="bot">${BOTS.map((b, i) => `<button data-v="${i}">${b.name}<small>${b.cpm}타</small></button>`).join('')}</div>`;
+    sel.source = lastSetup?.race?.source || 'mix';
+    sel.bot = Number(lastSetup?.race?.bot ?? Math.max(0, BOTS.findIndex(b => b.cpm > (myBests.race || 0)) === -1 ? 3 : BOTS.findIndex(b => b.cpm > (myBests.race || 0))));
+  } else {
+    $('#setup-title').textContent = '보스 레이드';
+    const list = longList();
+    body.innerHTML = `<p class="setup-desc">긴 글 한 편이 보스 한 마리! 맞게 친 글자마다 체력이 깎이고, 한 줄을 끝낼 때마다 강타가 들어가요. 친 타수만큼 <b>우리 반 공동 보스</b>도 피해를 입어요.</p>
+      <h3>도전할 글</h3><div class="opt-row passages" data-g="passage">${list.map((l, i) => `<button data-v="${i}">${esc(l.title)}<small>${esc(l.subj || '')} · ${l.t.length}자</small></button>`).join('')}</div>`;
+    sel.passage = Number(lastSetup?.raid?.passage ?? Math.floor(Math.random() * list.length));
+    if (sel.passage >= list.length) sel.passage = 0;
+  }
+  body.querySelectorAll('.opt-row').forEach(row => {
+    const g = row.dataset.g;
+    row.querySelectorAll('button').forEach(b => {
+      const v = isNaN(b.dataset.v) ? b.dataset.v : Number(b.dataset.v);
+      if (v === sel[g]) b.classList.add('on');
+      b.onclick = () => pick(g, v, b);
+    });
+  });
+  $('#setup-go').onclick = () => { lastSetup = { ...lastSetup, [mode]: { ...sel } }; startGame(mode, sel); };
+  $('#setup-back').onclick = () => { sfx.click(); enterLobby(); };
+  $('#setup-go').focus();
+}
+
+// ───────── 게임 ─────────
+function startGame(mode, sel) {
+  unlockAudio();
+  bgmStop();
+  show('scr-game');
+  const input = $('#type-input');
+  const opts = { ...sel, myBest: myBests[mode] || 0 };
+  if (mode === 'race') opts.bot = BOTS[sel.bot] || BOTS[1];
+  if (mode === 'raid') opts.passage = longList()[sel.passage];
+  const ctx = {
+    stage: $('#stage'), fxLayer: $('#fx-layer'), flashEl: $('#flash'), vignetteEl: $('#vignette'),
+    particles, input, opts, student,
+    onEnd: r => endGame(mode, sel, r)
+  };
+  particles.resize();
+  game = mode === 'fight' ? new Fight(ctx) : mode === 'race' ? new Race(ctx) : new Raid(ctx);
+  game.start();
+}
+$('#btn-quit').onclick = () => {
+  if (!game) return;
+  game.destroy(); game = null; enterLobby();
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && game && $('#scr-game').classList.contains('active')) { game.destroy(); game = null; enterLobby(); }
+});
+
+async function endGame(mode, sel, r) {
+  game && game.destroy(); game = null;
+  show('scr-result');
+  $('#res-head').textContent = r.head;
+  $('#scr-result .result-box').dataset.mode = mode;
+  countUp($('#res-cpm'), r.cpm);
+  $('#res-stats').innerHTML = r.stats.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+  $('#res-record').innerHTML = '<span class="dim">기록 저장 중…</span>';
+  try {
+    const out = await store.submitResult(student, mode, r);
+    if (!out.recorded) {
+      $('#res-record').innerHTML = r.acc < store.MIN_ACC
+        ? `<span class="warn">정확도가 ${store.MIN_ACC}%보다 낮아 순위에는 올라가지 않았어요. 천천히 정확하게!</span>`
+        : '<span class="dim">이번 판은 순위에 기록되지 않았어요.</span>';
+    } else if (out.newBest.all) {
+      $('#res-record').innerHTML = `<span class="nb">개인 최고 기록 경신 <small>(${out.prev.all || 0} → ${r.cpm}타)</small></span>`;
+      sfx.win();
+    } else if (out.newBest.month || out.newBest.week) {
+      $('#res-record').innerHTML = `<span class="nb2">이번 ${out.newBest.week && !out.newBest.month ? '주' : '달'} 최고 기록</span>`;
+    } else {
+      const gap = (out.prev.all || 0) - r.cpm;
+      $('#res-record').innerHTML = `<span class="dim">내 최고 기록까지 ${gap}타 남았어요. 한 판 더?</span>`;
+    }
+  } catch (e) {
+    console.error(e);
+    $('#res-record').innerHTML = '<span class="warn">기록을 저장하지 못했어요 (인터넷 연결 확인)</span>';
+  }
+  myBests[mode] = Math.max(myBests[mode] || 0, r.acc >= store.MIN_ACC ? r.cpm : 0);
+  const shownAt = performance.now();
+  $('#res-again').onclick = () => { if (performance.now() - shownAt > 1200) startGame(mode, sel); };
+  $('#res-lobby').onclick = () => enterLobby();
+  $('#res-rank').onclick = () => openRank(mode);
+  setTimeout(() => $('#res-again').focus(), 1200);
+}
+function countUp(elm, to) {
+  const t0 = performance.now(), d = 900;
+  const step = t => {
+    const k = Math.min(1, (t - t0) / d);
+    elm.textContent = Math.round(to * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) requestAnimationFrame(step); else sfx.punch(0.5);
+  };
+  requestAnimationFrame(step);
+}
+
+// ───────── 순위 ─────────
+let rankP = 'week', rankM = 'fight';
+async function openRank(mode) {
+  if (mode) rankM = mode;
+  show('scr-rank');
+  document.querySelectorAll('#period-tabs button').forEach(b => b.classList.toggle('on', b.dataset.p === rankP));
+  document.querySelectorAll('#mode-tabs button').forEach(b => b.classList.toggle('on', b.dataset.m === rankM));
+  await drawRank();
+}
+document.querySelectorAll('#period-tabs button').forEach(b => b.onclick = () => { rankP = b.dataset.p; sfx.key(); openRank(); });
+document.querySelectorAll('#mode-tabs button').forEach(b => b.onclick = () => { rankM = b.dataset.m; sfx.key(); openRank(); });
+$('#rank-back').onclick = () => enterLobby();
+
+async function drawRank() {
+  const keys = seasonKeys();
+  const period = keys[rankP];
+  const list = $('#rank-list');
+  list.innerHTML = '<li class="dim">불러오는 중…</li>';
+  try {
+    const rows = await store.getBests(period, rankM);
+    list.innerHTML = rows.length ? rows.map((b, i) => `
+      <li class="${b.code === student?.code ? 'me' : ''} r${i + 1}">
+        <span class="rk">${i + 1}</span>
+        <span class="nm">${esc(b.name)}</span>
+        <span class="lv" style="--c:${levelOf(b.cpm).color}">${levelOf(b.cpm).name}</span>
+        <span class="cp"><b>${b.cpm}</b>타</span>
+        <span class="ac">${b.acc}%</span>
+      </li>`).join('') : '<li class="dim">아직 기록이 없어요</li>';
+  } catch (e) { list.innerHTML = '<li class="warn">순위를 불러오지 못했어요.</li>'; }
+  const aw = $('#awards-list');
+  $('#awards-title').textContent = rankP === 'week' ? '이번 주 칭호' : rankP === 'month' ? '이번 달 칭호' : '명예의 전당';
+  try {
+    const prev = rankP === 'week' ? prevWeekKey() : rankP === 'month' ? prevMonthKey() : null;
+    const awards = await computeAwards(period, prev);
+    aw.innerHTML = awards.length ? awards.map(a => `<li class="${a.code === student?.code ? 'me' : ''}"><span class="ai">${a.icon}</span><span class="at">${esc(a.title)}</span><span class="an">${esc(a.name)}</span><span class="av">${esc(a.value)}</span></li>`).join('')
+      : '<li class="dim">아직 칭호 주인이 없어요</li>';
+  } catch (e) { aw.innerHTML = ''; }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && $('#scr-result').classList.contains('active') && document.activeElement?.tagName !== 'BUTTON') $('#res-again').click();
+});
+
+// 키보드만으로도: 로비 1·2·3·R, 준비 Enter·Esc, 순위 Esc
+document.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  const on = id => $(id).classList.contains('active');
+  if (on('#scr-lobby')) {
+    const m = { '1': 'fight', '2': 'race', '3': 'raid' }[e.key];
+    if (m) { sfx.click(); setup(m); }
+    else if (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ') { sfx.click(); openRank(); }
+  } else if (on('#scr-setup')) {
+    if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('#setup-go').click(); }
+    else if (e.key === 'Escape') $('#setup-back').click();
+  } else if (on('#scr-rank') && e.key === 'Escape') enterLobby();
+});
+
+boot();
