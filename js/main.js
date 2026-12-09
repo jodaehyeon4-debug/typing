@@ -80,6 +80,7 @@ const App = (() => {
     $('#code-boxes').addEventListener('click', () => inp.focus());
     $('#login-form').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
     async function submit() {
+      clearTimeout(timer);
       if (busy) return;
       const v = inp.value;
       if (v.length !== 4) { msg.textContent = '네 자리 숫자를 모두 입력하세요.'; Sound.sfx.error(); return; }
@@ -169,8 +170,9 @@ const App = (() => {
       });
     }
     refreshRaid();
-    Store.titles().then((ts) => {
-      const mine = ts.filter((t) => u && t.code === u.code);
+    Store.titlesCached().then((ts) => {
+      if (screen !== 'lobby' || Store.user !== u) return;
+      const mine = ts.filter((t) => u && t.pid === u.pid);
       const el = $('#me-title');
       if (mine.length) { el.textContent = '👑 ' + mine.map((t) => t.title).join(' · '); el.hidden = false; }
     }).catch(() => {});
@@ -252,22 +254,27 @@ const App = (() => {
     });
   }
   function rank() { Sound.sfx.select(); show('rank'); drawRank(); }
+  let rankReq = 0;
   async function drawRank() {
     $$('#rank-mode-tabs .tab').forEach((t) => t.classList.toggle('on', t.dataset.m === rankMode));
     $$('#rank-period-tabs .tab').forEach((t) => t.classList.toggle('on', t.dataset.p === rankPeriod));
     const list = $('#rank-list');
     list.innerHTML = '<li class="empty">불러오는 중…</li>';
+    /* 탭을 빨리 바꿔 누르면 늦게 온 옛 결과가 새 탭을 덮지 않게 한다 */
+    const req = ++rankReq;
     const rows = await Store.board(rankMode, periodKey(rankPeriod), 30);
-    const me = Store.user && Store.user.code;
+    if (req !== rankReq) return;
+    const me = Store.user && Store.user.pid;
     list.innerHTML = rows.length ? rows.map((r, i) => `
-      <li class="${r.code === me ? 'me' : ''} ${i < 3 ? 'top top' + (i + 1) : ''}">
+      <li class="${Store.ownerOf(r) === me ? 'me' : ''} ${i < 3 ? 'top top' + (i + 1) : ''}">
         <span class="rk">${i + 1}</span><span class="nm">${esc(r.name)}</span>
         <span class="kp"><b>${fmt(r.kpm)}</b>타</span><span class="ac">${r.acc}%</span>
       </li>`).join('')
       : `<li class="empty">아직 ${PERIODS[rankPeriod]} 기록이 없어요.<br>정확도 ${MIN_ACC}% 이상으로 한 판을 마치면 이곳에 올라가요!</li>`;
-    const ts = await Store.titles();
+    const ts = await Store.titlesCached();
+    if (req !== rankReq) return;
     $('#titles').innerHTML = `<h3>이번 주 칭호</h3>` + (ts.length ? ts.map((t) => `
-      <div class="ttl ${t.code === me ? 'me' : ''}"><span class="tt">👑 ${esc(t.title)}</span><b>${esc(t.name)}</b><small>${esc(t.val)}</small></div>`).join('')
+      <div class="ttl ${t.pid === me ? 'me' : ''}"><span class="tt">👑 ${esc(t.title)}</span><b>${esc(t.name)}</b><small>${esc(t.val)}</small></div>`).join('')
       : '<p class="empty">아직 칭호 주인이 없어요. 첫 주인공이 되어 보세요!</p>')
       + `<p class="ttl-help">모드별 이번 주 1등 · 성장왕(지난주보다 가장 많이 오른 사람) · 꾸준왕(가장 많이 한 사람, 3판 이상) · 정확왕(평균 정확도, 5판 이상)</p>`;
   }

@@ -24,6 +24,10 @@
   button:hover { filter: brightness(1.08); }
   button.ghost { background: #eef0f8; color: var(--ink); border-color: #c9cde0; }
   button.del { background: #fff; color: #c00; border-color: #f0b0b0; padding: 4px 10px; }
+  button.sm { padding: 4px 10px; }
+  td.acts { white-space: nowrap; text-align: right; }
+  .chk { color: var(--dim); font-size: 14px; display: inline-flex; gap: 6px; align-items: center; }
+  .chk input { width: 18px; height: 18px; }
   button:disabled { opacity: .5; cursor: default; }
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 7px 8px; border-bottom: 2px solid #eef0f6; text-align: left; }
@@ -63,7 +67,7 @@
     <p class="note">지금은 게임이 <b>연습 모드</b>(기록이 각 컴퓨터에만 저장)로 돌아갑니다. 반 전체 순위표와 학생 코드를 쓰려면 한 번만 아래처럼 연결하세요. 자세한 방법은 README에 있습니다.</p>
     <ol>
       <li>Firebase 콘솔에서 새 프로젝트 → <b>Firestore Database</b> 만들기 (위치: asia-northeast3 서울)</li>
-      <li><b>Authentication → 이메일/비밀번호</b> 켜기 → 사용자 추가로 선생님 계정 만들기</li>
+      <li><b>Authentication → 로그인 방법</b>에서 <b>이메일/비밀번호</b>와 <b>익명</b>을 둘 다 켜기 → 사용자 탭에서 선생님 계정 만들기 (학생은 익명으로 들어와 코드로 확인받습니다)</li>
       <li>프로젝트 설정 → 웹 앱 추가 → 설정값을 <code>js/config.js</code>에 붙여 넣고 <code>TEACHER_EMAIL</code>에 2번 이메일 적기</li>
       <li><code>firestore.rules</code>의 <code>TEACHER_EMAIL_HERE</code>를 같은 이메일로 바꿔 Firestore → 규칙에 붙여 넣고 게시</li>
       <li>Authentication → 설정 → 승인된 도메인에 게임 주소(예: <code>아이디.github.io</code>) 추가</li>
@@ -108,7 +112,7 @@
 
     <section class="card">
       <h2>기록 관리</h2>
-      <p class="note">잘못된 기록(친구 코드로 대신 친 경우 등)을 지울 수 있습니다. 표를 CSV로 내려받아 성적 참고 자료로 쓸 수 있습니다.</p>
+      <p class="note">잘못된 기록(친구 코드로 대신 친 경우 등)을 지울 수 있습니다. 코드가 친구에게 알려졌다면 명단에서 <b>코드 바꾸기</b>를 누르세요. 기록은 그대로 이어집니다. 표를 CSV로 내려받아 성적 참고 자료로 쓸 수 있습니다.</p>
       <div class="row">
         <select id="r-mode">
           <option value="runner">낱말 러너</option><option value="sing">노래 무대</option><option value="raid">보스 레이드</option><option value="fight">타자 격투</option>
@@ -116,6 +120,7 @@
         <select id="r-period"><option value="week">이번 주</option><option value="month">이번 달</option><option value="all">전체</option></select>
         <button class="ghost" id="r-load">불러오기</button>
         <button class="ghost" id="r-csv">CSV 내려받기</button>
+        <label class="chk"><input type="checkbox" id="r-all" checked> 지울 때 이번 주·이번 달·전체 기록을 함께 지우기</label>
       </div>
       <table style="margin-top:10px"><thead><tr><th>순위</th><th>이름</th><th>코드</th><th>타수</th><th>정확도</th><th>날짜</th><th></th></tr></thead><tbody id="records"></tbody></table>
     </section>

@@ -5,14 +5,15 @@ class Stats {
   add(res) {
     this.keys += res.keys;
     this.time += res.time;
-    this.errors += res.errors;
+    /* 고치지 않고 넘긴 칸·덜 친 칸도 오타로 센다 */
+    this.errors += Math.max(res.errors, res.chars - (res.okChars == null ? res.chars : res.okChars));
     this.chars += res.chars;
     this.units++;
   }
   hit() { this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo; }
   miss() { this.combo = 0; }
   get kpm() { return this.time > 0 ? (this.keys / (this.time / 60000)) : 0; }
-  get acc() { return this.chars > 0 ? clamp(100 * (1 - this.errors / this.chars), 0, 100) : 100; }
+  get acc() { return this.chars > 0 ? clamp(100 * (1 - this.errors / this.chars), 0, 100) : 0; }
   live(extraKeys = 0, extraTime = 0) { const t = this.time + extraTime; return t > 400 ? (this.keys + extraKeys) / (t / 60000) : 0; }
 }
 
@@ -22,9 +23,21 @@ const Play = (() => {
   let last = 0, acc = 0, raf = 0;
   const STEP = 1 / 60;
   let lastOpts = null, lastMode = null;
+  /* 게임 시간 타이머: 멈춤·멈칫·느린 화면을 따르고, 모드를 나가면 모두 사라진다 */
+  let timers = [];
+  function after(sec, fn) { timers.push({ t: sec, fn }); }
+  function runTimers(d) {
+    if (!timers.length) return;
+    let due = null;
+    for (const x of timers) { x.t -= d; if (x.t <= 0) (due || (due = [])).push(x); }
+    if (!due) return;
+    timers = timers.filter((x) => x.t > 0);
+    for (const x of due) { try { x.fn(); } catch (err) { console.error(err); } }
+  }
 
   function start(m, o = {}) {
     stop();
+    timers = [];
     mode = m; opts = o;
     lastMode = m; lastOpts = o;
     ended = false; paused = false;
@@ -52,6 +65,7 @@ const Play = (() => {
   }
   function stop() {
     running = false;
+    timers = [];
     cancelAnimationFrame(raf);
     Typer.stop();
     Sound.music.stop();
@@ -72,6 +86,9 @@ const Play = (() => {
         if (G.fx.stop > 0) { G.fx.stop--; continue; }
         const d = STEP * G.fx.slow;
         if (mode.update) mode.update(d);
+        if (!mode) return;
+        runTimers(d);
+        if (!mode) return;
         G.P.update(d);
       }
     }
@@ -96,7 +113,9 @@ const Play = (() => {
     paused = b;
     const ov = $('#overlay');
     if (b) {
-      Typer.lock(true);
+      /* 치던 글은 그대로 두고 잠깐 멈춘다 */
+      Typer.hold(true);
+      $('#focus-warn').hidden = true;
       if (Sound.ctx) Sound.ctx.suspend();
       ov.innerHTML = `<div class="pause-card"><h3>잠깐 멈춤</h3>
         <button class="btn btn-hot" data-p="resume">계속하기 <kbd>Esc</kbd></button>
@@ -113,25 +132,27 @@ const Play = (() => {
     } else {
       ov.hidden = true;
       if (Sound.ctx) Sound.ctx.resume();
-      Typer.lock(false);
+      Typer.hold(false);
       last = performance.now();
       if (mode.onResume) mode.onResume();
       Typer.focus();
     }
   }
-  function retry() { const m = lastMode, o = lastOpts; paused = false; if (Sound.ctx) Sound.ctx.resume(); start(m, Object.assign({}, o, { retry: true })); }
-  function quit() { paused = false; if (Sound.ctx) Sound.ctx.resume(); stop(); App.lobby(); }
+  function retry() { const m = lastMode, o = lastOpts; paused = false; Typer.hold(false); if (Sound.ctx) Sound.ctx.resume(); start(m, Object.assign({}, o, { retry: true })); }
+  function quit() { paused = false; Typer.hold(false); if (Sound.ctx) Sound.ctx.resume(); stop(); App.lobby(); }
 
   /* 결과 화면 */
   let endT = 0;
   async function end(r) {
-    if (ended) return;
+    if (ended || !mode) return;
     ended = true;
     endT = performance.now();
+    /* 저장하는 동안 나가거나 다시 시작해도 이 판의 모드로 저장·순위를 본다 */
+    const mid = mode.id;
     Typer.stop();
     const ov = $('#overlay');
     const kpm = Math.round(r.kpm || 0), acc = Math.round(r.acc || 0);
-    ov.innerHTML = `<div class="res-card" data-mode="${mode.id}">
+    ov.innerHTML = `<div class="res-card" data-mode="${mid}">
       <div class="res-head">${esc(r.head || '결과')}</div>
       <div class="res-sub">${esc(r.sub || '')}</div>
       <div class="res-main">
@@ -167,15 +188,16 @@ const Play = (() => {
     const saveEl = $('#res-save');
     if (r.noSave) { saveEl.textContent = r.noSaveMsg || ''; return; }
     try {
-      const out = await Store.save({ mode: mode.id, kpm, acc, score: r.score || 0 });
+      const out = await Store.save({ mode: mid, kpm, acc, score: r.score || 0, keys: r.keys });
       if (r.raidDmg) await Store.addRaid(r.raidDmg);
       let msg = '';
-      if (!out.counted) msg = acc < MIN_ACC ? `정확도 ${MIN_ACC}% 이상일 때 순위에 올라가요.` : '';
+      if (out.short) msg = `순위에는 ${MIN_KEYS}타 넘게 친 판만 올라가요. 조금 더 길게 도전해 봐요!`;
+      else if (!out.counted) msg = kpm > 0 && acc < MIN_ACC ? `정확도 ${MIN_ACC}% 이상일 때 순위에 올라가요.` : '';
       else if (out.newBest.all) msg = '🎉 내 최고 기록 경신!';
       else if (out.newBest[weekKey()]) msg = '이번 주 내 최고 기록!';
       else msg = '기록을 저장했어요.';
       if (out.counted) {
-        const b = await Store.board(mode.id, weekKey(), 50);
+        const b = await Store.board(mid, weekKey(), 50);
         const i = b.findIndex((x) => x.code === Store.user.code);
         if (i >= 0) msg += ` · 이번 주 ${Store.mode === 'local' ? '이 기기' : '우리 반'} ${i + 1}위`;
       }
@@ -211,7 +233,15 @@ const Play = (() => {
     }
     if (Typer.isFocused() && Typer.active) return;
     if (mode.onKey && mode.onKey(e) === true) { e.preventDefault(); return; }
-    if (Typer.active && e.key.length === 1) Typer.focus();
+    if (Typer.active && !Typer.locked && (e.key.length === 1 || e.key === 'Process')) Typer.focus();
+  });
+  /* 화면 아무 곳이나 누르면 다시 칠 수 있게 */
+  document.addEventListener('DOMContentLoaded', () => {
+    const scr = $('#scr-play');
+    if (scr) scr.addEventListener('click', (e) => {
+      if (!running || paused || ended || e.target.closest('#overlay, button, [data-song], [data-lv], [data-t]')) return;
+      if (Typer.active) Typer.focus();
+    });
   });
   window.addEventListener('blur', () => { if (running && mode && !ended && mode.autoPause) pause(true); });
 
@@ -221,7 +251,7 @@ const Play = (() => {
   }
 
   return {
-    start, stop, end, pause, retry, quit, canvasPoint,
+    start, stop, end, pause, retry, quit, canvasPoint, after,
     get mode() { return mode; }, get paused() { return paused; }, get ended() { return ended; }, get running() { return running; },
   };
 })();
@@ -231,9 +261,9 @@ function typerHooks(extra = {}) {
   return Object.assign({
     keypress() { Sound.sfx.click(); },
     ime(on) { $('#ime-warn').hidden = !on; },
-    blur() { if (!Play.ended && !Play.paused) $('#focus-warn').hidden = false; },
+    blur() { if (!Play.ended && !Play.paused && !Typer.held) $('#focus-warn').hidden = false; },
     focus() { $('#focus-warn').hidden = true; },
-    key(e) { if (e.key === 'Escape') Play.pause(true); if (extra.onKey) return extra.onKey(e); return false; },
+    key(e) { if (e.key === 'Escape') { Play.pause(!Play.paused); return true; } if (extra.onKey) return extra.onKey(e); return false; },
   }, extra);
 }
 

@@ -7,6 +7,10 @@ const MODES = {
   fight: { name: '타자 격투', title: '격투왕', icon: '✊' },
 };
 const MIN_ACC = 80;
+/* 순위·칭호에 넣는 최소 분량(맞게 친 타수). 낱말 하나만 빨리 치고 끝내는 기록을 막는다 */
+const MIN_KEYS = 60;
+/* 공동 보스에 한 판에 넣을 수 있는 최대 피해(보안 규칙과 같아야 한다) */
+const RAID_STEP = 30000;
 
 const Store = (() => {
   let fb = null;
@@ -18,9 +22,14 @@ const Store = (() => {
     const c = window.CONFIG && CONFIG.firebase;
     if (!c || !c.apiKey || !c.projectId) { mode = 'local'; return mode; }
     try {
-      const [app, fs] = await Promise.all([import(SDK + 'firebase-app.js'), import(SDK + 'firebase-firestore.js')]);
+      const [app, fs, au] = await Promise.all([import(SDK + 'firebase-app.js'), import(SDK + 'firebase-firestore.js'), import(SDK + 'firebase-auth.js')]);
       const a = app.initializeApp(c);
-      fb = Object.assign({ db: fs.getFirestore(a) }, fs);
+      fb = Object.assign({ db: fs.getFirestore(a), auth: au.getAuth(a), au }, fs);
+      /* 개발용: 이 컴퓨터의 Firebase 에뮬레이터로 시험할 때만 config에 emulator: true */
+      if (c.emulator) {
+        fs.connectFirestoreEmulator(fb.db, '127.0.0.1', 8080);
+        au.connectAuthEmulator(fb.auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      }
       mode = 'firebase';
     } catch (e) {
       console.warn('Firebase를 못 불러와 연습 모드로 전환', e);
@@ -37,28 +46,45 @@ const Store = (() => {
 
   function periods() { return [weekKey(), monthKey(), 'all']; }
 
+  /* 로그인 코드는 비밀이라 공개 기록에는 쓰지 않고, 선생님이 코드와 함께 만든 공개 번호(pid)로 기록한다 */
   async function login(code) {
     if (!/^\d{4}$/.test(code)) throw new Error('네 자리 숫자를 입력하세요.');
     if (mode === 'local') {
-      user = { code, name: code === '0000' ? '연습생' : `학생 ${code}`, local: true };
+      user = { code, pid: code, name: code === '0000' ? '연습생' : `학생 ${code}`, local: true };
       return user;
     }
-    const { doc, getDoc, db } = fb;
+    const { doc, getDoc, setDoc, db, auth, au } = fb;
+    try {
+      /* 저장된 익명 계정을 먼저 되살려야 들어올 때마다 새 계정이 생기지 않는다 */
+      if (auth.authStateReady) await auth.authStateReady();
+      if (!auth.currentUser) await au.signInAnonymously(auth);
+    } catch (e) {
+      console.warn(e);
+      throw new Error('반 순위 서버에 들어가지 못했어요. 선생님께 알려 주세요(익명 로그인 설정).');
+    }
     const s = await getDoc(doc(db, 'students', code));
     if (!s.exists()) throw new Error('없는 코드예요. 선생님께 받은 코드를 다시 확인해 주세요.');
-    user = { code, name: s.data().name };
+    const d = s.data();
+    if (!d.pid) throw new Error('아직 준비되지 않은 코드예요. 선생님께 코드를 다시 만들어 달라고 해 주세요.');
+    await setDoc(doc(db, 'sessions', auth.currentUser.uid), { code, pid: d.pid, name: d.name, ts: Date.now() });
+    user = { code, pid: d.pid, name: d.name };
     return user;
   }
+  /* 기록의 주인 번호(옛 기기 기록은 code만 있다) */
+  const ownerOf = (x) => (x && (x.pid || x.code)) || null;
 
   /* 한 판 기록 저장 → 새 기록 여부 */
   async function save(rec) {
     if (!user) return {};
     const r = {
-      code: user.code, name: user.name,
-      kpm: Math.round(rec.kpm || 0), acc: Math.round(rec.acc || 0), score: Math.round(rec.score || 0),
+      pid: user.pid, name: user.name,
+      kpm: Math.min(1500, Math.round(rec.kpm || 0)), acc: Math.round(rec.acc || 0), score: Math.round(rec.score || 0),
       ts: Date.now(),
     };
-    const out = { newBest: {}, counted: r.acc >= MIN_ACC && r.kpm > 0 };
+    /* 너무 짧은 판은 판 수·평균 정확도·순위 어디에도 넣지 않는다 */
+    const valid = r.kpm > 0 && (rec.keys == null || rec.keys >= MIN_KEYS);
+    const out = { newBest: {}, counted: valid && r.acc >= MIN_ACC, short: r.kpm > 0 && !valid };
+    if (!valid) return out;
     const wk = weekKey();
     if (mode === 'local') {
       const d = local.db();
@@ -66,34 +92,32 @@ const Store = (() => {
         for (const p of periods()) {
           const k = `${rec.mode}_${p}`;
           d.boards[k] = d.boards[k] || {};
-          const old = d.boards[k][user.code];
-          if (!old || r.kpm > old.kpm) { d.boards[k][user.code] = r; out.newBest[p] = true; }
+          const old = d.boards[k][user.pid];
+          if (!old || r.kpm > old.kpm) { d.boards[k][user.pid] = r; out.newBest[p] = true; }
         }
       }
-      const pk = `${wk}_${user.code}`;
-      const pl = d.plays[pk] || { code: user.code, name: user.name, plays: 0, accSum: 0, best: {} };
+      const pk = `${wk}_${user.pid}`;
+      const pl = d.plays[pk] || { pid: user.pid, name: user.name, plays: 0, accSum: 0, best: {} };
       pl.plays++; pl.accSum += r.acc; pl.best[rec.mode] = Math.max(pl.best[rec.mode] || 0, out.counted ? r.kpm : 0);
       d.plays[pk] = pl;
       local.put(d);
       return out;
     }
-    const { db, doc, getDoc, setDoc, increment } = fb;
+    const { db, doc, getDoc, setDoc, increment, serverTimestamp } = fb;
     try {
       if (out.counted) {
         for (const p of periods()) {
-          const ref = doc(db, 'boards', `${rec.mode}_${p}`, 'entries', user.code);
+          const ref = doc(db, 'boards', `${rec.mode}_${p}`, 'entries', user.pid);
           const old = await getDoc(ref);
           if (!old.exists() || r.kpm > (old.data().kpm || 0)) { await setDoc(ref, r); out.newBest[p] = true; }
         }
       }
-      const pref = doc(db, 'plays', wk, 'students', user.code);
-      const best = {};
-      best[rec.mode] = r.kpm;
+      const pref = doc(db, 'plays', wk, 'students', user.pid);
       const old = await getDoc(pref);
       const ob = old.exists() ? old.data().best || {} : {};
       const nb = Object.assign({}, ob);
       if (out.counted && r.kpm > (ob[rec.mode] || 0)) nb[rec.mode] = r.kpm;
-      await setDoc(pref, { code: user.code, name: user.name, plays: increment(1), accSum: increment(r.acc), best: nb }, { merge: true });
+      await setDoc(pref, { pid: user.pid, name: user.name, plays: increment(1), accSum: increment(r.acc), best: nb, ts: serverTimestamp() }, { merge: true });
     } catch (e) {
       console.warn('기록 저장 실패', e);
       out.error = true;
@@ -118,12 +142,12 @@ const Store = (() => {
     if (!user) return null;
     if (mode === 'local') {
       const d = local.db();
-      const e = (d.boards[`${m}_all`] || {})[user.code];
+      const e = (d.boards[`${m}_all`] || {})[user.pid];
       return e ? e.kpm : null;
     }
     try {
       const { db, doc, getDoc } = fb;
-      const s = await getDoc(doc(db, 'boards', `${m}_all`, 'entries', user.code));
+      const s = await getDoc(doc(db, 'boards', `${m}_all`, 'entries', user.pid));
       return s.exists() ? s.data().kpm : null;
     } catch (e) { return null; }
   }
@@ -146,25 +170,33 @@ const Store = (() => {
     const out = [];
     for (const m of Object.keys(MODES)) {
       const b = await board(m, wk, 1);
-      if (b[0]) out.push({ title: MODES[m].title, name: b[0].name, code: b[0].code, val: `${b[0].kpm}타` });
+      if (b[0]) out.push({ title: MODES[m].title, name: b[0].name, pid: ownerOf(b[0]), val: `${b[0].kpm}타` });
     }
     const now = await plays(wk), prev = await plays(pw);
-    const prevMap = Object.fromEntries(prev.map((p) => [p.code, p]));
+    const prevMap = Object.fromEntries(prev.map((p) => [ownerOf(p), p]));
     let grow = null;
     for (const p of now) {
-      const q = prevMap[p.code];
+      const q = prevMap[ownerOf(p)];
       if (!q) continue;
       for (const m of Object.keys(p.best || {})) {
         const g = (p.best[m] || 0) - ((q.best || {})[m] || 0);
         if (q.best && q.best[m] && g > 0 && (!grow || g > grow.g)) grow = { g, p, m };
       }
     }
-    if (grow) out.push({ title: '성장왕', name: grow.p.name, code: grow.p.code, val: `+${grow.g}타 (${MODES[grow.m].name})` });
+    if (grow) out.push({ title: '성장왕', name: grow.p.name, pid: ownerOf(grow.p), val: `+${grow.g}타 (${MODES[grow.m].name})` });
     const steady = now.slice().sort((a, b) => b.plays - a.plays)[0];
-    if (steady && steady.plays >= 3) out.push({ title: '꾸준왕', name: steady.name, code: steady.code, val: `${steady.plays}판` });
+    if (steady && steady.plays >= 3) out.push({ title: '꾸준왕', name: steady.name, pid: ownerOf(steady), val: `${steady.plays}판` });
     const acc = now.filter((p) => p.plays >= 5).map((p) => Object.assign({ avg: p.accSum / p.plays }, p)).sort((a, b) => b.avg - a.avg)[0];
-    if (acc) out.push({ title: '정확왕', name: acc.name, code: acc.code, val: `평균 ${acc.avg.toFixed(1)}%` });
+    if (acc) out.push({ title: '정확왕', name: acc.name, pid: ownerOf(acc), val: `평균 ${acc.avg.toFixed(1)}%` });
     return out;
+  }
+  /* 칭호는 여러 번 읽어야 해서 잠깐 기억해 둔다 */
+  let titlesCache = null;
+  function titlesCached(maxAge = 30000) {
+    if (titlesCache && Date.now() - titlesCache.t < maxAge) return titlesCache.p;
+    const p = titles().catch(() => []);
+    titlesCache = { t: Date.now(), p };
+    return p;
   }
 
   /* 주간 공동 보스 */
@@ -185,29 +217,33 @@ const Store = (() => {
     } catch (e) { return { wk, max, boss, dmg: 0, top: [] }; }
   }
   async function addRaid(dmg) {
+    /* 한 판 피해는 글 길이로 정해져 RAID_STEP보다 작다. 넘으면 잘라서 한 번에 쓴다 */
+    dmg = Math.min(RAID_STEP, Math.round(dmg || 0));
     if (!user || dmg <= 0) return;
     const wk = weekKey();
-    dmg = Math.round(dmg);
     if (mode === 'local') {
       const d = local.db();
       const r = d.raid[wk] || { dmg: 0, top: [] };
       r.dmg += dmg;
-      const me = r.top.find((x) => x.code === user.code);
-      if (me) me.dmg += dmg; else r.top.push({ code: user.code, name: user.name, dmg });
+      const me = r.top.find((x) => ownerOf(x) === user.pid);
+      if (me) me.dmg += dmg; else r.top.push({ pid: user.pid, name: user.name, dmg });
       r.top.sort((a, b) => b.dmg - a.dmg);
       d.raid[wk] = r;
       local.put(d);
       return;
     }
     try {
-      const { db, doc, setDoc, increment } = fb;
-      await setDoc(doc(db, 'raid', wk), { dmg: increment(dmg) }, { merge: true });
-      await setDoc(doc(db, 'raid', wk, 'students', user.code), { code: user.code, name: user.name, dmg: increment(dmg) }, { merge: true });
+      /* 반 전체 피해와 내 피해를 한 묶음으로 써서, 규칙이 둘이 같은지 확인할 수 있게 한다 */
+      const { db, doc, writeBatch, increment, serverTimestamp } = fb;
+      const b = writeBatch(db);
+      b.set(doc(db, 'raid', wk), { dmg: increment(dmg) }, { merge: true });
+      b.set(doc(db, 'raid', wk, 'students', user.pid), { pid: user.pid, name: user.name, dmg: increment(dmg), ts: serverTimestamp() }, { merge: true });
+      await b.commit();
     } catch (e) { console.warn(e); }
   }
 
   return {
-    init, login, save, board, myBest, titles, raid, addRaid,
-    get mode() { return mode; }, get user() { return user; }, logout() { user = null; },
+    init, login, save, board, myBest, titles, titlesCached, raid, addRaid, ownerOf,
+    get mode() { return mode; }, get user() { return user; }, logout() { user = null; titlesCache = null; },
   };
 })();
