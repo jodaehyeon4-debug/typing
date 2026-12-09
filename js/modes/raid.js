@@ -1,9 +1,9 @@
 // 보스 레이드 — 긴 글 한 편 = 보스 한 마리. 글자마다 체력이 깎이고 줄마다 강타
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=3';
-import { TypingInput } from '../input.js?v=3';
-import { splitLines } from '../texts.js?v=3';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=3';
-import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=3';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=5';
+import { TypingInput } from '../input.js?v=5';
+import { splitLines } from '../texts.js?v=5';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=5';
+import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=5';
 
 export class Raid {
   constructor(ctx) { this.ctx = ctx; }

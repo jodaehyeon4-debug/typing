@@ -1,40 +1,35 @@
 // @ts-check
-// 타다닥! 낱말 격투 — 달밤의 궁궐 마당, 젖은 돌바닥, 붉은 초롱 둘, 두 파이터 (pixelcore, 빛은 엔진이 계산)
-// mountArena(canvas) → { attack, enemyAttack, ko, spawn, hitstop, setHeat, ready }
-// index.html(검사용 페이지)은 #view 캔버스에 바로 띄운다.
-import plan from './plan.json' with { type: 'json' };
-import {
-  createApp, setFrame, withUrlEnv, STEP, bakeScene, blockoutScene, buildPalette, registerPalette, hexToLinear,
-  createWind, createLife, createBiped, rampFrom, createParticles, createWeather,
-  shapeOf, formOf, materialOf, paintSurface,
-} from './engine/pixelcore.js?v=3';
-import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js?v=3';
+// 타다닥! 낱말 격투 — 달밤의 궁궐 마당.
+// 무대 그림은 pixelcore 엔진으로 빛까지 계산해 미리 구운 한 장(stage.png),
+// 두 파이터는 pixelcore 인체 키트(createBiped)를 CPU에서 매 프레임 자세대로 그려 2D 캔버스에 찍는다.
+// → 어떤 컴퓨터(웨일북·내장 그래픽)에서도 60fps. 섬광·불꽃·비·반사·흔들림은 실행 중에 계산.
+// mountArena(canvas) → { attack, superArt, parry, enemyCombo, ko, lose, spawn, win, reset, pause, pos, hooks }
+import { createBiped } from './engine/anim/body.js';
+import { rampFrom } from './engine/gfx/palette.js';
+import { setFrame } from './engine/core/scale.js';
+import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js?v=5';
 
-const [W, H] = plan.size;
+const W = 384, H = 216;
 setFrame(W, H);
 const FLOOR = 198;                    // 발이 닿는 줄 (px)
 const FH = 92;                        // 파이터 키 (px)
+const KEY = /** @type {[number, number]} */ ([-0.45, -0.85]);   // 몸의 명암 방향(달빛, 왼쪽 위)
+const LANTERNS = [{ x: 38, y: 72 }, { x: 346, y: 72 }];
+const STAGE_URL = new URL('./stage.png', import.meta.url).href;
 
-// ---- 램프 (어두움 → 밝음) ----------------------------------------------------------------------------------------
+// ---- 램프 (어두움 → 밝음) ----
 const SKIN = rampFrom([0x2a160e, 0x6a3c28, 0xa8704e, 0xd8a47e, 0xf4d6b6], 6);
 const HAIR = rampFrom([0x08070a, 0x1c1618, 0x332628, 0x4c3a36], 4);
 const OUT = 0x07060a;
-// 나: 흰 도복 + 붉은 띠
 const GI = rampFrom([0x3a3e4c, 0x7c8494, 0xb8c0cc, 0xe6eaf0, 0xffffff], 6);
 const RED = rampFrom([0x3a0a0c, 0x8a1a1c, 0xd8342c, 0xff7a5a], 5);
-// 상대 다섯 (라운드마다 바뀜)
 const FOES = [
   { name: 'blue', top: rampFrom([0x0c1430, 0x1c3474, 0x3060c0, 0x6c9cf0, 0xb4d0ff], 6), legs: rampFrom([0x0a0c14, 0x1a2034, 0x30384e], 5), build: 1.1 },
-  { name: 'ninja', top: rampFrom([0x08080c, 0x16161e, 0x2a2a36, 0x46465a, 0x6a6a84], 6), legs: rampFrom([0x060608, 0x121218, 0x22222c], 5), build: 0.95 },
-  { name: 'ssireum', top: rampFrom([0x3a2414, 0x7a4c2c, 0xb88050, 0xe0b080, 0xf8dcb4], 6), legs: rampFrom([0x24140c, 0x5a2a18, 0x8a4424], 5), build: 1.3 },
+  { name: 'ninja', top: rampFrom([0x08080c, 0x16161e, 0x2a2a36, 0x46465a, 0x6a6a84], 6), legs: rampFrom([0x060608, 0x121218, 0x22222c], 5), build: 0.95, band: rampFrom([0x2a2000, 0x8a6a00, 0xe0b400, 0xfff070], 5) },
+  { name: 'ssireum', top: SKIN, legs: rampFrom([0x24140c, 0x5a2a18, 0x8a4424], 5), build: 1.3, sleeve: 'short', band: rampFrom([0x0c2a10, 0x1a6a24, 0x2ca83c, 0x7ee08c], 5) },
   { name: 'steel', top: rampFrom([0x1c2024, 0x3c444c, 0x68747e, 0x9eaab4, 0xd8e2ea], 6), legs: rampFrom([0x101214, 0x262a30, 0x40464e], 5), build: 1.15 },
-  { name: 'gold', top: rampFrom([0x3a2404, 0x8a5c0c, 0xd8a01c, 0xffd858, 0xfff4b0], 6), legs: rampFrom([0x1a0c04, 0x4a2008, 0x7a3a0c], 5), build: 1.1 }
+  { name: 'gold', top: rampFrom([0x3a2404, 0x8a5c0c, 0xd8a01c, 0xffd858, 0xfff4b0], 6), legs: rampFrom([0x1a0c04, 0x4a2008, 0x7a3a0c], 5), build: 1.1, band: RED },
 ];
-const SPARK = rampFrom([0xff5a1a, 0xffb43c, 0xffec9a, 0xffffff], 4);
-const B = blockoutScene(plan, { view: [W, H], figures: false, paint: { shapeOf, formOf, materialOf, paintSurface } });
-registerPalette('plan', buildPalette({ colors: B.colors, ramps: [SKIN, HAIR, GI, RED, SPARK, ...FOES.flatMap((f) => [f.top, f.legs])] }));
-const ENV = withUrlEnv(B.stack.apply({ ...B.env, palette: 'plan', bloom: { halo: 0 }, lights: { dither: 0.02 } }));
-const LAMPS = B.lamps.map((l, i) => ({ name: `lamp${i + 1}`, ...l, color: hexToLinear(l.color), kind: 'point', important: i < 2 }));
 
 // ---- 파이터 -------------------------------------------------------------------------------------------------------
 const BLEND = 0.07;          // 동작이 바뀔 때 이어 붙이는 시간(초): 튀지 않게
@@ -44,7 +39,7 @@ const LEFT = 30, RIGHT = W - 30;
 function makeFighter(o) {
   const band = o.band;
   const R = createBiped({ H: FH, head: 0.23, build: o.build ?? 1, skin: SKIN, top: o.top, legs: o.legs, hair: HAIR, outline: OUT,
-    belt: true, folds: 3, hem: 0.4, brow: HAIR[0], face: true, name: o.name, smooth: true,
+    belt: true, folds: 3, hem: 0.4, brow: HAIR[0], face: true, smooth: true, shadow: false, light: KEY, sleeve: o.sleeve,
     ...(band ? {
       parts: { band: { ramp: band, layer: 'head' } },
       add(fig, J, layer) {
@@ -133,125 +128,174 @@ function startNext(f, foe) {
   play(f, clip, 'attack');
 }
 
-function drawFighter(r, f) {
-  if (f.gone) return;
+
+// ---- 그리기: 인체 키트가 내놓는 사각형들을 캔버스에 ----
+const hex = new Map();
+const css = (c) => { let v = hex.get(c); if (!v) { v = '#' + (c >>> 0).toString(16).padStart(6, '0').slice(-6); hex.set(c, v); } return v; };
+function figureCanvas() { const c = document.createElement('canvas'); c.width = 200; c.height = 200; return c; }
+/** 파이터 한 명을 자기 캔버스(200×200, 발끝 (100,190))에 그린다 */
+function paintFighter(f) {
   const p = f.R.pose, q = f.pose;
   p.legs = f.state === 'down' ? 'sit' : 'free';
   p.turn = f.dir;
-  for (let i = 0; i < 4; i++) { p.hands[i] = q.h[i] * FH; p.feet[i] = q.f[i] * FH; }
-  if (f.state === 'down') { p.feet[0] = p.feet[1] = p.feet[2] = p.feet[3] = NaN; }
-  p.feet[1] = Math.max(0, p.feet[1]); p.feet[3] = Math.max(0, p.feet[3]);
-  p.bow = q.bow; p.lean = q.lean; p.nod = q.nod; p.crouch = q.cr * FH; p.air = q.air * FH + f.y;
+  for (let i = 0; i < 4; i++) { p.hands[i] = q.h[i] * FH; p.feet[i] = f.state === 'down' ? NaN : q.f[i] * FH; }
+  if (f.state !== 'down') { p.feet[1] = Math.max(0, p.feet[1]); p.feet[3] = Math.max(0, p.feet[3]); }
+  p.bow = q.bow; p.lean = q.lean; p.nod = q.nod; p.crouch = q.cr * FH; p.air = q.air * FH;
   p.blink = f.state === 'react' || f.state === 'air' || f.state === 'down' ? 1 : 0;
   f.R.build();
-  f.R.draw(r, Math.round(f.x), FLOOR);
+  const g = f.cv.getContext('2d');
+  g.clearRect(0, 0, 200, 200);
+  const white = f.flashT > 0;
+  const batch = { style() {}, rect(x, y, w, h, c) { g.fillStyle = white ? '#ffffff' : css(c); g.fillRect(x, y, w, h); } };
+  f.R.draw({ batch, fx: null, time: 0 }, 100, 190);
+  // 초롱불 쪽 테두리가 따뜻하게 (몸에만)
+  g.globalCompositeOperation = 'source-atop';
+  const side = f.x < W / 2 ? -1 : 1;
+  const grad = g.createLinearGradient(100 + side * 40, 0, 100, 0);
+  grad.addColorStop(0, 'rgba(255,140,60,0.32)'); grad.addColorStop(1, 'rgba(255,140,60,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 200, 200);
+  g.globalCompositeOperation = 'source-over';
 }
 
-// ---- 장면 --------------------------------------------------------------------------------------------------------
-/** @param {HTMLCanvasElement} canvas */
-export async function mountArena(canvas, opts = {}) {
-  let me, foe, foeIdx = 0, life, ps, SP, DUST, flashes = [], freeze = 0, time = 0, heat = 0, slow = 0, dim = 0;
-  const hooks = { onHit: null };
+export async function mountArena(canvas) {
+  const ctx = canvas.getContext('2d');
+  canvas.width = W; canvas.height = H;
+  ctx.imageSmoothingEnabled = false;
+  const bg = new Image(); bg.src = STAGE_URL;
+  await bg.decode().catch(() => {});
+  let me, foe, foeIdx = 0, freeze = 0, slow = 0, dim = 0, heat = 0, time = 0, raf = 0, last = 0, acc = 0, running = false;
+  const hooks = { onHit: null, onLand: null };
+  const parts = [], flashes = [], ghosts = [];
+  const rain = Array.from({ length: 90 }, (_, i) => ({ x: (i * 97) % W, y: (i * 53) % H, v: 300 + (i % 7) * 25 }));
   const reset = () => {
     me = makeFighter({ x: 140, dir: 1, top: GI, legs: GI, name: 'me', band: RED });
     foe = makeFighter({ x: 244, dir: -1, ...FOES[foeIdx % FOES.length] });
-    flashes = []; slow = 0; dim = 0;
+    me.cv = figureCanvas(); foe.cv = figureCanvas();
+    parts.length = 0; flashes.length = 0; ghosts.length = 0; slow = 0; dim = 0;
   };
-  const flash = (x, y, color, i, rad, life) => flashes.push({ x, y, color: hexToLinear(color), i, r: rad, life, max: life });
+  const flash = (x, y, color, i, r, life) => flashes.push({ x, y, color, i, r, life, max: life });
+  const burst = (x, y, n, dir, kind) => {
+    for (let k = 0; k < n; k++) {
+      const a = (kind === 'dust' ? -Math.PI / 2 : (dir > 0 ? 0 : Math.PI)) + (Math.random() - 0.5) * (kind === 'dust' ? 2.6 : 1.4);
+      const sp = kind === 'dust' ? 20 + Math.random() * 60 : 110 + Math.random() * 200;
+      parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: kind === 'dust' ? 0.5 + Math.random() * 0.3 : 0.12 + Math.random() * 0.2, t: 0, kind });
+    }
+  };
 
   // 타격 판정 — 맞는 쪽 반응, 불꽃, 섬광, 멈춤
   const world = {
     hit(att, def, h, clip) {
+      if (att === me && clip === MOVES.finisher && def.koOnFinisher) { def.koOnFinisher = false; def.koNext = true; }
       const hy = FLOOR - def.y - FH * (h.kind === 'low' ? 0.18 : h.kind === 'mid' ? 0.5 : 0.78);
       const hx = def.x - def.dir * FH * 0.12;
       const big = h.big || att.crit || def.koNext;
-      if (def.blocking) {
-        play(def, REACT.block, 'react'); def.vx = -def.dir * 90;
-        ps.burst(SP, hx, hy, 8, att.dir > 0 ? 0 : 180); flash(hx, hy, 0x9fd8ff, 1, 60, 0.1); freeze = 0.05; return;
-      }
-      // 반응
       if (def.koNext) {
         def.ko = true; def.koNext = false; def.state = 'air'; def.vy = 330; def.vx = att.dir * 150; slow = 1.1;
       } else if (h.kind === 'launch' || h.kind === 'down') {
         def.state = 'air'; def.vy = h.kind === 'launch' ? 300 : 200; def.vx = att.dir * (h.kind === 'down' ? 140 : 40);
       } else if (def.state === 'air' || def.y > 0) {
-        def.state = 'air'; def.vy = 190; def.vx = att.dir * 30;          // 공중 추가타: 다시 띄움
+        def.state = 'air'; def.vy = 190; def.vx = att.dir * 30;
       } else {
         play(def, REACT[h.kind] || REACT.high, 'react'); def.vx = att.dir * (h.push || 0.08) * FH * 9;
       }
-      // 벽에 몰리면 때린 쪽이 밀려남
-      if ((def.x <= LEFT + 2 || def.x >= RIGHT - 2) && def.vx) { att.vx = -att.dir * 60; }
-      const n = big ? 46 : 20;
-      ps.burst(SP, hx, hy, n, att.dir > 0 ? 0 : 180);
-      flash(hx, hy, big ? 0xffd27a : 0xffffff, big ? 3 : 1.6, big ? 150 : 90, big ? 0.3 : 0.14);
+      if ((def.x <= LEFT + 2 || def.x >= RIGHT - 2) && def.vx) att.vx = -att.dir * 60;
+      def.flashT = big ? 0.07 : 0.04;
+      burst(hx, hy, big ? 40 : 18, att.dir, 'spark');
+      flash(hx, hy, big ? '255,214,122' : '255,255,255', big ? 1 : 0.75, big ? 90 : 55, big ? 0.28 : 0.13);
       freeze = Math.max(freeze, big ? 0.13 : 0.06);
       if (hooks.onHit) hooks.onHit(att === me ? 'me' : 'foe', h, big);
     },
     land(f) {
-      ps.burst(DUST, f.x, FLOOR, f.ko ? 30 : 16);
-      flash(f.x, FLOOR - 4, 0xbfc4e0, 0.6, 50, 0.12);
+      burst(f.x, FLOOR - 2, f.ko ? 26 : 14, 0, 'dust');
       if (hooks.onLand) hooks.onLand(f === me ? 'me' : 'foe', f.ko);
     },
   };
 
-  const scene = (app) => {
-    const sc = {
-      camera: { x: 0, y: 0 },
-      enter() {
-        const baked = bakeScene({ layers: B.stack.layers, stages: B.stages, view: [W, H], size: B.size, seed: B.seed });
-        app.renderer.setEnvironment(ENV);
-        app.renderer.preloadPalette('plan');
-        app.setLayers(baked);
-        const wind = createWind({ x: 6, gust: 10, seed: B.seed });
-        life = createLife({ wind, events: app.events, view: [W, H], seed: B.seed, layers: B.stack });
-        ps = createParticles({ capacity: 1536, seed: B.seed });
-        SP = ps.define({ burst: 16, angle: 0, spread: 70, speed: [110, 280], life: [0.1, 0.28], drag: 6, gravity: 160, size: [2, 1], colors: SPARK.slice().reverse(), alpha: [1, 0.3], emissive: [1, 0.3], blend: 'add' });
-        DUST = ps.define({ burst: 10, angle: -90, spread: 160, speed: [24, 80], life: [0.3, 0.7], gravity: 90, drag: 4, size: [2.6, 1.2], colors: [0x8a8894, 0x5a5866], alpha: [0.8, 0] });
-        if (!(typeof location !== 'undefined' && location.search.includes('norain'))) life.add(createWeather(ps, { kind: 'rain', density: 0.5, splash: false, colors: [0x9aa6d8, 0xc4ccf0], lit: true }));
-        reset();
-      },
-      update() {
-        time += STEP;
-        for (const f of flashes) f.life -= STEP;
-        flashes = flashes.filter((f) => f.life > 0);
-        if (freeze > 0) { freeze -= STEP; return; }
-        let dt = STEP;
-        if (slow > 0) { slow -= STEP; dt = STEP * 0.3; }
-        stepFighter(me, dt, foe, world); stepFighter(foe, dt, me, world);
-        ps.update(dt);
-        life.update(dt, sc.camera);
-        dim += ((me.superOn ? 1 : 0) - dim) * 0.15;
-      },
-      time(t) { reset(); time = 0; for (let i = 0, n = Math.round(t / STEP); i < n; i++) sc.update(); },
-      render(r) {
-        life.draw(r.batch, 0, r.camera);
-        // 공격하는 쪽이 앞에 그려지게
-        if (me.state === 'attack') { drawFighter(r, foe); drawFighter(r, me); } else { drawFighter(r, me); drawFighter(r, foe); }
-        life.draw(r.batch, 1);
-        ps.drawInto(r.batch, r.fx, {});
-        const fl = 1 + Math.sin(time * 23) * 0.06 + Math.sin(time * 7.1) * 0.05;   // 초롱불 깜박임
-        const lampK = 1 - dim * 0.75;
-        for (const l of LAMPS) r.addLight({ ...l, intensity: (l.intensity ?? 1) * lampK * (l.important ? fl * (1 + heat * 0.5) : 1) });
-        if (dim > 0.05) r.addLight({ x: me.x, y: FLOOR - FH * 0.9 - me.y, color: hexToLinear(0xffc070), intensity: 2.4 * dim, radius: 120, kind: 'point', gi: 0, important: true });
-        for (const f of flashes) r.addLight({ x: f.x, y: f.y, color: f.color, intensity: f.i * (f.life / f.max), radius: f.r, kind: 'spark', gi: 0 });
-      },
-      inspect: () => ({ me: me.state, foe: foe.state, flashes: flashes.length }),
-      boxes: () => [
-        { name: 'me', role: 'hero', x: Math.round(me.x) - 24, y: FLOOR - FH - 4, w: 48, h: FH + 4 },
-        { name: 'foe', x: Math.round(foe.x) - 24, y: FLOOR - FH - 4, w: 48, h: FH + 4 }],
-    };
-    return sc;
-  };
+  function step(dt) {
+    time += dt;
+    for (const f of flashes) f.life -= dt;
+    for (let i = flashes.length - 1; i >= 0; i--) if (flashes[i].life <= 0) flashes.splice(i, 1);
+    for (const r of rain) { r.y += r.v * dt; r.x -= r.v * 0.12 * dt; if (r.y > H) { r.y -= H + 10; r.x = Math.random() * W; } if (r.x < 0) r.x += W; }
+    if (freeze > 0) { freeze -= dt; return; }
+    let d = dt;
+    if (slow > 0) { slow -= dt; d = dt * 0.3; }
+    stepFighter(me, d, foe, world); stepFighter(foe, d, me, world);
+    for (const f of [me, foe]) if (f.flashT > 0) f.flashT -= d;
+    for (const p of parts) { p.t += d; p.x += p.vx * d; p.y += p.vy * d; p.vy += (p.kind === 'dust' ? 60 : 300) * d; p.vx *= Math.pow(p.kind === 'dust' ? 0.05 : 0.02, d); }
+    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].t >= parts[i].life) parts.splice(i, 1);
+    dim += ((me.superOn ? 1 : 0) - dim) * Math.min(1, d * 10);
+    if (me.superOn && Math.random() < 0.5) ghosts.push({ img: snapshot(me), x: me.x, y: me.y, a: 0.45 });
+    for (const g of ghosts) g.a -= d * 2.2;
+    while (ghosts.length && ghosts[0].a <= 0) ghosts.shift();
+  }
+  function snapshot(f) { const c = figureCanvas(); c.getContext('2d').drawImage(f.cv, 0, 0); return c; }
 
-  const app = await createApp({ canvas, width: W, height: H, seed: B.seed, rendererOptions: { depth: B.stack.depth }, scenes: { main: scene }, initial: 'main' });
-  const pg = /** @type {any} */ (globalThis).__px;
-  if (pg) pg.lights = () => LAMPS;
-  app.start();
+  function draw() {
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    if (bg.complete && bg.naturalWidth) ctx.drawImage(bg, 0, 0, W, H); else { ctx.fillStyle = '#1c2244'; ctx.fillRect(0, 0, W, H); }
+    // 초롱불 빛 (깜박임) — 더하기 합성
+    const fl = 1 + Math.sin(time * 23) * 0.06 + Math.sin(time * 7.1) * 0.05;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const L of LANTERNS) glow(L.x, L.y, 70 * fl, '255,130,50', 0.22 * fl * (1 - dim * 0.7) * (1 + heat * 0.5));
+    ctx.globalCompositeOperation = 'source-over';
+    paintFighter(me); paintFighter(foe);
+    // 젖은 돌바닥에 비친 모습
+    ctx.save(); ctx.beginPath(); ctx.rect(0, FLOOR, W, H - FLOOR); ctx.clip();
+    for (const f of [foe, me]) { ctx.globalAlpha = 0.2; ctx.save(); ctx.translate(Math.round(f.x) - 100, FLOOR + 190 + Math.round(f.y)); ctx.scale(1, -1); ctx.drawImage(f.cv, 0, 0); ctx.restore(); }
+    ctx.restore(); ctx.globalAlpha = 1;
+    // 그림자
+    for (const f of [me, foe]) { const k = Math.max(0.3, 1 - f.y / 120); ctx.fillStyle = `rgba(5,4,12,${0.45 * k})`; ctx.beginPath(); ctx.ellipse(Math.round(f.x), FLOOR, 26 * k, 4, 0, 0, Math.PI * 2); ctx.fill(); }
+    // 잔상 (필살기)
+    for (const g of ghosts) { ctx.globalAlpha = Math.max(0, g.a); ctx.drawImage(g.img, Math.round(g.x) - 100, FLOOR - 190 - Math.round(g.y)); }
+    ctx.globalAlpha = 1;
+    const order = me.state === 'attack' ? [foe, me] : [me, foe];
+    for (const f of order) { if (f.gone) continue; ctx.drawImage(f.cv, Math.round(f.x) - 100, FLOOR - 190 - Math.round(f.y)); }
+    // 비
+    ctx.strokeStyle = 'rgba(170,184,235,0.35)'; ctx.lineWidth = 1; ctx.beginPath();
+    for (const r of rain) { ctx.moveTo(Math.round(r.x) + 0.5, Math.round(r.y)); ctx.lineTo(Math.round(r.x - 1) + 0.5, Math.round(r.y + 5)); }
+    ctx.stroke();
+    // 불꽃·먼지
+    for (const p of parts) {
+      const k = 1 - p.t / p.life;
+      if (p.kind === 'dust') { ctx.fillStyle = `rgba(150,148,165,${0.6 * k})`; ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 2); }
+      else { ctx.fillStyle = k > 0.6 ? '#ffffff' : k > 0.3 ? '#ffe48a' : '#ff8a3a'; const len = 3; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.vx > 0 ? len : -len, 1); ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1); }
+    }
+    // 섬광
+    ctx.globalCompositeOperation = 'lighter';
+    for (const f of flashes) glow(f.x, f.y, f.r, f.color, f.i * (f.life / f.max));
+    ctx.globalCompositeOperation = 'source-over';
+    // 필살기: 어두워지고 나에게만 조명
+    if (dim > 0.02) {
+      ctx.fillStyle = `rgba(4,3,10,${0.62 * dim})`; ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'lighter';
+      glow(me.x, FLOOR - FH * 0.6 - me.y, 110, '255,190,110', 0.5 * dim);
+      ctx.globalCompositeOperation = 'source-over';
+      const order2 = [foe, me]; for (const f of order2) ctx.drawImage(f.cv, Math.round(f.x) - 100, FLOOR - 190 - Math.round(f.y));
+    }
+  }
+  function glow(x, y, r, rgb, a) {
+    if (a <= 0.01) return;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.35, `rgba(${rgb},${a * 0.45})`); g.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  function frame(t) {
+    if (!running) return;
+    const dt = Math.min(0.1, (t - (last || t)) / 1000); last = t; acc += dt;
+    while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; }
+    draw();
+    raf = requestAnimationFrame(frame);
+  }
+  function fit() {
+    const box = canvas.parentElement; if (!box) return;
+    const k = Math.max(1, Math.floor(Math.min(box.clientWidth / W, box.clientHeight / H)));
+    canvas.style.width = W * k + 'px'; canvas.style.height = H * k + 'px';
+  }
+  addEventListener('resize', fit);
+  reset();
 
-  const busy = (f) => f.state === 'air' || f.state === 'down' || f.state === 'getup';
   const api = {
     hooks,
-    /** 내가 때림. power 1~3(낱말 길이), crit: 빨리 쳤음. 고른 기술 이름을 돌려준다 */
     attack(power = 1, crit = false) {
       if (foe.ko || me.ko) return null;
       me.combo++;
@@ -260,7 +304,6 @@ export async function mountArena(canvas, opts = {}) {
       me.crit = crit;
       return name;
     },
-    /** 필살기: 대시 → 연타 → 마무리 띄우기, 조명이 나에게 모인다 */
     superArt(ko = false) {
       me.queue.length = 0;
       me.queue.push('jab', 'straight', 'hook', 'body', 'jab', 'straight', 'finisher');
@@ -269,64 +312,36 @@ export async function mountArena(canvas, opts = {}) {
       setTimeout(() => { me.superOn = false; }, 2300);
     },
     comboReset() { me.combo = 0; },
-    /** 받아치기: 상대 공격 직전에 맞혔을 때 */
     parry() {
       me.queue.length = 0; play(me, MOVES.parry, 'attack');
       foe.queue.length = 0; play(foe, REACT.stagger, 'react'); foe.vx = foe.dir * -60;
-      flash(me.x + me.dir * 30, FLOOR - FH * 0.9, 0x9fd8ff, 2.6, 130, 0.25); freeze = 0.12;
-      ps.burst(SP, me.x + me.dir * 30, FLOOR - FH * 0.9, 30, me.dir > 0 ? 0 : 180);
+      flash(me.x + me.dir * 30, FLOOR - FH * 0.9, '160,220,255', 1, 90, 0.25); freeze = 0.12;
+      burst(me.x + me.dir * 30, FLOOR - FH * 0.9, 26, me.dir, 'spark');
     },
-    /** 상대의 연속기 (n타) */
     enemyCombo(n = 2) {
-      if (foe.ko || busy(foe)) return;
+      if (foe.ko) return;
       const pool = ['jab', 'straight', 'lowkick', 'hook', 'highkick'];
       foe.queue.length = 0;
       for (let i = 0; i < n; i++) foe.queue.push(pool[Math.floor(Math.random() * pool.length)]);
       me.combo = 0;
     },
-    setBlock(v) { me.blocking = v; },
-    /** 다음 타격으로 K.O. */
-    ko() {
-      foe.koNext = true;
-      if (!me.queue.length && me.state !== 'attack') me.queue.push('roundhouse');
-    },
+    ko() { foe.koNext = true; if (!me.queue.length && me.state !== 'attack') me.queue.push('roundhouse'); },
     lose() { me.koNext = true; foe.queue.length = 0; foe.queue.push('roundhouse'); },
     spawn(i) {
       foeIdx = i;
-      foe = makeFighter({ x: W + 30, dir: -1, ...FOES[i % FOES.length] });
+      foe = makeFighter({ x: W + 30, dir: -1, ...FOES[i % FOES.length] }); foe.cv = figureCanvas();
       foe.home = 244; foe.enter = 1;
       me.queue.length = 0; me.combo = 0;
-      if (me.state === 'win') me.state = 'idle';
+      if (me.state === 'win') { me.state = 'idle'; me.clip = null; }
     },
     win() { play(me, MOVES.win, 'win'); },
     hitstop(ms) { freeze = Math.max(freeze, ms / 1000); },
     setHeat(v) { heat = v; },
-    reset() { foeIdx = 0; reset(); time = 0; app.start(); },
-    pause() { app.stop(); },
-    /** 화면(프레임 px) 좌표: DOM 글자 띄우기용 */
+    reset() { foeIdx = 0; reset(); time = 0; running = true; last = 0; fit(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); },
+    pause() { running = false; cancelAnimationFrame(raf); },
+    fit,
     pos(who = 'foe') { const f = who === 'me' ? me : foe; return { x: f.x, y: FLOOR - FH * 0.75 - f.y, W, H }; },
-    state(who = 'foe') { const f = who === 'me' ? me : foe; return f.state; },
-  };
-  // 필살기 마무리로 K.O.
-  const origHit = world.hit;
-  world.hit = (att, def, h, clip) => {
-    if (att === me && clip === MOVES.finisher && def.koOnFinisher) { def.koOnFinisher = false; def.koNext = true; }
-    origHit(att, def, h, clip);
+    state(who = 'foe') { return (who === 'me' ? me : foe).state; },
   };
   return api;
-}
-
-// 검사용 페이지(index.html)에서는 바로 띄운다
-const view = typeof document !== 'undefined' && /** @type {HTMLCanvasElement|null} */ (document.getElementById('view'));
-if (view) {
-  const a = await mountArena(view);
-  /** @type {any} */ (globalThis).arena = a;
-  const demo = new URLSearchParams(location.search).get('demo');
-  if (demo) {
-    let i = 0;
-    setInterval(() => {
-      i++;
-      if (i % 9 === 0) a.enemyCombo(3); else if (i % 13 === 0) a.superArt(); else a.attack(1 + (i % 3), i % 4 === 0);
-    }, 650);
-  }
 }

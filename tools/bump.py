@@ -6,7 +6,7 @@ pat = re.compile(r"""((?:from|import)\s*\(?\s*['"])(\.{1,2}/[^'"?]+?\.(?:js|css)
 pat2 = re.compile(r"""((?:src|href)=")((?:js|css)/[^"?]+?\.(?:js|css))(\?v=[^"]*)?(")""")
 for f in files:
     s = open(f, encoding='utf-8').read()
-    n = pat.sub(lambda m: m.group(1) + m.group(2) + '?v=' + v + m.group(4), s)
+    n = pat.sub(lambda m: m.group(0) if '/engine/' in m.group(2) else m.group(1) + m.group(2) + '?v=' + v + m.group(4), s)
     n = pat2.sub(lambda m: m.group(1) + m.group(2) + '?v=' + v + m.group(4), n)
     if n != s: open(f, 'w', encoding='utf-8').write(n)
 print('version', v)

@@ -1,13 +1,13 @@
 // 화면 흐름 — 로그인 → 로비 → 준비 → 게임 → 결과 → 순위
-import * as store from './store.js?v=3';
-import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js?v=3';
-import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js?v=3';
-import { bindShake, Particles, isCalm, setCalm } from './fx.js?v=3';
-import { computeAwards, levelOf, MODES } from './season.js?v=3';
-import { SHORT_SOURCES, longList } from './texts.js?v=3';
-import { Fight, preloadArena } from './modes/fight.js?v=3';
-import { Race } from './modes/race.js?v=3';
-import { Raid } from './modes/raid.js?v=3';
+import * as store from './store.js?v=5';
+import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js?v=5';
+import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js?v=5';
+import { bindShake, Particles, isCalm, setCalm } from './fx.js?v=5';
+import { computeAwards, levelOf, MODES } from './season.js?v=5';
+import { SHORT_SOURCES, longList } from './texts.js?v=5';
+import { Fight, preloadArena } from './modes/fight.js?v=5';
+import { Race } from './modes/race.js?v=5';
+import { Raid } from './modes/raid.js?v=5';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
