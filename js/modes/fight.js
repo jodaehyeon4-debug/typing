@@ -1,434 +1,825 @@
-// 낱말 격투 — 낱말 하나 = 주먹 한 방, 콤보·필살기·K.O.
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=16';
-import { TypingInput } from '../input.js?v=16';
-import { wordsOf, shuffle } from '../texts.js?v=16';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=16';
-import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=16';
+/* 타자 격투: 낱말(약공격) → 짧은글(필살기) → 긴글(초필살기)을 이어 치는 1:1 대전. 3판 2선승 */
+'use strict';
+const Fight = (() => {
+  const FLOOR = 206;
+  const HOME = [128, 272];
+  const ROUND_T = 90;
+  const CPU_LV = [
+    { name: '초급', interval: [6.0, 7.6], windup: 1.6, dmg: 6, guard: 0.05, powRate: 3.5, words: 1 },
+    { name: '중급', interval: [4.6, 6.0], windup: 1.3, dmg: 7.5, guard: 0.12, powRate: 5, words: 2 },
+    { name: '고급', interval: [3.4, 4.6], windup: 1.05, dmg: 9, guard: 0.2, powRate: 7, words: 3 },
+  ];
+  let S = null;
 
-import { ROSTER } from '../../arena/roster.js?v=16';
-const COMBO_WORDS = [[3, '좋아'], [5, '잘한다'], [10, '굉장해'], [15, '엄청나'], [20, '멈출 수 없어'], [30, '전설의 손가락'], [50, '타자의 신']];
-const ROUND_SEC = 60;
-
-// 픽셀 격투장(pixelcore) — 캔버스와 엔진은 한 번만 만들고 판마다 다시 쓴다
-let arenaCanvas = null, arenaP = null;
-export function preloadArena() {
-  if (!arenaP) {
-    arenaCanvas = document.createElement('canvas');
-    arenaCanvas.className = 'f-canvas';
-    arenaP = import('../../arena/main.js?v=16').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
-  }
-  return arenaP;
-}
-
-export class Fight {
-  constructor(ctx) {
-    this.ctx = ctx; this.level = ctx.opts.level || 1;
-    this.fighter = ctx.opts.fighter || 'c1';
-    this.foes = ROSTER.filter(r => r.id !== this.fighter);
-    const me = ROSTER.find(r => r.id === this.fighter) || ROSTER[0];
-    this.myName = me.name; this.special = me.special || '필살기';
-    this.guard = null; this.guardT = 2;
-  }
-
-  start() {
-    const { stage } = this.ctx;
-    stage.className = 'stage mode-fight';
-    stage.innerHTML = `
-      <div class="f-view" id="f-view"></div>
-      <div class="f-dim" id="f-dim"></div>
-      <div class="f-hud">
-        <div class="hp-box me"><div class="hp"><i id="f-php"></i><b id="f-php-lag"></b></div><div class="hp-name">${esc(this.ctx.student.name)} <small>${esc(this.myName)}</small></div></div>
-        <div class="f-timer" id="f-timer">${ROUND_SEC}</div>
-        <div class="hp-box foe"><div class="hp"><i id="f-ehp"></i><b id="f-ehp-lag"></b></div><div class="hp-name" id="f-ename"></div>
-          <div class="f-atk" id="f-atk-box"><span id="f-atk-lbl">공격 준비</span><div class="f-atk-bar"><i id="f-atk"></i></div></div>
-          <div class="f-guard" id="f-guard"></div></div>
-      </div>
-      <div class="f-round" id="f-round">1라운드</div>
-      <div class="f-combo" id="f-combo"><span class="num">0</span><span class="lbl">연타</span><span class="cw"></span></div>
-      <div class="f-type">
-        <div class="f-pick hi" id="f-pick-hi"><span class="f-lv">▲ 상단</span><div class="f-word" id="f-word"></div></div>
-        <div class="f-pick lo" id="f-pick-lo"><span class="f-lv">▼ 하단</span><div class="f-word" id="f-word2"></div></div>
-        <div class="f-slot" id="f-slot"></div>
-      </div>
-      <div class="f-power"><span>필살기</span><div class="f-super-bar"><i id="f-super"></i></div><b id="f-super-lbl"></b></div>
-      <div class="f-help">위 낱말 = 상단 공격 · 아래 낱말 = 하단 공격 · 상대가 막는 쪽 반대로 치면 빈틈 · 게이지가 붉을 때 맞히면 받아치기</div>`;
-    const q = id => stage.querySelector('#' + id);
-    this.$ = { php: q('f-php'), plag: q('f-php-lag'), dim: q('f-dim'), ehp: q('f-ehp'), lag: q('f-ehp-lag'), ename: q('f-ename'), timer: q('f-timer'), round: q('f-round'),
-      combo: q('f-combo'), view: q('f-view'), atk: q('f-atk'), sup: q('f-super'), supLbl: q('f-super-lbl'),
-      word: q('f-word'), word2: q('f-word2'), pickHi: q('f-pick-hi'), pickLo: q('f-pick-lo'), guard: q('f-guard'), atkLbl: q('f-atk-lbl'), slot: q('f-slot'), heat: stage.querySelector('.f-heat') };
-    this.$.slot.appendChild(this.ctx.input);
-    this.ctx.input.className = 'type-input fight-input';
-    this.ctx.input.placeholder = '';
-
-    this.stats = new Stats();
-    this.php = 100; this.combo = 0; this.maxCombo = 0; this.superG = 0; this.kos = 0; this.round = 1;
-    this.words = []; this.wordIdx = 0; this.crits = 0; this.hits = 0; this.misses = 0;
-    this.time = ROUND_SEC; this.over = false; this.lastT = performance.now();
-    this.pendingHits = []; this.enemyHitsLeft = 0; this.enemyDmg = 0;
-    this.arena = null;
-    preloadArena().then(a => {
-      if (this.over || !a) { if (!a) this.$.view.classList.add('fallback'); return; }
-      this.$.view.appendChild(arenaCanvas);
-      this.arena = a;
-      a.setRoster(this.fighter).then(() => { if (this.over) return; a.reset(); });
-      a.hooks.onHit = (who, h, big, blocked) => this.onArenaHit(who, h, big, blocked);
-      a.hooks.onLand = (who, ko) => this.onArenaLand(who, ko);
-    });
-    this.spawnEnemy();
-    this.nextWord();
-
-    this.ti = new TypingInput(this.ctx.input, {
-      spaceSubmits: true,
-      onChange: v => this.onChange(v),
-      onSubmit: v => this.onSubmit(v),
-      onKey: () => this.stats.start()
-    });
-    bgmPlay('fight');
-    this.ctx.fxLayer.dataset.mode = 'fight';
-    banner(this.ctx.fxLayer, '싸워라', 'b-fight', 900);
-    sfx.count(true);
-    this.raf = requestAnimationFrame(t => this.loop(t));
-  }
-
-  deck() {
-    // 단계별 낱말 섞기 — 라운드가 오르면 더 어려운 낱말이 섞인다
-    const lv = Math.min(3, this.level + Math.floor((this.round - 1) / 2));
-    let pool = wordsOf(lv);
-    if (lv > 1) pool = pool.concat(shuffle(wordsOf(lv - 1)).slice(0, Math.floor(pool.length / 3)));
-    return shuffle(pool);
-  }
-
-  spawnEnemy() {
-    const e = this.foes[(this.round - 1) % this.foes.length];
-    this.enemy = { ...e, max: 420 + (this.round - 1) * 140 };
-    this.enemy.hp = this.enemy.max;
-    this.$.ename.textContent = e.name;
-    this.$.lag.style.width = '100%';
-    if (this.arena && this.round > 1) this.arena.spawn(this.round - 1);
-    this.$.round.textContent = this.round + '라운드';
-    if (this.$.guard) this.setGuard(null, 2.5);
-    this.$.round.classList.remove('pop'); void this.$.round.offsetWidth; this.$.round.classList.add('pop');
-    this.updateBars();
-  }
-
-  nextWord(isSuper = false) {
-    if (!this.words.length || this.wordIdx >= this.words.length) { this.words = this.deck(); this.wordIdx = 0; }
-    let w = this.words[this.wordIdx++];
-    if (isSuper) {
-      const hard = shuffle(wordsOf(3)).filter(x => x.length >= 4);
-      w = hard[0] || w;
+  /* ---------- 글 고르기 ---------- */
+  function superTexts() {
+    const out = [];
+    for (const x of TEXTS.long) {
+      for (const s of splitSentences(x.t)) if (s.length >= 10 && s.length <= 34) out.push(s);
     }
-    // 하단 낱말: 첫 글자가 다른 것으로 (치는 도중에 어느 쪽인지 갈리게)
-    let w2 = null;
-    if (!isSuper) {
-      for (let k = 0; k < 12 && !w2; k++) {
-        if (this.wordIdx >= this.words.length) { this.words = this.deck(); this.wordIdx = 0; }
-        const c = this.words[this.wordIdx++];
-        const cho = x => { const k = x.charCodeAt(0) - 0xAC00; return k >= 0 && k < 11172 ? Math.floor(k / 588) : x[0]; };
-        if (c !== w && cho(c) !== cho(w)) w2 = c;   // 첫 자음부터 달라야 치는 순간 어느 쪽인지 갈린다
-      }
+    return out;
+  }
+  /* 초필살기 글: 이 학생 빠르기로 20초 남짓에 칠 수 있는 길이에서 고른다 (느린 학생은 짧은 글) */
+  function pickSuper() {
+    const pace = S.stats.live() || 60;
+    const budget = (pace / 60) * 22;
+    const fit = S.supers.filter((t) => { const k = Hangul.keysOf(t); return k >= budget * 0.6 && k <= budget * 1.3; });
+    if (fit.length) return pick(fit);
+    const byGap = S.supers.slice().sort((a, b) => Math.abs(Hangul.keysOf(a) - budget) - Math.abs(Hangul.keysOf(b) - budget));
+    return pick(byGap.slice(0, 6));
+  }
+  function nextWord() {
+    const pool = S.words;
+    let w;
+    do { w = pick(pool); } while (w === S.lastWord && pool.length > 1);
+    S.lastWord = w;
+    return w;
+  }
+
+  /* ---------- 선수 ---------- */
+  function mkF(id, side) {
+    return { id, side, x: HOME[side], hp: 100, shownHp: 100, pow: 0, f: F.IDLE[0], anim: null, dx: 0, push: 0, wins: 0, flash: 0 };
+  }
+  const def = (p) => FIGHTERS[p.id];
+  const foe = (p) => (p.side === 0 ? S.cpu : S.p1);
+
+  function setAnim(p, seq) { p.anim = { seq, i: 0, t: seq[0].t }; p.f = seq[0].f; }
+  function stepAnim(p, dt) {
+    if (!p.anim) return;
+    p.anim.t -= dt;
+    while (p.anim && p.anim.t <= 0) {
+      p.anim.i++;
+      if (p.anim.i >= p.anim.seq.length) { p.anim = null; break; }
+      const s = p.anim.seq[p.anim.i];
+      p.f = s.f; p.anim.t += s.t;
+      if (s.fn) s.fn();
     }
-    this.target = w; this.target2 = w2;
-    this.isSuper = isSuper;
-    this.wordT0 = performance.now();
-    // 적 공격까지 남은 시간: 낱말 길이 + 단계 + 라운드에 따라
-    const base = (2.2 + strokes(w) * 0.32) * [1.35, 1.1, 0.95][this.level - 1];
-    this.atkMax = Math.max(1.6, base * Math.pow(0.93, this.round - 1)) * (isSuper ? 1.6 : 1);
-    this.atkT = 0;
-    renderTarget(this.$.word, w);
-    if (w2) renderTarget(this.$.word2, w2);
-    this.$.pickLo.style.display = w2 ? '' : 'none';
-    this.$.pickHi.querySelector('.f-lv').textContent = isSuper ? '★ 필살기' : '▲ 상단';
-    this.$.pickHi.classList.remove('on'); this.$.pickLo.classList.remove('on');
-    this.$.word.classList.toggle('super', isSuper);
-    this.atkLevel = Math.random() < 0.5 ? 'high' : 'low';
-    this.$.atkLbl.textContent = this.atkLevel === 'low' ? '하단 공격 준비' : '상단 공격 준비';
-    this.$.word.classList.remove('pop'); void this.$.word.offsetWidth; this.$.word.classList.add('pop');
   }
 
-  onChange(v) {
-    this.stats.start();
-    const r = compare(v, this.target);
-    // 두 낱말 중 지금 치는 쪽만 칠하고 다른 쪽은 흐리게
-    const r2 = this.target2 ? compare(v, this.target2) : null;
-    const lowSide = r2 && v && r2.badCount < r.badCount;
-    paintTarget(this.$.word, lowSide ? compare('', this.target).states : r.states);
-    this.$.word.classList.toggle('err', !lowSide && r.badCount > 0);
-    if (r2) { paintTarget(this.$.word2, lowSide ? r2.states : compare('', this.target2).states); this.$.word2.classList.toggle('err', lowSide && r2.badCount > 0); }
-    this.$.pickHi.classList.toggle('on', !!v && !lowSide);
-    this.$.pickLo.classList.toggle('on', !!lowSide);
+  /* ---------- 입력 ---------- */
+  function setTarget(kind) {
+    S.kind = kind;
+    let t, o;
+    if (kind === 'word') { t = nextWord(); o = { submit: 'keys', keys: [' ', 'Enter'] }; }
+    else if (kind === 'special') { t = pick(S.specialTexts); o = { submit: 'auto', keys: ['Enter'], allowErrors: true }; }
+    else { t = pickSuper(); o = { submit: 'auto', keys: ['Enter'], allowErrors: true }; }
+    S.target = t;
+    S.errs = 0;
+    Typer.set(t, o, typerHooks({
+      progress(st) { S.st = st; renderPanel(); },
+      char(i, ch) { if (S.kind === 'super') superHit(ch); else if (ch !== ' ') S.tick = 0.06; },
+      error() { S.errs++; Sound.sfx.error(); S.wrongT = 0.3; S.stats.miss(); if (S.kind === 'word') S.chain = 0; },
+      reject() { Sound.sfx.error(); S.wrongT = 0.3; },
+      complete(res) { done(res); },
+      onKey(e) {
+        if (e.key === 'ArrowUp' || e.key === 'Tab') { trySuper(); return true; }
+        return false;
+      },
+    }));
+    S.st = Typer.state;
+    renderPanel();
   }
 
-  onSubmit(v) {
-    if (this.over) return;
-    v = v.trim();
-    this.ti.clear();
-    if (!v || this.koLock) return;     // K.O. 연출 중에는 입력을 받지 않는다
-    this.stats.start();
-    if (v === this.target) this.hit('high');
-    else if (this.target2 && v === this.target2) this.hit('low');
-    else this.miss(v);
-  }
-
-  hit(level = 'high') {
-    // 상대 공격 직전에 맞히면 받아치기
-    if (!this.isSuper && this.atkT / this.atkMax > 0.72 && !this.pauseAtk) { this.parry(); return; }
-    const word = level === 'low' ? this.target2 : this.target;
-    const st = strokes(word);
-    // 막는 쪽으로 치면 막힘, 반대쪽이면 빈틈
-    const blocked = !this.isSuper && this.guard === level;
-    const opened = !this.isSuper && this.guard && this.guard !== level;
-    const dt = (performance.now() - this.wordT0) / 1000;
-    const crit = dt < 0.45 + st * 0.22;
-    this.stats.okStrokes += st; this.stats.okChars += word.length;
-    if (blocked) this.combo = 0;
-    this.combo++; this.hits++; this.maxCombo = Math.max(this.maxCombo, this.combo);
-    if (crit) this.crits++;
-    let dmg = Math.round(st * 4 * (1 + Math.min(this.combo, 40) * 0.05) * (crit ? 1.5 : 1));
-    const wasSuper = this.isSuper;
-    if (wasSuper) dmg *= 4;
-    if (blocked) dmg = Math.max(1, Math.round(dmg * 0.25));
-    if (opened) dmg = Math.round(dmg * 1.4);
-    this.enemy.hp = Math.max(0, this.enemy.hp - dmg);
-    if (blocked) { const fp = this.foeScreen(); floatText(this.ctx.fxLayer, fp.x, fp.y - 50, '막힘', 'ft-miss'); }
-    else if (opened) { const fp = this.foeScreen(); floatText(this.ctx.fxLayer, fp.x, fp.y - 50, '빈틈!', 'ft-crit'); this.setGuard(null, 0.6); }
-
-    // 낱말 = 공격 입력. 실제 맞는 순간(엔진이 알려 줌)에 소리·흔들림·숫자가 나온다
-    const power = st <= 5 ? 1 : st <= 9 ? 2 : 3;
-    const willKO = this.enemy.hp <= 0;
-    if (wasSuper) {
-      // 필살기는 여섯 번 치고 마지막 기술이 날아간다 — 피해를 나눠 숫자가 맞는 순간마다 뜨게
-      const parts = [0.06, 0.06, 0.08, 0.08, 0.1, 0.12, 0.5];
-      for (const k of parts) this.pendingHits.push({ dmg: Math.round(dmg * k), crit: true, big: k === 0.5 });
-    } else this.pendingHits.push({ dmg, crit, big: this.combo % 10 === 0, blocked });
-    if (wasSuper) {
-      sfx.charge(); this.superG = 0;
-      // 컷신(약 1.1초)이 끝나면 기술 이름과 함께 연타 시작
-      setTimeout(() => { if (!this.dead) banner(this.ctx.fxLayer, '필살 · ' + this.special, 'b-super', 1500); }, 1050);
-      setTimeout(() => { if (!this.dead) { this.$.dim.classList.add('on'); setTimeout(() => this.$.dim.classList.remove('on'), 2200); } }, 1100);
-      if (this.arena) this.arena.superArt(willKO); else this.onArenaHit('me', { kind: 'high' }, true);
+  function done(res) {
+    S.stats.add(res);
+    if (S.phase !== 'fight') return;
+    const f = def(S.p1);
+    if (S.kind === 'word') {
+      const clean = res.errors === 0;
+      if (clean) { S.chain++; S.stats.hit(); }
+      p1Attack('word', (2 + res.keys * 0.6) * f.dmg * (clean ? 1 : 0.5), res.keys);
+      S.p1.pow = Math.min(100, S.p1.pow + res.keys * 1.5 * f.pow);
+      if (S.chain >= f.chain) { S.chain = 0; setTarget('special'); S.banner = { t: 1.2, txt: '필살기 찬스!', sub: f.special }; Sound.sfx.charge(); return; }
+      setTarget('word');
+    } else if (S.kind === 'special') {
+      const acc = res.okChars / Math.max(1, res.chars);
+      const ok = acc >= 0.7;
+      p1Attack(ok ? 'special' : 'word', ok ? (10 + res.keys * 0.22) * f.dmg * acc : 4, res.keys);
+      S.p1.pow = Math.min(100, S.p1.pow + 25 * f.pow);
+      if (ok) S.specialsN++;
+      setTarget('word');
     } else {
-      this.superG = Math.min(100, this.superG + (crit ? 8 : 5) + Math.min(this.combo, 5));
-      if (this.arena) { if (willKO) this.arena.ko(); this.arena.attack(power, crit, level, blocked && !willKO); } else this.onArenaHit('me', { kind: level }, crit);
-      if (this.combo > 0 && this.combo % 12 === 0 && this.arena) { this.arena.dizzy(1.4); this.setGuard(null, 1.6); banner(this.ctx.fxLayer, '어질어질', 'b-combo', 900); }
+      superFinish(true, res);
     }
-    this.showCombo();
-    this.updateBars();
-    if (willKO) { this.isSuperKO = wasSuper; this.ko(); return; }
-    const goSuper = this.superG >= 100;
-    if (goSuper) { banner(this.ctx.fxLayer, '필살기 준비!', 'b-ready', 900); sfx.charge(); }
-    this.nextWord(goSuper);
   }
 
-  /** 엔진에서 실제로 주먹·발이 닿은 순간 */
-  onArenaHit(who, h, big, blocked) {
-    if (who === 'me') {
-      const d = this.pendingHits.shift() || { dmg: 0, crit: false, big };
-      if (blocked || d.blocked) {
-        sfx.line(); shake(0.12);
-        const p = this.foeScreen(); if (d.dmg) floatText(this.ctx.fxLayer, p.x, p.y - 20, String(d.dmg), 'ft-dmg');
-        this.lagBars(); return;
-      }
-      const { x, y } = this.foeScreen();
-      sfx.punch(Math.min(this.combo, 20) / 20);
-      if (d.crit || big) sfx.combo(this.combo);
-      shake(big ? 0.75 : d.crit ? 0.42 : 0.26);
-      hitstop(big ? 110 : 50);
-      if (d.dmg) {
-        // 연타가 쌓일수록 숫자가 커지고 흔들림이 세진다
-        const ft = floatText(this.ctx.fxLayer, x + (Math.random() - 0.5) * 30, y - 20, (d.crit ? '치명타 ' : '') + d.dmg, big ? 'ft-super' : d.crit ? 'ft-crit' : 'ft-dmg');
-        if (ft) ft.style.setProperty('--cs', (1 + Math.min(this.combo, 30) * 0.03).toFixed(2));
-      }
-      if (this.combo >= 5) shake(Math.min(0.6, 0.2 + this.combo * 0.012));
-      this.lagBars();
+  function trySuper() {
+    if (S.phase !== 'fight' || S.kind === 'super' || S.p1.pow < 100) { if (S.p1.pow < 100) Sound.sfx.back(); return; }
+    S.p1.pow = 0;
+    S.kind = 'super';
+    S.superN++;
+    S.cut = { t: 1.1, who: S.p1 };
+    S.freeze = true;
+    S.cpuAtk = null;
+    S.cpu.anim = null;
+    Typer.lock(true);
+    Sound.sfx.superFlash();
+    Sound.announce(def(S.p1).en + '!', { rate: 1.0 });
+    setAnim(S.p1, [{ f: F.UA, t: 1.1 }]);
+    S.hits = 0;
+  }
+  function startSuperTyping() {
+    setTarget('super');
+    S.superT = 0;
+    S.superHits = 0;
+    /* 아직 빠르기를 모르면 분당 60타로 보고, 평소 빠르기의 75%로도 끝낼 수 있게 시간을 준다 */
+    const kps = (S.stats.live() || 60) / 60;
+    S.superMax = clamp(Hangul.keysOf(S.target) / Math.max(0.5, kps * 0.75), 10, 90);
+    Typer.lock(false);
+    Typer.focus();
+  }
+  function superHit(ch) {
+    if (ch === ' ') return;
+    const f = def(S.p1);
+    S.hits++;
+    S.superHits = (S.superHits || 0) + 1;
+    S.stats.hit();
+    const d = 0.5 * Hangul.keysOf(ch) * f.dmg;
+    const p = S.cpu;
+    p.hp = Math.max(0.5, p.hp - d);
+    p.flash = 0.08;
+    setAnim(S.p1, [{ f: [F.PB, F.KA, F.KB, F.SB][S.hits % 4], t: 0.12 }, { f: F.UA, t: 99 }]);
+    setAnim(p, [{ f: F.HIT, t: 0.15 }, { f: F.HIT, t: 99 }]);
+    const hx = p.x - 24 + rand(-8, 8), hy = FLOOR - 60 + rand(-24, 16);
+    G.P.spark(hx, hy, 1, FX[f.fx]);
+    Sound.sfx.hit(0.7);
+    G.shake(2, 0.08);
+    S.dmgDone += d;
+  }
+  function superFinish(completed, res) {
+    const f = def(S.p1);
+    S.freeze = false;
+    S.kind = 'word';
+    Typer.stop();
+    if (completed) {
+      const acc = res ? res.okChars / Math.max(1, res.chars) : 1;
+      setAnim(S.p1, [{ f: F.UB, t: 0.6 }]);
+      Sound.sfx.special();
+      Play.after(0.38, () => {
+        if (!S || S.phase !== 'fight') return;
+        G.flash('#ffffff', 0.9, 3);
+        G.shake(9, 0.5);
+        G.hitstop(10);
+        Sound.sfx.boom();
+        for (let i = 0; i < 4; i++) G.P.spark(S.cpu.x - 20 + rand(-20, 20), FLOOR - 60 + rand(-40, 20), 3, FX[f.fx]);
+        hurt(S.cpu, 18 * f.dmg * acc, { heavy: true, noGuard: true, label: f.super });
+        if (f.fx === 'ice') chill(4);
+        if (S.phase === 'fight') setTarget('word');
+      });
     } else {
-      sfx.hurt(); shake(0.5); hitstop(80);
-      flash(this.ctx.flashEl, '#ff2a2a', 120);
-      const n = this.enemyHitsLeft > 0 ? this.enemyDmg : 4;
-      this.enemyHitsLeft--;
-      this.damagePlayer(n, '');
+      /* 시간이 다 돼도 친 만큼(30% 넘게)은 마무리 일격이 들어간다 */
+      const total = Math.max(1, S.target.replace(/ /g, '').length);
+      const ratio = clamp((S.superHits || 0) / total, 0, 1);
+      if (ratio >= 0.3) {
+        setAnim(S.p1, [{ f: F.UB, t: 0.5 }]);
+        Sound.sfx.special();
+        Play.after(0.3, () => {
+          if (!S || S.phase !== 'fight') return;
+          G.flash('#ffffff', 0.6, 3);
+          G.shake(6, 0.35);
+          G.hitstop(6);
+          Sound.sfx.boom();
+          hurt(S.cpu, 18 * f.dmg * ratio * 0.7, { heavy: true, noGuard: true, label: `${f.super} ${Math.round(ratio * 100)}%` });
+          if (S.phase === 'fight') setTarget('word');
+        });
+      } else {
+        G.P.num(200, 80, '초필살기 시간 끝!', { big: true, size: 12, color: 'white', vy: -10, g: 0, life: 1, pop: true });
+        setAnim(S.cpu, [{ f: F.IDLE[0], t: 0.1 }]);
+        setTarget('word');
+      }
+    }
+    S.cpuNext = S.cpuClock + 2.5;
+  }
+
+  /* 서리의 얼음: 얼린 상대는 잠깐 느려진다 (상대 시계가 반 빠르기로) */
+  function chill(sec) {
+    if (S.phase !== 'fight') return;
+    S.chill = Math.max(S.chill || 0, sec);
+    G.P.num(S.cpu.x - 4, FLOOR - 136, '얼음!', { big: true, size: 12, color: 'blue', vy: -16, g: 0, life: 0.9, pop: true });
+    G.P.burst(S.cpu.x - 10, FLOOR - 60, { n: 14, cols: ['#ffffff', '#c8f4ff', '#6ae0ff'], max: 110 });
+  }
+
+  /* ---------- 공격 ---------- */
+  function p1Attack(kind, dmg, keys) {
+    const p = S.p1, f = def(p);
+    const countered = S.cpuAtk && S.cpuAtk.st === 'windup';
+    if (kind === 'word') {
+      const seq = keys >= 7 ? [{ f: F.WALK, t: 0.06 }, { f: F.KA, t: 0.06 }, { f: F.KB, t: 0.16 }] : [{ f: F.WALK, t: 0.06 }, { f: F.PA, t: 0.04 }, { f: F.PB, t: 0.14 }];
+      setAnim(p, seq);
+      p.lunge = 0.24;
+      Sound.sfx.swing();
+      Play.after(0.11, () => { if (S && S.phase === 'fight') hurt(S.cpu, dmg * (countered ? 1.5 : 1), { counter: countered }); });
+    } else {
+      setAnim(p, [{ f: F.SA, t: 0.22 }, { f: F.SB, t: 0.42 }]);
+      Sound.sfx.special();
+      S.banner = { t: 1.0, txt: f.special, sub: '' };
+      const fx = f.fx;
+      Play.after(0.22, () => {
+        if (!S || S.phase !== 'fight') return;
+        G.P.add({
+          type: 'fn', x: p.x + 40, y: FLOOR - 62, vx: 360, vy: 0, life: 0.9, fn: (c, q, k) => {
+            if (q.x >= S.cpu.x - 30 && !q.done) {
+              q.done = true; q.life = q.t + 0.01;
+              G.P.spark(S.cpu.x - 26, FLOOR - 64, 3, FX[fx]);
+              G.hitstop(6);
+              hurt(S.cpu, dmg * (countered ? 1.3 : 1), { heavy: true, noGuard: true, counter: countered });
+              if (fx === 'ice') chill(3);
+              return;
+            }
+            drawProj(c, q.x, q.y, fx, k);
+          },
+        });
+      });
     }
   }
 
-  onArenaLand(who, ko) {
-    if (who === 'foe' && ko) this.koBanner();
+  function hurt(p, dmg, o = {}) {
+    if (S.phase !== 'fight') return;
+    const isCpu = p.side === 1;
+    if (isCpu && !o.noGuard && !o.counter && S.cpuAtk == null && Math.random() < S.lv.guard) {
+      Sound.sfx.guard();
+      setAnim(p, [{ f: F.PA, t: 0.25 }]);
+      G.P.burst(p.x - 22, FLOOR - 60, { n: 8, cols: ['#ffffff', '#c8e8ff', '#6ab0ff'], max: 120 });
+      G.P.num(p.x - 10, FLOOR - 110, 'GUARD', { size: 12, color: '#c8e8ff', vy: -30, g: 0, life: 0.6 });
+      dmg *= 0.3;
+      p.hp = Math.max(0, p.hp - dmg);
+      S.dmgDone += dmg;
+      if (p.hp <= 0) ko(p);
+      return;
+    }
+    p.hp = Math.max(0, p.hp - dmg);
+    p.flash = 0.1;
+    p.push = o.heavy ? 22 : 9;
+    if (isCpu) {
+      S.dmgDone += dmg;
+      S.hits = o.keepHits ? S.hits : S.hits + 1;
+      S.hitT = 1.2;
+      S.cpu.pow = Math.min(100, S.cpu.pow + 6);
+      if (o.counter) {
+        S.counters++;
+        S.cpuAtk = null;
+        S.cpuNext = S.cpuClock + rand(...S.lv.interval);
+        G.P.num(p.x - 4, FLOOR - 128, 'COUNTER!', { big: true, size: 12, color: 'blue', vy: -20, g: 0, life: 0.9, pop: true });
+        G.flash('#ffffff', 0.35, 6);
+      }
+    } else {
+      S.hitsTaken++;
+      S.p1.pow = Math.min(100, S.p1.pow + 8);
+      S.hits = 0;
+    }
+    setAnim(p, o.heavy ? [{ f: F.HEAVY, t: 0.5 }] : [{ f: F.HIT, t: 0.3 }]);
+    const fxCols = isCpu ? FX[def(S.p1).fx] : FX[def(S.cpu).fx];
+    G.P.spark(p.x + (isCpu ? -22 : 22), FLOOR - 62 + rand(-14, 10), o.heavy ? 3 : 1, fxCols);
+    G.shake(o.heavy ? 6 : 3, o.heavy ? 0.3 : 0.12);
+    G.hitstop(o.heavy ? 7 : 3);
+    Sound.sfx.hit(o.heavy ? 2.5 : 1);
+    G.P.num(p.x + rand(-6, 6), FLOOR - 120, Math.round(dmg * 10), { size: 12, color: isCpu ? '#fff7a8' : '#ff8a8a', vy: -40, g: 60, life: 0.7 });
+    if (o.label) S.banner = { t: 1.4, txt: o.label, sub: '' };
+    if (p.hp <= 0) ko(p);
   }
 
-  parry() {
-    this.parries = (this.parries || 0) + 1;
-    this.stats.okStrokes += strokes(this.target); this.stats.okChars += this.target.length;
-    this.atkT = 0;
-    this.superG = Math.min(100, this.superG + 22);
-    // 받아치기는 손해가 아니라 이득: 콤보가 이어지고 반격 피해가 들어간다
-    this.combo++; this.hits++; this.maxCombo = Math.max(this.maxCombo, this.combo);
-    const dmg = Math.round(strokes(this.target) * 6);
-    this.enemy.hp = Math.max(1, this.enemy.hp - dmg);
-    { const fp = this.foeScreen(); floatText(this.ctx.fxLayer, fp.x, fp.y - 30, '반격 ' + dmg, 'ft-crit'); }
-    this.showCombo && this.showCombo();
-    sfx.super(); shake(0.4); hitstop(120);
-    banner(this.ctx.fxLayer, '받아치기', 'b-ready', 800);
-    if (this.arena) this.arena.parry();
-    this.updateBars(); this.lagBars();
-    this.nextWord(this.superG >= 100);
+  /* CPU */
+  function cpuThink() {
+    if (S.freeze || S.phase !== 'fight') return;
+    const lv = S.lv;
+    if (!S.cpuAtk && S.cpuClock >= S.cpuNext) {
+      const special = S.cpu.pow >= 100;
+      S.cpuAtk = { st: 'windup', t: 0, dur: special ? lv.windup + 0.7 : lv.windup, special };
+      if (special) S.cpu.pow = 0;
+      setAnim(S.cpu, [{ f: special ? F.SA : F.PA, t: 99 }]);
+      Sound.sfx.charge();
+    }
+  }
+  function cpuStrike() {
+    const a = S.cpuAtk;
+    S.cpuAtk = { st: 'strike', t: 0 };
+    const c = S.cpu, f = def(c);
+    if (a.special) {
+      setAnim(c, [{ f: F.SB, t: 0.5 }]);
+      Sound.sfx.special();
+      S.banner = { t: 1.0, txt: f.special, sub: f.name, cpu: true };
+      G.P.add({
+        type: 'fn', x: c.x - 40, y: FLOOR - 62, vx: -360, vy: 0, life: 0.9, fn: (cx, q, k) => {
+          if (q.x <= S.p1.x + 30 && !q.done) { q.done = true; q.life = q.t + 0.01; hurt(S.p1, S.lv.dmg * 2.1, { heavy: true }); return; }
+          cx.save(); cx.translate(q.x * 2, 0); cx.scale(-1, 1); drawProj(cx, q.x, q.y, f.fx, k); cx.restore();
+        },
+      });
+    } else {
+      setAnim(c, [{ f: F.WALK, t: 0.06 }, { f: Math.random() < 0.5 ? F.PB : F.KB, t: 0.18 }]);
+      c.lunge = 0.24;
+      Sound.sfx.swing();
+      Play.after(0.11, () => { if (S && S.phase === 'fight' && !S.freeze) hurt(S.p1, S.lv.dmg * rand(0.85, 1.15)); });
+    }
+    S.cpuNext = S.cpuClock + rand(...S.lv.interval);
   }
 
-  /** 상대 파이터의 화면 좌표 (엔진은 정수 배율로 가운데 맞춰 그린다) */
-  foeScreen(who = 'foe') {
-    const c = this.$.view.getBoundingClientRect();
-    if (!this.arena) return { x: c.left + c.width * 0.66, y: c.top + c.height * 0.55 };
-    const p = this.arena.pos(who), k = Math.max(1, Math.floor(Math.min(c.width / p.W, c.height / p.H)));
-    return { x: c.left + (c.width - p.W * k) / 2 + p.x * k, y: c.top + (c.height - p.H * k) / 2 + p.y * k };
+  function drawProj(c, x, y, kind, k) {
+    const fx = FX[kind];
+    x = Math.round(x); y = Math.round(y);
+    if (kind === 'wind') {
+      for (let i = 0; i < 3; i++) { const r = 16 - i * 3; for (let a = -1.2; a <= 1.2; a += 0.07) G.px(c, x - i * 6 + Math.cos(a) * r, y + Math.sin(a) * r * 1.5, fx[i], 2); }
+      for (let i = 1; i < 6; i++) G.px(c, x - 14 - i * 6, y + Math.sin(k * 30 + i) * 6, fx[1], 1);
+    } else if (kind === 'ice') {
+      for (let j = 0; j < 3; j++) {
+        const ox = x - j * 12, oy = y + (j - 1) * 9;
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + k * 9 + j; G.line(c, ox, oy, ox + Math.cos(a) * (7 - j), oy + Math.sin(a) * (7 - j), i % 2 ? fx[1] : fx[0]); }
+        G.px(c, ox, oy, '#ffffff', 2);
+      }
+    } else if (kind === 'rock') {
+      for (let i = 0; i < 5; i++) {
+        const rx = x - i * 8, h = 16 - i * 3;
+        c.fillStyle = fx[3]; c.fillRect(rx - 3, FLOOR - h, 7, h);
+        c.fillStyle = fx[1]; c.fillRect(rx - 3, FLOOR - h, 7, 2);
+        c.fillStyle = fx[0]; c.fillRect(rx - 2, FLOOR - h, 2, 1);
+      }
+      G.ellipse(c, x, FLOOR - 1, 16, 3, fx[2]);
+    } else {
+      let px0 = x - 30, py0 = y;
+      for (let i = 1; i <= 7; i++) { const nx = x - 30 + i * 5, ny = y + (i % 2 ? -7 : 7) * (1 - i / 8); G.line(c, px0, py0, nx, ny, i % 2 ? fx[0] : fx[2], 2); px0 = nx; py0 = ny; }
+      G.disc(c, x + 5, y, 5, fx[1]); G.disc(c, x + 5, y, 2, '#ffffff');
+    }
   }
 
-  impact(x, y, kind) {
-    const e = el('div', 'impact ' + kind);
-    e.style.left = x + 'px'; e.style.top = y + 'px';
-    this.ctx.fxLayer.appendChild(e);
-    setTimeout(() => e.remove(), 420);
+  /* ---------- 판 흐름 ---------- */
+  function newRound() {
+    S.round++;
+    S.p1.hp = S.cpu.hp = 100; S.p1.shownHp = S.cpu.shownHp = 100;
+    S.p1.x = HOME[0]; S.cpu.x = HOME[1];
+    S.p1.anim = S.cpu.anim = null;
+    S.time = ROUND_T;
+    S.cpuAtk = null;
+    S.cpuClock = 0;
+    S.cpuNext = 2.5 + rand(0, 1.5);
+    S.chill = 0;
+    S.timeover = false;
+    S.chain = 0;
+    S.kind = 'word';
+    S.freeze = false;
+    S.cut = null; S.banner = null;
+    S.phase = 'round';
+    S.phaseT = 0;
+    S.hitsTaken = 0;
+    S.roundDmgTaken = 0;
+    Typer.lock(true);
+    setTarget('word');
+    Typer.lock(true);
+    Sound.announce(S.round >= 3 ? 'Final round' : `Round ${S.round}`);
+  }
+  function ko(p) {
+    if (S.phase !== 'fight') return;
+    S.phase = 'ko';
+    S.phaseT = 0;
+    S.loser = p;
+    Typer.lock(true);
+    if (S.kind === 'super') { S.kind = 'word'; S.freeze = false; }
+    S.cut = null; S.banner = null;
+    G.slowmo(0.25, 1.4);
+    G.flash('#ffffff', 0.9, 2);
+    G.shake(8, 0.8);
+    Sound.sfx.ko();
+    Sound.announce('K.O.', { rate: 0.8 });
+    setAnim(p, [{ f: F.HEAVY, t: 0.5 }, { f: F.DOWN, t: 99 }]);
+    p.push = 40;
+    S.cpuAtk = null;
+  }
+  function timeUp() {
+    S.phase = 'ko';
+    S.phaseT = 0;
+    Typer.lock(true);
+    S.cut = null; S.banner = null;
+    S.loser = S.p1.hp > S.cpu.hp ? S.cpu : S.cpu.hp > S.p1.hp ? S.p1 : null;
+    S.timeover = true;
+    Sound.announce('Time over');
+    if (S.loser) setAnim(S.loser, [{ f: F.HIT, t: 99 }]);
+  }
+  function roundEnd() {
+    S.phase = 'roundEnd';
+    S.phaseT = 0;
+    const w = S.loser ? foe(S.loser) : null;
+    if (w) {
+      w.wins++;
+      setAnim(w, [{ f: F.WIN, t: 99 }]);
+      if (w === S.p1) { S.perfect = S.p1.hp >= 99.5; Sound.announce(S.perfect ? 'Perfect!' : 'You win'); if (S.perfect) Sound.sfx.fanfare(); else Sound.sfx.cheer(1, 0.14); }
+      else { Sound.announce('You lose'); }
+    }
+  }
+  function afterRound() {
+    if (S.p1.wins >= 2 || S.cpu.wins >= 2 || S.round >= 5) { matchEnd(); return; }
+    newRound();
+  }
+  function matchEnd() {
+    S.phase = 'match';
+    S.phaseT = 0;
+    Typer.stop();
+    Sound.music.stop();
+    const win = S.p1.wins > S.cpu.wins;
+    if (win) { Sound.music.play(SONGS.victory, 0); } else Sound.sfx.lose();
+    S.matchWin = win;
+  }
+  function results() {
+    const st = S.stats;
+    const win = S.matchWin;
+    const score100 = (win ? 50 : 20) + st.acc * 0.35 + Math.min(15, S.counters * 3);
+    Play.end({
+      head: win ? 'YOU WIN!' : 'YOU LOSE',
+      sub: `${def(S.p1).name} vs ${def(S.cpu).name} · ${S.lv.name} · ${S.p1.wins} : ${S.cpu.wins}`,
+      grade: gradeOf(score100),
+      kpm: st.kpm, acc: st.acc, keys: st.keys, score: Math.round(S.dmgDone * 10) + (win ? 5000 : 0),
+      extra: [['결과', `${S.p1.wins}:${S.cpu.wins}`, win ? '승' : '패'], ['카운터', S.counters, '번'], ['필살기', S.specialsN, '번'], ['초필살기', S.superN, '번']],
+    });
   }
 
-  miss(v) {
-    this.misses++;
-    this.stats.badChars += Math.max(v.length, this.target.length);
-    sfx.miss();
-    if (this.combo >= 5) floatText(this.ctx.fxLayer, innerWidth * 0.2, innerHeight * 0.35, `${this.combo} 콤보 끊김!`, 'ft-miss');
-    this.combo = 0; this.showCombo();
-    shake(0.25);
-    this.$.word.classList.remove('shake-x'); void this.$.word.offsetWidth; this.$.word.classList.add('shake-x');
-    if (this.arena) this.arena.comboReset();
-    floatText(this.ctx.fxLayer, innerWidth * 0.5, innerHeight * 0.36, '빗나감', 'ft-miss');
+  /* ---------- 패널 ---------- */
+  function renderPanel() {
+    const p = $('#type-panel');
+    if (!S) return;
+    if (S.phase === 'select' || S.phase === 'vs') {
+      p.innerHTML = `<div class="tp-guide"><b>타자 격투</b> — <kbd>←</kbd><kbd>→</kbd> 캐릭터 · <kbd>↑</kbd><kbd>↓</kbd> 상대 실력 · <kbd>Enter</kbd> 결정 · <kbd>Esc</kbd> 나가기<br>
+        낱말을 치고 <kbd>Space</kbd> = 공격 · 깨끗한 낱말을 이어 치면 <b class="y">짧은글 필살기</b> · POW가 차면 <kbd>↑</kbd>나 <kbd>Tab</kbd>으로 <b class="y">긴글 초필살기</b></div>`;
+      return;
+    }
+    p.onclick = () => Typer.focus();
+    const f = def(S.p1);
+    const kind = S.kind;
+    const chainDots = Array.from({ length: f.chain }, (_, i) => `<i class="${i < S.chain ? 'on' : ''}"></i>`).join('');
+    const powFull = S.p1.pow >= 100;
+    if (kind !== 'word') {
+      const right = kind === 'super'
+        ? `남은 시간 <b id="ft-time">${Math.max(0, S.superMax - S.superT).toFixed(1)}</b>초`
+        : powFull ? '<span class="ft-maxs">MAX! <kbd>↑</kbd> 또는 <kbd>Tab</kbd> 초필살기</span>'
+          : `POW <span class="ft-pow sm"><i style="width:${S.p1.pow}%"></i></span>`;
+      p.innerHTML = `<div class="ft-panel sent ${kind}">
+        <div class="ft-head"><span class="ft-tag">${kind === 'special' ? '필살기 · ' + esc(f.special) : '초필살기 · ' + esc(f.super)}</span><span class="ft-headr">${right}</span></div>
+        <div class="ft-line ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(S.target, S.st)}</div>
+        <div class="ft-typed">${typedHTML(S.target, S.st)}</div>
+      </div>
+      <div class="tp-hint">다 치면 저절로 발동 · 틀린 글자는 그냥 두고 계속 쳐도 돼요 · <kbd>Enter</kbd>로 바로 발동 · <kbd>Esc</kbd> 멈춤</div>`;
+      return;
+    }
+    const center = `<div class="ft-word ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(S.target, S.st, true)}</div>`;
+    p.innerHTML = `<div class="ft-panel">
+      <div class="ft-side"><div class="ft-l">필살기까지</div><div class="ft-chain">${kind === 'word' ? chainDots : kind === 'special' ? '<b>지금!</b>' : '<b>초필살!</b>'}</div>
+        <div class="ft-l">POW</div><div class="ft-pow ${powFull ? 'max' : ''}"><i style="width:${S.p1.pow}%"></i></div></div>
+      ${center}
+      <div class="ft-side right">${powFull ? '<div class="ft-max">MAX!<br><kbd>↑</kbd> 또는 <kbd>Tab</kbd></div>' : '<div class="ft-l">상대가 <b class="r">!</b> 할 때<br>낱말을 끝내면 카운터</div>'}</div>
+    </div>
+    <div class="tp-hint">낱말 + <kbd>Space</kbd> 공격 · 필살기·초필살기는 다 치면 자동 발동 (틀려도 <kbd>Enter</kbd>로 발동) · <kbd>Esc</kbd> 멈춤</div>`;
   }
 
-  enemyAttack() {
-    const n = 2 + (this.round > 2 ? 1 : 0);
-    this.enemyHitsLeft = n; this.enemyDmg = Math.round((12 + this.round * 2) / n);
-    this.setGuard(null, 1.2);
-    if (this.arena) this.arena.enemyCombo(n, this.atkLevel); else this.onArenaHit('foe', { kind: 'high' }, false);
-    this.combo = 0; this.showCombo(); this.pendingHits.length = 0;
-    this.ti.clear();   // 치던 낱말은 버리고 새 낱말로
-    this.nextWord(this.isSuper);
+  /* ---------- 그리기 ---------- */
+  function face(c, id, x, y, flip, sil) {
+    drawFace(c, id, x, y, 52, flip);
+    if (sil) { c.fillStyle = sil; c.fillRect(x, y, 52, 52); }
+  }
+  const stripeCache = {};
+  function stripes(c, t, col1, col2) {
+    const key = col1 + col2;
+    let pat = stripeCache[key];
+    if (!pat) {
+      const tile = document.createElement('canvas');
+      tile.width = 16; tile.height = 16;
+      const x = tile.getContext('2d');
+      x.fillStyle = col1; x.fillRect(0, 0, 16, 16);
+      x.fillStyle = col2;
+      for (let y = 0; y < 16; y += 2) for (const x0 of [-16, 0]) x.fillRect(x0 + y, y, 6, 2);
+      pat = stripeCache[key] = c.createPattern(tile, 'repeat');
+    }
+    const off = Math.round((t * 30) % 16);
+    c.save();
+    c.translate(off, 0);
+    c.fillStyle = pat;
+    c.fillRect(-16, 0, G.W + 32, G.H);
+    c.restore();
+  }
+  function drawSelect(c) {
+    stripes(c, S.t, '#14060c', '#200a14');
+    const idx = FIGHTER_IDS.indexOf(S.pick);
+    const f = FIGHTERS[S.pick];
+    /* 내 초상화 (왼쪽 큰 그림) */
+    const slide = Math.round(Math.max(0, 1 - S.pickT * 6) * -40);
+    drawPortrait(c, f.portrait, slide, 0, 112, 224);
+    c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(0, 196, 112, 28);
+    G.text(c, f.name, 6 + slide, 204, { valign: 'm', color: f.color, bold: true });
+    G.text(c, f.en, 6 + slide, 216, { valign: 'm', color: '#fff', font: 'Galmuri9', size: 10 });
+    /* 상대 (오른쪽) */
+    if (S.cpuPick) {
+      drawPortrait(c, FIGHTERS[S.cpuPick].portrait, 288, 0, 112, 224, { flip: true });
+    } else {
+      c.save(); c.globalAlpha = 0.9;
+      drawPortrait(c, FIGHTERS[FIGHTER_IDS[Math.floor(S.t * 8) % 4]].portrait, 288, 0, 112, 224, { flip: true });
+      c.restore();
+      c.fillStyle = 'rgba(20,6,12,.82)'; c.fillRect(288, 0, 112, 224);
+      G.big(c, '?', 344, 100, { size: 36, color: 'red' });
+      G.text(c, 'CPU', 344, 130, { align: 'c', valign: 'm', color: '#ff8a8a' });
+    }
+    G.big(c, 'SELECT YOUR FIGHTER', 200, 12, { size: 12, color: 'gold' });
+    /* 얼굴 칸 2×2 */
+    const gx = 146, gy = 24;
+    FIGHTER_IDS.forEach((id, i) => {
+      const x = gx + (i % 2) * 56, y = gy + Math.floor(i / 2) * 56;
+      const on = id === S.pick;
+      c.fillStyle = on ? (Math.floor(S.t * 6) % 2 ? '#ff2e63' : '#ffe14a') : '#3a1a28';
+      c.fillRect(x - 2, y - 2, 56, 56);
+      face(c, id, x, y, false, on ? null : 'rgba(10,0,8,.45)');
+      if (on) G.text(c, '1P', x + 2, y + 2, { color: '#ff2e63', font: 'Galmuri9', size: 10, outline: '#000' });
+      S.hit.push({ x: x - 2, y: y - 2, w: 56, h: 56, f: () => { if (S.pick === id) confirm(); else { S.pick = id; S.pickT = 0; Sound.sfx.move(); } } });
+    });
+    /* 정보 */
+    const iy = 138;
+    G.text(c, `${f.style}`, 200, iy, { align: 'c', valign: 'm', color: f.color });
+    const st = Object.entries(f.stats);
+    st.forEach(([k, v], i) => {
+      const y = iy + 12 + i * 10;
+      G.text(c, k, 150, y, { valign: 'm', color: '#e8d8e0', font: 'Galmuri9', size: 10 });
+      for (let j = 0; j < 5; j++) { c.fillStyle = j < v ? f.color : '#3a1a28'; c.fillRect(176 + j * 15, y - 3, 13, 6); }
+    });
+    G.text(c, `필살 ${f.special}`, 200, iy + 46, { align: 'c', valign: 'm', color: '#fff', font: 'Galmuri9', size: 10 });
+    G.text(c, `낱말 ${f.chain}개마다 필살기`, 200, iy + 57, { align: 'c', valign: 'm', color: '#ffd0a0', font: 'Galmuri9', size: 10 });
+    /* 상대 실력 */
+    CPU_LV.forEach((lv, i) => {
+      const x = 134 + i * 45, y = 206, on = i === S.lvI;
+      c.fillStyle = on ? '#ff2e63' : '#3a1a28'; c.fillRect(x, y, 42, 14);
+      G.text(c, lv.name, x + 21, y + 7, { align: 'c', valign: 'm', color: on ? '#fff' : '#c8a8b8', font: 'Galmuri9', size: 10 });
+      S.hit.push({ x, y, w: 42, h: 14, f: () => { S.lvI = i; Sound.sfx.move(); } });
+    });
+  }
+  function confirm() {
+    if (S.phase !== 'select') return;
+    Sound.sfx.select();
+    Sound.announce(FIGHTERS[S.pick].en);
+    const others = FIGHTER_IDS.filter((x) => x !== S.pick);
+    S.cpuPick = pick(others);
+    S.stageId = FIGHTERS[S.cpuPick].stage;
+    S.phase = 'vs';
+    S.phaseT = 0;
+    Settings.set('fightLv', S.lvI);
+    if (S.opts) S.opts.last = { pick: S.pick, lvI: S.lvI };
+    renderPanel();
+  }
+  function drawVs(c) {
+    const k = S.phaseT;
+    stripes(c, S.t * 3, '#0a0408', '#1a0610');
+    const a = ease.outCubic(clamp(k / 0.45, 0, 1));
+    const f1 = FIGHTERS[S.pick], f2 = FIGHTERS[S.cpuPick];
+    drawPortrait(c, f1.portrait, Math.round(-112 + a * 150), 0, 112, 224);
+    drawPortrait(c, f2.portrait, Math.round(400 - a * 150), 0, 112, 224, { flip: true });
+    c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(0, 186, G.W, 30);
+    G.text(c, f1.name, 92, 200, { align: 'c', valign: 'm', color: f1.color, bold: true });
+    G.text(c, f2.name, 308, 200, { align: 'c', valign: 'm', color: f2.color, bold: true });
+    if (k > 0.45) G.big(c, 'VS', 200, 104, { size: 36, color: 'red', scale: 1 + Math.max(0, 0.7 - k) * 2 });
+    G.text(c, STAGES[S.stageId].name, 200, 212, { align: 'c', valign: 'm', color: '#ffd0a0', font: 'Galmuri9', size: 10 });
+  }
+  function drawStage(c) {
+    const st = STAGES[S.stageId];
+    const im = G.img[st.img];
+    const mid = (S.p1.x + S.cpu.x) / 2;
+    const cam = clamp(Math.round(mid - 200), -24, 24);
+    if (im) c.drawImage(im, -24 - cam, 0);
+    if (S.cut && S.cut.t > 0) { c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(0, 0, G.W, G.H); }
+  }
+  function drawFighters(c) {
+    const ps = [S.p1, S.cpu];
+    for (const p of ps) G.ellipse(c, p.x + p.dx, FLOOR, 22, 4, 'rgba(0,0,0,.45)');
+    const order = S.cpuAtk && S.cpuAtk.st === 'strike' ? [S.p1, S.cpu] : [S.cpu, S.p1];
+    for (const p of order) {
+      const sh = G.sheets[p.id];
+      const f = p.anim ? p.f : F.IDLE[Math.floor(S.t * 5 + p.side * 2) % 4];
+      const flip = p.side === 1;
+      const x = p.x + p.dx;
+      if (S.kind === 'super' && p === S.p1 && !S.cut) {
+        for (let i = 1; i <= 2; i++) G.frame(c, sh, f, x - i * 6, FLOOR, { flip, sil: def(p).color, alpha: 0.3 / i });
+      }
+      G.frame(c, sh, f, x, FLOOR, { flip });
+      if (p === S.cpu && S.chill > 0) G.frame(c, sh, f, x, FLOOR, { flip, sil: '#a8ecff', alpha: 0.32 + 0.08 * Math.sin(S.t * 10) });
+      if (p.flash > 0) G.frame(c, sh, f, x, FLOOR, { flip, sil: '#ffffff', alpha: 0.6 });
+    }
+    if (S.cpuAtk && S.cpuAtk.st === 'windup') {
+      const k = S.cpuAtk.t / S.cpuAtk.dur;
+      if (Math.floor(S.t * (8 + k * 12)) % 2) G.big(c, '!', S.cpu.x - 4, FLOOR - 128, { size: 24, color: S.cpuAtk.special ? 'purple' : 'red' });
+      G.bar(c, S.cpu.x - 24, FLOOR + 6, 48, 3, k, ['#ffd0c0', '#ff4a4a', '#8a0a1e'], { bg: '#200a10' });
+    }
+  }
+  function drawHud(c) {
+    const p1 = S.p1, p2 = S.cpu;
+    p1.shownHp = lerp(p1.shownHp, p1.hp, 0.06);
+    p2.shownHp = lerp(p2.shownHp, p2.hp, 0.06);
+    const bw = 150, by = 14;
+    const hpCols = (v) => (v > 30 ? ['#fff7c2', '#ffd23f', '#d08a00'] : ['#ffd0c0', '#ff4a3c', '#a0101e']);
+    G.bar(c, 20, by, bw, 9, p1.shownHp / 100, ['#ffffff', '#ff8a6a', '#c03020'], { bg: '#30080c' });
+    G.bar(c, 20, by, bw, 9, p1.hp / 100, hpCols(p1.hp), { bg: 'rgba(0,0,0,0)', frame: 'rgba(0,0,0,0)' });
+    G.bar(c, G.W - 20 - bw, by, bw, 9, p2.shownHp / 100, ['#ffffff', '#ff8a6a', '#c03020'], { bg: '#30080c', rtl: true });
+    G.bar(c, G.W - 20 - bw, by, bw, 9, p2.hp / 100, hpCols(p2.hp), { bg: 'rgba(0,0,0,0)', frame: 'rgba(0,0,0,0)', rtl: true });
+    G.text(c, def(p1).en, 20, 31, { valign: 'm', color: '#fff', font: 'Galmuri9', size: 10 });
+    G.text(c, def(p2).en, G.W - 20, 31, { align: 'r', valign: 'm', color: '#fff', font: 'Galmuri9', size: 10 });
+    for (let i = 0; i < 2; i++) {
+      G.disc(c, 166 - i * 9, 31, 3, i < p1.wins ? '#ffe14a' : '#3a2030');
+      G.disc(c, G.W - 166 + i * 9, 31, 3, i < p2.wins ? '#ffe14a' : '#3a2030');
+    }
+    c.fillStyle = '#05040f'; c.fillRect(184, 6, 32, 24);
+    c.fillStyle = '#2a1018'; c.fillRect(185, 7, 30, 22);
+    G.text(c, Math.ceil(S.time), 200, 18, { align: 'c', valign: 'm', color: S.time <= 10 ? '#ff6a5a' : '#fff7c2', bold: true, size: 12 });
+    /* POW */
+    const pw = 90;
+    const full1 = p1.pow >= 100;
+    G.bar(c, 20, G.H - 12, pw, 5, p1.pow / 100, full1 ? ['#ffffff', Math.floor(S.t * 8) % 2 ? '#ffe14a' : '#ff8a1f', '#c05000'] : ['#d0f0ff', '#3ab0ff', '#1a50c0'], { bg: '#0a1020' });
+    G.text(c, full1 ? 'MAXIMUM ↑' : 'POW', 20, G.H - 20, { valign: 'm', color: full1 ? '#ffe14a' : '#a0c8ff', font: 'Galmuri9', size: 10 });
+    S.hit.push({ x: 16, y: G.H - 28, w: pw + 8, h: 26, f: () => trySuper() });
+    G.bar(c, G.W - 20 - pw, G.H - 12, pw, 5, p2.pow / 100, ['#ffd0c0', '#ff6a3a', '#a02010'], { bg: '#200a08', rtl: true });
+    if (S.hitT > 0 && S.hits >= 2) {
+      G.big(c, `${S.hits} HIT`, 22, 92, { size: 12, color: 'gold', align: 'l' });
+      G.text(c, 'COMBO', 24, 104, { color: '#ffd0a0', font: 'Galmuri9', size: 10 });
+    }
+    if (S.banner && S.banner.t > 0) {
+      const a = Math.min(1, S.banner.t * 3);
+      const y = 52;
+      c.save(); c.globalAlpha = a * 0.8;
+      c.fillStyle = S.banner.cpu ? '#400810' : '#081840';
+      c.fillRect(0, y - 11, G.W, 22);
+      c.restore();
+      G.big(c, S.banner.txt, 200, y, { size: 12, color: S.banner.cpu ? 'red' : 'gold', alpha: a });
+      if (S.banner.sub) G.text(c, S.banner.sub, 200, y + 16, { align: 'c', valign: 'm', color: '#fff', alpha: a, font: 'Galmuri9', size: 10 });
+    }
+    if (S.kind === 'super' && !S.cut) {
+      const k = clamp(1 - S.superT / S.superMax, 0, 1);
+      G.bar(c, 120, 40, 160, 4, k, ['#fff', '#ffe14a', '#ff8a1f'], { bg: '#201008' });
+    }
+  }
+  function drawCut(c) {
+    const k = 1 - S.cut.t / 1.1;
+    const f = def(S.cut.who);
+    const y = 64, h = 84;
+    c.fillStyle = f.color;
+    c.fillRect(0, y - 3, G.W, h + 6);
+    c.fillStyle = '#05040f';
+    c.fillRect(0, y, G.W, h);
+    for (let i = 0; i < 26; i++) { const lx = ((i * 53 + k * 900) % 460) - 30; c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(Math.round(lx), y + ((i * 17) % h), 30, 1); }
+    const px = Math.round(-60 + ease.outCubic(Math.min(1, k * 3)) * 100);
+    c.save(); c.beginPath(); c.rect(0, y, G.W, h); c.clip();
+    drawPortrait(c, f.portrait, px, y - 20, 112, 224);
+    c.restore();
+    G.big(c, f.super, 260, y + 34, { size: 24, color: 'gold', scale: 1 + Math.max(0, 0.3 - k) * 2 });
+    G.text(c, '초필살기 · 긴 글을 끝까지 쳐라!', 260, y + 62, { align: 'c', valign: 'm', color: '#fff' });
   }
 
-  damagePlayer(n, text) {
-    this.php = Math.max(0, this.php - n);
-    this.ctx.vignetteEl.classList.remove('hit'); void this.ctx.vignetteEl.offsetWidth; this.ctx.vignetteEl.classList.add('hit');
-    if (text) floatText(this.ctx.fxLayer, innerWidth * 0.18, innerHeight * 0.2, text, 'ft-miss');
-    this.updateBars(); this.lagBars();
-    if (this.php <= 0) { if (this.arena) this.arena.lose(); this.finish('체력이 바닥났다'); }
+  /* 로비 카드 미리보기: 두 선수가 번갈아 치고받는다 */
+  let pv = null;
+  function preview(c, t, w, h) {
+    if (!pv) pv = { k: -1 };
+    const im = G.img.st_rooftop;
+    const fl = Math.max(h - 14, 126);
+    const oy = fl - 210;
+    if (im) c.drawImage(im, Math.round((w - 448) / 2), oy);
+    const a = G.sheets.hanbit, b = G.sheets.musoe;
+    const cyc = t % 2.4;
+    const ax = Math.round(w / 2 - 38), bx = Math.round(w / 2 + 38);
+    let fa = F.IDLE[Math.floor(t * 5) % 4], fb = F.IDLE[Math.floor(t * 5 + 2) % 4], la = 0, lb = 0;
+    if (cyc < 0.3) { fa = cyc < 0.1 ? F.WALK : F.KB; la = 10; fb = cyc > 0.12 ? F.HIT : fb; }
+    else if (cyc > 1.2 && cyc < 1.5) { fb = cyc < 1.3 ? F.WALK : F.PB; lb = -10; fa = cyc > 1.32 ? F.HIT : fa; }
+    G.ellipse(c, ax, fl, 18, 3, 'rgba(0,0,0,.45)'); G.ellipse(c, bx, fl, 18, 3, 'rgba(0,0,0,.45)');
+    G.frame(c, b, fb, bx + lb, fl, { flip: true });
+    G.frame(c, a, fa, ax + la, fl);
+    const k = Math.floor(t / 1.2);
+    if (k !== pv.k) pv.k = k;
+    if ((cyc > 0.12 && cyc < 0.24) || (cyc > 1.32 && cyc < 1.44)) {
+      const hx = cyc < 1 ? bx - 20 : ax + 20, hy = fl - 60;
+      const r = 6 + Math.round((cyc % 1.2) * 20);
+      for (let i = 0; i < 8; i++) { const an = (i / 8) * Math.PI * 2; G.line(c, hx, hy, hx + Math.cos(an) * r, hy + Math.sin(an) * r, i % 2 ? '#ffe14a' : '#ffffff'); }
+    }
+    G.bar(c, 6, 6, Math.floor(w / 2) - 12, 4, 0.7, ['#fff7c2', '#ffd23f', '#d08a00'], { bg: '#30080c' });
+    G.bar(c, Math.ceil(w / 2) + 6, 6, Math.floor(w / 2) - 12, 4, 0.45, ['#fff7c2', '#ffd23f', '#d08a00'], { bg: '#30080c', rtl: true });
   }
 
-  ko() {
-    this.kos++;
-    this.pauseAtk = true; this.koShown = false; this.koLock = true;
-    this.$.word.innerHTML = '';
-    this.php = Math.min(100, this.php + 20);
-    if (!this.arena) this.koBanner();
-    clearTimeout(this.koT);
-    this.koT = setTimeout(() => this.koBanner(), this.isSuperKO ? 5500 : 2600);   // 엔진이 늦으면 그래도 띄운다
-  }
-
-  koBanner() {
-    if (this.koShown || this.over) return;
-    this.koShown = true; clearTimeout(this.koT);
-    sfx.ko(); shake(1); flash(this.ctx.flashEl, '#fff', 260);
-    banner(this.ctx.fxLayer, 'K.O.', 'b-ko', 1500);
-    if (this.arena) setTimeout(() => !this.dead && this.arena && this.arena.win(), 300);
-    setTimeout(() => {
-      if (this.over) return;
-      this.round++; this.pauseAtk = false; this.koLock = false;
-      bgmIntensity(Math.min(1, (this.round - 1) * 0.25));
-      this.spawnEnemy(); this.nextWord(this.superG >= 100);
-    }, 1900);
-  }
-
-  lagBars() {
-    setTimeout(() => { if (!this.$) return; this.$.lag.style.width = (this.enemy.hp / this.enemy.max * 100) + '%'; this.$.plag.style.width = this.php + '%'; }, 380);
-  }
-
-  showCombo() {
-    const c = this.$.combo;
-    c.querySelector('.num').textContent = this.combo;
-    c.style.setProperty('--cs', (1 + Math.min(this.combo, 40) * 0.015).toFixed(2));
-    c.classList.toggle('hot', this.combo >= 10); c.classList.toggle('fire', this.combo >= 20);
-    c.classList.toggle('show', this.combo >= 2);
-    c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump');
-    const cw = COMBO_WORDS.filter(([n]) => this.combo === n).map(x => x[1])[0];
-    if (cw) { c.querySelector('.cw').textContent = cw; banner(this.ctx.fxLayer, cw, 'b-combo', 800); sfx.combo(this.combo + 5); }
-    else if (this.combo < 3) c.querySelector('.cw').textContent = '';
-    const heat = Math.min(1, this.combo / 25);
-    this.ctx.stage.style.setProperty('--heat', heat.toFixed(2));
-  }
-
-  setGuard(level, sec = 2.5) {
-    this.guard = level; this.guardT = sec;
-    if (this.arena) this.arena.setGuard(level);
-    const g = this.$.guard;
-    g.textContent = level === 'high' ? '▲ 상단을 막는 중 → 하단으로!' : level === 'low' ? '▼ 하단을 막는 중 → 상단으로!' : '';
-    g.className = 'f-guard' + (level ? ' on ' + level : '');
-    this.$.pickHi.classList.toggle('blocked', level === 'high');
-    this.$.pickLo.classList.toggle('blocked', level === 'low');
-  }
-
-  updateBars() {
-    this.$.php.style.width = this.php + '%';
-    this.$.php.classList.toggle('low', this.php < 30);
-    const p = this.enemy.hp / this.enemy.max * 100;
-    this.$.ehp.style.width = p + '%';
-    this.$.sup.style.width = this.superG + '%';
-    this.$.sup.parentElement.classList.toggle('full', this.superG >= 100);
-    this.$.supLbl.textContent = this.superG >= 100 ? '가득' : '';
-  }
-
-  loop(t) {
-    if (this.over) return;
-    const dt = Math.min(0.1, (t - this.lastT) / 1000); this.lastT = t;
-    if (!isStopped() && this.stats.t0) {
-      // K.O. 연출 동안은 시계도, 타수 재는 시간도 멈춘다
-      if (this.koLock) this.stats.t0 += dt * 1000; else this.time -= dt;
-      if (!this.pauseAtk && !this.koLock) {
-        this.guardT -= dt;
-        if (this.guardT <= 0) {
-          const r = Math.random(), none = [0.5, 0.3, 0.2][this.level - 1];
-          this.setGuard(r < none ? null : r < none + (1 - none) / 2 ? 'high' : 'low', 2.2 + Math.random() * 1.6);
+  return {
+    id: 'fight',
+    preview,
+    autoPause: true,
+    init(o) {
+      S = { phase: 'select', t: 0, phaseT: 0, pick: 'hanbit', pickT: 1, lvI: clamp(Settings.get('fightLv') ?? 1, 0, 2), hit: [], cpuPick: null, st: null, wrongT: 0, banner: null, hits: 0, hitT: 0 };
+      S.opts = o;
+      if (o.retry && o.last) { Object.assign(S, o.last); Play.after(0, () => { if (S && S.phase === 'select') confirm(); }); }
+      Sound.music.play(SONGS.lobby, 0);
+      renderPanel();
+      G.cv.onclick = (e) => {
+        if (!S) return;
+        const [x, y] = Play.canvasPoint(e);
+        const h = S.hit.find((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+        if (h) h.f(); else if (S.phase === 'fight') Typer.focus();
+      };
+    },
+    onKey(e) {
+      if (S.phase === 'select') {
+        const i = FIGHTER_IDS.indexOf(S.pick);
+        if (e.key === 'ArrowLeft') { S.pick = FIGHTER_IDS[(i + 3) % 4]; S.pickT = 0; Sound.sfx.move(); return true; }
+        if (e.key === 'ArrowRight') { S.pick = FIGHTER_IDS[(i + 1) % 4]; S.pickT = 0; Sound.sfx.move(); return true; }
+        if (e.key === 'ArrowUp') { S.lvI = (S.lvI + 2) % 3; Sound.sfx.move(); return true; }
+        if (e.key === 'ArrowDown') { S.lvI = (S.lvI + 1) % 3; Sound.sfx.move(); return true; }
+        if (e.key === 'Enter' || e.key === ' ') { confirm(); return true; }
+        return false;
+      }
+      if (S.phase === 'fight' && (e.key === 'ArrowUp' || e.key === 'Tab')) { trySuper(); return true; }
+      return false;
+    },
+    /* 라운드를 시작하거나 싸우는 동안만 멈출 수 있다 */
+    canPause() { return S.phase === 'round' || S.phase === 'fight'; },
+    isMenu() { return S.phase === 'select'; },
+    update(dt) {
+      S.t += dt;
+      S.pickT += dt;
+      if (S.wrongT > 0) { S.wrongT -= dt; if (S.wrongT <= 0) renderPanel(); }
+      if (S.banner && S.banner.t > 0) S.banner.t -= dt;
+      if (S.hitT > 0) { S.hitT -= dt; if (S.hitT <= 0) S.hits = 0; }
+      if (S.phase === 'select') return;
+      S.phaseT += dt;
+      if (S.phase === 'vs') {
+        if (S.phaseT > 0.5 && !S.vsBoom) { S.vsBoom = true; Sound.sfx.boom(); G.shake(5, 0.3); G.flash('#ffffff', 0.6, 4); }
+        if (S.phaseT > 2.6) start();
+        return;
+      }
+      for (const p of [S.p1, S.cpu]) {
+        stepAnim(p, dt);
+        if (p.flash > 0) p.flash -= dt;
+        if (p.lunge > 0) { p.lunge -= dt; const k = p.lunge / 0.24; p.dx = Math.round(Math.sin(k * Math.PI) * 40) * (p.side === 0 ? 1 : -1); } else p.dx = 0;
+        if (p.push > 0) { const d = Math.min(p.push, dt * 160); p.x += (p.side === 0 ? -d : d); p.push -= d; }
+        else if (S.phase === 'fight') p.x = lerp(p.x, HOME[p.side], 0.05);
+        p.x = clamp(p.x, 40, 360);
+      }
+      if (S.cut) { S.cut.t -= dt; if (S.cut.t <= 0) { S.cut = null; if (S.phase === 'fight' && S.kind === 'super') startSuperTyping(); } }
+      if (S.phase === 'round') {
+        if (S.phaseT > 2.0) { S.phase = 'fight'; Typer.lock(false); Typer.focus(); Sound.sfx.go(); Sound.announce('Fight!'); }
+        return;
+      }
+      if (S.phase === 'ko') {
+        if (S.phaseT > 2.4) roundEnd();
+        return;
+      }
+      if (S.phase === 'roundEnd') { if (S.phaseT > 2.4) afterRound(); return; }
+      if (S.phase === 'match') { if (S.phaseT > 3 && !S.done) { S.done = true; results(); } return; }
+      if (S.phase !== 'fight') return;
+      if (S.kind === 'super' && !S.cut) {
+        S.superT += dt;
+        if (S.superT >= S.superMax) { superFinish(false); return; }
+        if (Math.floor(S.superT * 10) !== S.lastSp) {
+          S.lastSp = Math.floor(S.superT * 10);
+          const el = $('#ft-time');
+          if (el) el.textContent = Math.max(0, S.superMax - S.superT).toFixed(1);
         }
+        return;
       }
-      if (!this.pauseAtk) {
-        this.atkT += dt;
-        if (this.atkT >= this.atkMax) this.enemyAttack();
+      if (S.freeze) return;
+      S.time -= dt;
+      if (S.time <= 0) { S.time = 0; timeUp(); return; }
+      /* 상대 시계: 얼어 있으면 반 빠르기 */
+      const cdt = S.chill > 0 ? dt * 0.5 : dt;
+      if (S.chill > 0) S.chill -= dt;
+      S.cpuClock += cdt;
+      S.cpu.pow = Math.min(100, S.cpu.pow + S.lv.powRate * cdt);
+      cpuThink();
+      if (S.cpuAtk) {
+        S.cpuAtk.t += cdt;
+        if (S.cpuAtk.st === 'windup' && S.cpuAtk.t >= S.cpuAtk.dur) cpuStrike();
+        else if (S.cpuAtk.st === 'strike' && S.cpuAtk.t >= 0.5) S.cpuAtk = null;
       }
-      const left = Math.max(0, Math.ceil(this.time));
-      if (left !== this._left) {
-        this._left = left; this.$.timer.textContent = left;
-        this.$.timer.classList.toggle('hurry', left <= 10);
-        if (left <= 5 && left > 0) sfx.count();
+    },
+    render(c) {
+      S.hit = [];
+      if (S.phase === 'select') { drawSelect(c); return; }
+      if (S.phase === 'vs') { drawVs(c); return; }
+      drawStage(c);
+      drawFighters(c);
+      G.P.draw(c);
+      drawHud(c);
+      if (S.cut && S.cut.t > 0) drawCut(c);
+      if (S.phase === 'round') {
+        if (S.phaseT < 1.3) G.big(c, S.round >= 3 ? 'FINAL ROUND' : `ROUND ${S.round}`, 200, 96, { size: 24, color: 'gold', scale: 1 + Math.max(0, 0.25 - S.phaseT) * 3 });
+        else G.big(c, 'FIGHT!', 200, 96, { size: 36, color: 'red', scale: 1 + Math.max(0, 1.5 - S.phaseT) * 2 });
       }
-      if (this.time <= 0) { this.finish('시간 끝'); return; }
-    }
-    this.$.atk.style.width = Math.min(100, this.atkT / this.atkMax * 100) + '%';
-    this.$.atk.parentElement.parentElement.classList.toggle('danger', this.atkT / this.atkMax > 0.72);
-    this.raf = requestAnimationFrame(tt => this.loop(tt));
-  }
+      if (S.phase === 'ko') G.big(c, S.timeover ? 'TIME OVER' : 'K.O.', 200, 96, { size: 36, color: 'red', scale: 1 + Math.max(0, 0.3 - S.phaseT) * 3 });
+      if (S.phase === 'roundEnd') {
+        const w = S.loser ? foe(S.loser) : null;
+        G.big(c, !w ? 'DRAW' : w === S.p1 ? (S.perfect ? 'PERFECT!' : 'YOU WIN') : 'YOU LOSE', 200, 96, { size: 24, color: !w ? 'white' : w === S.p1 ? 'gold' : 'blue' });
+      }
+      if (S.phase === 'match') G.big(c, S.matchWin ? 'VICTORY!' : 'GAME OVER', 200, 96, { size: 36, color: S.matchWin ? 'gold' : 'blue' });
+    },
+    destroy() {
+      G.cv.onclick = null;
+      $('#type-panel').onclick = null;
+      S = null;
+    },
+  };
 
-  finish(reason) {
-    if (this.over) return;
-    this.over = true;
-    cancelAnimationFrame(this.raf);
-    this.ti.destroy();
-    banner(this.ctx.fxLayer, reason, 'b-ko', 1400);
-    sfx.win(); bgmStop();
-    const cpm = this.stats.t0 ? this.stats.cpm() : 0;
-    setTimeout(() => !this.dead && this.arena && this.arena.pause(), 1500);
-    setTimeout(() => this.ctx.onEnd({
-      mode: 'fight', cpm, acc: this.stats.acc(), strokes: this.stats.okStrokes,
-      head: reason,
-      stats: [['K.O.', this.kos + '명'], ['받아치기', (this.parries || 0) + '번'], ['최대 콤보', this.maxCombo], ['맞힌 낱말', this.hits + '개'], ['치명타', this.crits + '번'], ['실수', this.misses + '번'], ['정확도', this.stats.acc() + '%']]
-    }), 1500);
+  function start() {
+    S.p1 = mkF(S.pick, 0);
+    S.cpu = mkF(S.cpuPick, 1);
+    S.lv = CPU_LV[S.lvI];
+    S.stageId = FIGHTERS[S.cpuPick].stage;
+    S.words = wordsFor(S.lv.words);
+    S.specialTexts = TEXTS.proverbs.filter((x) => x.length <= 22);
+    S.supers = superTexts();
+    S.stats = new Stats();
+    S.round = 0;
+    S.counters = 0; S.specialsN = 0; S.superN = 0; S.dmgDone = 0;
+    Sound.music.play(SONGS[STAGES[S.stageId].song], 0);
+    newRound();
+    G.fit();
   }
-
-  destroy() {
-    this.over = true; this.dead = true; delete this.ctx.fxLayer.dataset.mode; cancelAnimationFrame(this.raf); this.ti && this.ti.destroy(); bgmStop();
-    if (this.arena) this.arena.pause();
-  }
-}
-
-function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+})();

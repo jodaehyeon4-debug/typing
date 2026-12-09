@@ -3,147 +3,102 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>타다닥 키보드 파이터</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<link rel="stylesheet" href="css/style.css?v=16">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='2' width='14' height='12' rx='2' fill='%23ffb627'/><rect x='3' y='4' width='10' height='6' rx='1' fill='%23171a21'/></svg>">
+<title>타다닥! 키보드 파이터즈</title>
+<meta name="claude:search" content="초등학생 학급용 한글 타자 연습 게임입니다. 낱말을 치며 박자에 맞춰 장애물을 넘는 리듬 러너, 짧은 글로 노래하는 무대, 긴 글로 보스를 쓰러뜨리는 레이드, 캐릭터를 골라 싸우는 타자 격투가 있습니다. 오락실 격투 게임 같은 촘촘한 도트 그림과 네온 색감이며, 한컴 타자연습처럼 타수와 정확도를 재고 순위와 칭호를 보여 줍니다.">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect x='1' y='2' width='14' height='12' fill='%23ff2e63'/><rect x='3' y='4' width='10' height='6' fill='%23fff'/><rect x='5' y='6' width='2' height='2' fill='%23111'/><rect x='9' y='6' width='2' height='2' fill='%23111'/></svg>">
 </head>
 <body>
 <div id="app">
 
   <!-- 로그인 -->
-  <section id="scr-login" class="screen active">
-    <div class="login-art"></div>
+  <section id="scr-login" class="screen active" aria-label="로그인">
+    <div class="kv-bg" aria-hidden="true"></div>
+    <h1 class="logo"><span class="logo-main">타다닥!</span><span class="logo-sub">KEYBOARD FIGHTERS</span></h1>
     <div class="login-box">
-      <h1 class="logo"><span class="logo-main">타다닥</span><span class="logo-sub">KEYBOARD FIGHTER</span></h1>
-      <p class="login-hint">선생님께 받은 네 자리 코드</p>
+      <p class="login-hint">선생님께 받은 <b>네 자리 코드</b>를 입력하세요</p>
       <form id="login-form" autocomplete="off">
-        <div class="code-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        <input id="login-code" inputmode="numeric" pattern="\d{4}" maxlength="4" aria-label="네 자리 코드">
-        <button type="submit" class="key key-accent">입장 <kbd>Enter</kbd></button>
+        <div class="code-wrap">
+          <div class="code-boxes" id="code-boxes" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+          <input id="login-code" inputmode="numeric" maxlength="4" aria-label="네 자리 코드" autocomplete="off">
+        </div>
+        <button type="submit" class="btn btn-hot btn-big">입장 ▶</button>
       </form>
       <p id="login-msg" class="msg" role="alert"></p>
       <p id="mode-badge" class="mode-badge"></p>
     </div>
+    <p class="copy">캐릭터·그림·음악은 모두 이 게임을 위해 새로 만든 것입니다.</p>
   </section>
 
   <!-- 로비 -->
-  <section id="scr-lobby" class="screen">
+  <section id="scr-lobby" class="screen" aria-label="모드 고르기">
     <header class="topbar">
-      <div class="me-box">
-        <span id="me-title" class="title-chip">견습 타자</span>
-        <b id="me-name">이름</b>
+      <div class="who">
+        <span id="me-title" class="title-badge"></span>
+        <b id="me-name"></b>
       </div>
-      <div class="top-btns">
-        <button id="btn-calm" class="key key-sm" title="흔들림 줄이기">흔들림 줄이기</button>
-        <button id="btn-mute" class="key key-sm" title="소리">소리 켬</button>
-        <button id="btn-logout" class="key key-sm">나가기</button>
+      <div class="top-actions">
+        <button class="btn btn-ghost" data-act="rank" title="순위표 (R)">🏆 순위표</button>
+        <button class="btn btn-ghost" data-act="settings" title="설정">⚙ 설정</button>
+        <button class="btn btn-ghost" data-act="logout">나가기</button>
       </div>
     </header>
-
-    <div class="mode-grid">
-      <button class="mode-card mc-fight" data-mode="fight">
-        <span class="mc-key">1</span>
-        <span class="mc-tag">낱말 쓰기</span>
-        <span class="mc-name">낱말 격투</span>
-        <span class="mc-desc">낱말 하나가 주먹 한 방. 60초 동안 콤보를 이어 상대를 쓰러뜨린다</span>
-        <span class="mc-best">최고 기록 <b data-best="fight">-</b> 타</span>
-      </button>
-      <button class="mode-card mc-race" data-mode="race">
-        <span class="mc-key">2</span>
-        <span class="mc-tag">짧은 글 쓰기</span>
-        <span class="mc-name">문장 레이싱</span>
-        <span class="mc-desc">빨리 칠수록 가속. 드리프트 구간은 세 문장을 20초 안에, 못 치면 전복</span>
-        <span class="mc-best">최고 기록 <b data-best="race">-</b> 타</span>
-      </button>
-      <button class="mode-card mc-raid" data-mode="raid">
-        <span class="mc-key">3</span>
-        <span class="mc-tag">긴 글 쓰기</span>
-        <span class="mc-name">보스 레이드</span>
-        <span class="mc-desc">글자 하나하나가 이번 주 보스의 체력을 깎는다. 친 만큼 반 공동 보스에도 피해</span>
-        <span class="mc-best">최고 기록 <b data-best="raid">-</b> 타</span>
-      </button>
+    <div class="raid-strip" id="raid-strip">
+      <span class="rs-label">⚔ 이번 주 우리 반 공동 보스</span>
+      <div class="rs-bar"><i id="rs-fill"></i><span id="rs-text">불러오는 중…</span></div>
     </div>
+    <div class="mode-grid" id="mode-grid"></div>
+    <p class="lobby-tip">숫자 키 <kbd>1</kbd>~<kbd>4</kbd>로 바로 고를 수 있어요. 게임 중에는 <kbd>Esc</kbd>로 잠깐 멈춥니다.</p>
+  </section>
 
-    <div class="lobby-bottom">
-      <div class="raid-strip">
-        <div class="raid-label">이번 주 우리 반 공동 보스</div>
-        <div class="raid-bar"><div id="raid-fill"></div></div>
-        <div id="raid-text" class="raid-text">0 / 0</div>
+  <!-- 플레이 -->
+  <section id="scr-play" class="screen" aria-label="게임">
+    <div class="play-wrap" id="play-wrap">
+      <div class="stage-box" id="stage-box">
+        <canvas id="view" width="400" height="224"></canvas>
+        <div class="stage-hud" id="stage-hud"></div>
+        <div class="ime-warn" id="ime-warn" hidden>한/영 키를 눌러 <b>한글</b>로 바꿔 주세요</div>
+        <div class="focus-warn" id="focus-warn" hidden>화면을 한 번 누르면 다시 칠 수 있어요</div>
       </div>
-      <button id="btn-rank" class="key key-wide">순위표와 칭호 <kbd>R</kbd></button>
+      <div class="type-panel" id="type-panel"></div>
+      <input id="type-input" class="type-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="타자 입력">
     </div>
-    <div id="my-awards" class="my-awards"></div>
+    <div class="overlay" id="overlay" hidden></div>
   </section>
 
-  <!-- 준비 화면 -->
-  <section id="scr-setup" class="screen">
-    <div class="setup-box">
-      <h2 id="setup-title">준비</h2>
-      <div id="setup-body"></div>
-      <div class="setup-btns">
-        <button id="setup-back" class="key">돌아가기 <kbd>Esc</kbd></button>
-        <button id="setup-go" class="key key-accent">시작 <kbd>Enter</kbd></button>
-      </div>
-    </div>
-  </section>
-
-  <!-- 게임 -->
-  <section id="scr-game" class="screen">
-    <div id="stage" class="stage"></div>
-    <canvas id="fx-canvas"></canvas>
-    <div id="flash" class="flash"></div>
-    <div id="vignette" class="vignette"></div>
-    <div id="fx-layer" class="fx-layer"></div>
-    <button id="btn-quit" class="quit-btn" title="그만하기 (Esc)">그만 <kbd>Esc</kbd></button>
-  </section>
-
-  <!-- 결과 -->
-  <section id="scr-result" class="screen">
-    <div class="result-box">
-      <div id="res-head" class="res-head">결과</div>
-      <div class="res-big"><span id="res-cpm">0</span><small>타/분</small></div>
-      <div id="res-stats" class="res-stats"></div>
-      <div id="res-record" class="res-record"></div>
-      <div class="res-btns">
-        <button id="res-again" class="key key-accent">한 판 더 <kbd>Enter</kbd></button>
-        <button id="res-lobby" class="key">로비</button>
-        <button id="res-rank" class="key">순위 보기</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- 순위 -->
-  <section id="scr-rank" class="screen">
+  <!-- 순위표 -->
+  <section id="scr-rank" class="screen" aria-label="순위표">
     <header class="topbar">
-      <h2>순위표와 칭호</h2>
-      <button id="rank-back" class="key key-sm">로비 <kbd>Esc</kbd></button>
+      <h2>🏆 순위표 · 칭호</h2>
+      <button class="btn btn-ghost" data-act="lobby">← 돌아가기</button>
     </header>
-    <div class="rank-tabs">
-      <div class="tab-row" id="period-tabs">
-        <button data-p="week" class="on">이번 주</button>
-        <button data-p="month">이번 달</button>
-        <button data-p="all">명예의 전당</button>
-      </div>
-      <div class="tab-row" id="mode-tabs">
-        <button data-m="fight" class="on">낱말 격투</button>
-        <button data-m="race">문장 레이싱</button>
-        <button data-m="raid">보스 레이드</button>
-      </div>
-    </div>
-    <div class="rank-wrap">
-      <ol id="rank-list" class="rank-list"></ol>
-      <aside class="awards">
-        <h3 id="awards-title">이번 주 칭호</h3>
-        <ul id="awards-list"></ul>
-        <p class="awards-note">칭호는 주와 달이 바뀌면 새로 겨룹니다. 정확도 80% 이상인 판만 기록돼요.</p>
-      </aside>
+    <div class="rank-tabs" id="rank-mode-tabs"></div>
+    <div class="rank-tabs small" id="rank-period-tabs"></div>
+    <div class="rank-body">
+      <ol class="rank-list" id="rank-list"></ol>
+      <aside class="titles" id="titles"></aside>
     </div>
   </section>
-
-  <input id="type-input" class="type-input" aria-label="타자 입력">
 </div>
-<script type="module" src="js/app.js?v=16"></script>
+
+<div class="modal" id="modal" hidden><div class="modal-card" id="modal-card"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/config.js"></script>
+<script src="js/util.js"></script>
+<script src="js/hangul.js"></script>
+<script src="js/typer.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/gfx.js"></script>
+<script src="js/store.js"></script>
+<script src="js/data/texts.js"></script>
+<script src="js/data/songs.js"></script>
+<script src="js/data/roster.js"></script>
+<script src="js/play.js"></script>
+<script src="js/modes/runner.js"></script>
+<script src="js/modes/sing.js"></script>
+<script src="js/modes/raid.js"></script>
+<script src="js/modes/fight.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>
