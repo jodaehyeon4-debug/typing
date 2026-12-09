@@ -39,9 +39,9 @@ const App = (() => {
     setupLogin();
     setupLobby();
     setupRank();
-    const saved = sessionStorage.getItem('tdd.code');
+    const saved = SS.get('code');
     if (saved) {
-      try { await Store.login(saved); lobby(); return; } catch (e) { sessionStorage.removeItem('tdd.code'); }
+      try { await Store.login(saved); lobby(); return; } catch (e) { SS.del('code'); }
     }
     show('login');
     $('#login-code').focus();
@@ -87,7 +87,7 @@ const App = (() => {
       msg.textContent = '확인 중…';
       try {
         await Store.login(v);
-        sessionStorage.setItem('tdd.code', v);
+        SS.set('code', v);
         Sound.sfx.select();
         msg.textContent = '';
         inp.value = '';
@@ -229,7 +229,7 @@ const App = (() => {
   function logout() {
     Sound.sfx.back();
     Store.logout();
-    sessionStorage.removeItem('tdd.code');
+    SS.del('code');
     Sound.music.stop();
     show('login');
     $('#login-code').focus();

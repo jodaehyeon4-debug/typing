@@ -53,6 +53,12 @@ const LS = {
   set(k, v) { try { localStorage.setItem('tdd.' + k, JSON.stringify(v)); } catch (e) { /* 저장 공간 부족 */ } },
   del(k) { try { localStorage.removeItem('tdd.' + k); } catch (e) { /* */ } },
 };
+/* 창을 닫으면 사라지는 저장소 (막힌 환경에서도 게임은 돌아가게) */
+const SS = {
+  get(k) { try { return sessionStorage.getItem('tdd.' + k); } catch (e) { return null; } },
+  set(k, v) { try { sessionStorage.setItem('tdd.' + k, v); } catch (e) { /* */ } },
+  del(k) { try { sessionStorage.removeItem('tdd.' + k); } catch (e) { /* */ } },
+};
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
