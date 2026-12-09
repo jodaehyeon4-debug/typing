@@ -1,9 +1,9 @@
 // 낱말 격투 — 낱말 하나 = 주먹 한 방, 콤보·필살기·K.O.
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=5';
-import { TypingInput } from '../input.js?v=5';
-import { wordsOf, shuffle } from '../texts.js?v=5';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=5';
-import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=5';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=6';
+import { TypingInput } from '../input.js?v=6';
+import { wordsOf, shuffle } from '../texts.js?v=6';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=6';
+import { shake, hitstop, isStopped, flash, floatText, banner } from '../fx.js?v=6';
 
 // 상대 이름 — arena/main.js의 FOES 순서와 같다
 const ENEMIES = [
@@ -22,7 +22,7 @@ export function preloadArena() {
   if (!arenaP) {
     arenaCanvas = document.createElement('canvas');
     arenaCanvas.className = 'f-canvas';
-    arenaP = import('../../arena/main.js?v=5').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
+    arenaP = import('../../arena/main.js?v=6').then(m => m.mountArena(arenaCanvas)).catch(e => { console.warn('격투장 로딩 실패', e); return null; });
   }
   return arenaP;
 }

@@ -1,13 +1,13 @@
 // 화면 흐름 — 로그인 → 로비 → 준비 → 게임 → 결과 → 순위
-import * as store from './store.js?v=5';
-import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js?v=5';
-import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js?v=5';
-import { bindShake, Particles, isCalm, setCalm } from './fx.js?v=5';
-import { computeAwards, levelOf, MODES } from './season.js?v=5';
-import { SHORT_SOURCES, longList } from './texts.js?v=5';
-import { Fight, preloadArena } from './modes/fight.js?v=5';
-import { Race } from './modes/race.js?v=5';
-import { Raid } from './modes/raid.js?v=5';
+import * as store from './store.js?v=6';
+import { seasonKeys, prevWeekKey, prevMonthKey } from './hangul.js?v=6';
+import { sfx, unlockAudio, isMuted, setMuted, bgmPlay, bgmStop } from './sfx.js?v=6';
+import { bindShake, Particles, isCalm, setCalm } from './fx.js?v=6';
+import { computeAwards, levelOf, MODES } from './season.js?v=6';
+import { SHORT_SOURCES, longList } from './texts.js?v=6';
+import { Fight, preloadArena } from './modes/fight.js?v=6';
+import { Race } from './modes/race.js?v=6';
+import { Raid, preloadRaid } from './modes/raid.js?v=6';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -133,10 +133,15 @@ function setup(mode) {
   } else {
     $('#setup-title').textContent = '보스 레이드';
     const list = longList();
-    body.innerHTML = `<p class="setup-desc">긴 글 한 편이 보스 한 마리! 맞게 친 글자마다 체력이 깎이고, 한 줄을 끝낼 때마다 강타가 들어가요. 친 타수만큼 <b>우리 반 공동 보스</b>도 피해를 입어요.</p>
+    body.innerHTML = `<p class="setup-desc">긴 글 한 편이 골렘 한 마리. 맞게 친 글자만큼 체력이 깎이고, 몇 타마다 기본 공격, <b>한 줄을 끝내면 직업 기술</b>이 터져요. 골렘이 공격을 예고하면 <b>화면에 뜬 낱말</b>을 쳐서 피하세요. 체력이 줄면 2페이즈·3페이즈로 바뀌어요.</p>
+      <h3>직업</h3><div class="opt-row classes" data-g="cls">
+        ${[['warrior', '전사', '체력 많음 · 돌진 베기'], ['mage', '마법사', '체력 적음 · 화염구'], ['archer', '궁수', '피할 시간 넉넉 · 화살비'], ['monk', '무도가', '공격이 잦음 · 기공포']].map(([id, n, d]) => `<button data-v="${id}"><canvas class="cls-pic" data-cls="${id}"></canvas>${n}<small>${d}</small></button>`).join('')}
+      </div>
       <h3>도전할 글</h3><div class="opt-row passages" data-g="passage">${list.map((l, i) => `<button data-v="${i}">${esc(l.title)}<small>${esc(l.subj || '')} · ${l.t.length}자</small></button>`).join('')}</div>`;
+    sel.cls = lastSetup?.raid?.cls || 'warrior';
     sel.passage = Number(lastSetup?.raid?.passage ?? Math.floor(Math.random() * list.length));
     if (sel.passage >= list.length) sel.passage = 0;
+    preloadRaid().then(m => { if (m) body.querySelectorAll('.cls-pic').forEach(c => { try { m.portrait(c.dataset.cls, c); } catch (e) { console.warn(e); } }); });
   }
   body.querySelectorAll('.opt-row').forEach(row => {
     const g = row.dataset.g;
@@ -159,7 +164,7 @@ function startGame(mode, sel) {
   const input = $('#type-input');
   const opts = { ...sel, myBest: myBests[mode] || 0 };
   if (mode === 'race') opts.bot = BOTS[sel.bot] || BOTS[1];
-  if (mode === 'raid') opts.passage = longList()[sel.passage];
+  if (mode === 'raid') { opts.passage = longList()[sel.passage]; opts.cls = sel.cls; }
   const ctx = {
     stage: $('#stage'), fxLayer: $('#fx-layer'), flashEl: $('#flash'), vignetteEl: $('#vignette'),
     particles, input, opts, student,

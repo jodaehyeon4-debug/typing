@@ -7,7 +7,7 @@
 import { createBiped } from './engine/anim/body.js';
 import { rampFrom } from './engine/gfx/palette.js';
 import { setFrame } from './engine/core/scale.js';
-import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js?v=5';
+import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js?v=6';
 
 const W = 384, H = 216;
 setFrame(W, H);

@@ -1,5 +1,5 @@
 // 한글 입력기(IME)를 안전하게 다루는 입력창 도우미
-import { sfx } from './sfx.js?v=5';
+import { sfx } from './sfx.js?v=6';
 
 /**
  * opt.onChange(value) — 글자가 바뀔 때마다
