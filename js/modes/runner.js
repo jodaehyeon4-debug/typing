@@ -218,7 +218,7 @@ const Runner = (() => {
     const p = $('#type-panel');
     if (!S || S.phase === 'select') {
       p.innerHTML = `<div class="tp-guide"><b>낱말 러너</b> — 장애물 위 낱말을 치고 <kbd>Space</kbd>를 누르면 네모가 박자에 맞춰 저절로 뛰어넘어요.<br>
-        <kbd>←</kbd><kbd>→</kbd> 속도 · <kbd>↑</kbd><kbd>↓</kbd> 무대 · <kbd>Enter</kbd> 시작 · 마우스로 눌러도 돼요</div>`;
+        <kbd>←</kbd><kbd>→</kbd> 속도 · <kbd>↑</kbd><kbd>↓</kbd> 무대 · <kbd>Enter</kbd> 시작 · <kbd>Esc</kbd> 나가기 · 마우스로 눌러도 돼요</div>`;
       return;
     }
     const o = curObs();
@@ -429,24 +429,24 @@ const Runner = (() => {
     c.fillStyle = 'rgba(4,3,14,.55)'; c.fillRect(0, 0, G.W, G.H);
     G.big(c, '낱말 러너', 200, 30, { size: 24, color: 'blue' });
     G.text(c, '박자에 맞춰 낱말을 치고 장애물을 넘어라!', 200, 54, { align: 'c', valign: 'm', color: '#c4fbff' });
-    G.text(c, '무대', 60, 78, { valign: 'm', color: '#9aa0d0' });
+    G.text(c, '무대', 39, 78, { valign: 'm', color: '#9aa0d0' });
     LEVELS.forEach((lv, i) => {
-      const x = 60 + i * 96, y = 88, on = i === S.level;
-      c.fillStyle = on ? '#29e7ff' : '#2a2850'; c.fillRect(x - 1, y - 1, 90, 30);
-      c.fillStyle = '#0a0820'; c.fillRect(x, y, 88, 28);
-      const im = G.img[lv.bg]; if (im) c.drawImage(im, 0, 60, 448, 112, x + 1, y + 1, 86, 22);
-      G.text(c, lv.name, x + 44, y + 22, { align: 'c', valign: 'm', color: on ? '#fff7a8' : '#c8c8e8' });
-      S.hit.push({ x, y, w: 88, h: 28, f: () => { S.level = i; Sound.sfx.move(); } });
+      const x = 39 + i * 110, y = 88, w = 102, on = i === S.level;
+      c.fillStyle = on ? '#29e7ff' : '#2a2850'; c.fillRect(x - 1, y - 1, w + 2, 30);
+      c.fillStyle = '#0a0820'; c.fillRect(x, y, w, 28);
+      const im = G.img[lv.bg]; if (im) c.drawImage(im, 0, 60, 448, 112, x + 1, y + 1, w - 2, 22);
+      G.text(c, lv.name, x + w / 2, y + 22, { align: 'c', valign: 'm', color: on ? '#fff7a8' : '#c8c8e8' });
+      S.hit.push({ x, y, w, h: 28, f: () => { S.level = i; Sound.sfx.move(); } });
     });
-    G.text(c, '속도 (목표 타수)', 60, 132, { valign: 'm', color: '#9aa0d0' });
+    G.text(c, '속도 (목표 타수)', 39, 132, { valign: 'm', color: '#9aa0d0' });
     SPEEDS.forEach((sp, i) => {
-      const x = 60 + i * 72, y = 142, on = i === S.speed;
-      c.fillStyle = on ? PAL[i][0] : '#2a2850'; c.fillRect(x - 1, y - 1, 66, 30);
-      c.fillStyle = on ? PAL[i][3] : '#0a0820'; c.fillRect(x, y, 64, 28);
+      const x = 39 + i * 82, y = 142, w = 76, on = i === S.speed;
+      c.fillStyle = on ? PAL[i][0] : '#2a2850'; c.fillRect(x - 1, y - 1, w + 2, 30);
+      c.fillStyle = on ? PAL[i][3] : '#0a0820'; c.fillRect(x, y, w, 28);
       c.drawImage(cubeSprite(i), x + 4, y + 4);
-      G.text(c, sp.name, x + 40, y + 9, { align: 'c', valign: 'm', color: on ? '#fff' : '#c8c8e8' });
-      G.text(c, `${sp.kpm}타`, x + 40, y + 20, { align: 'c', valign: 'm', color: on ? PAL[i][1] : '#8888b0' });
-      S.hit.push({ x, y, w: 64, h: 28, f: () => { S.speed = i; Sound.sfx.move(); } });
+      G.text(c, sp.name, x + 51, y + 9, { align: 'c', valign: 'm', color: on ? '#fff' : '#c8c8e8' });
+      G.text(c, `${sp.kpm}타`, x + 51, y + 20, { align: 'c', valign: 'm', color: on ? PAL[i][1] : '#8888b0' });
+      S.hit.push({ x, y, w, h: 28, f: () => { S.speed = i; Sound.sfx.move(); } });
     });
     const blink = Math.floor(S.t * 2.5) % 2;
     if (blink) G.text(c, 'Enter 키로 출발!', 200, 196, { align: 'c', valign: 'm', color: '#fff7a8', bold: true });

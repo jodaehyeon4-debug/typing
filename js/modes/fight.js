@@ -388,7 +388,7 @@ const Fight = (() => {
     const p = $('#type-panel');
     if (!S) return;
     if (S.phase === 'select' || S.phase === 'vs') {
-      p.innerHTML = `<div class="tp-guide"><b>타자 격투</b> — <kbd>←</kbd><kbd>→</kbd> 캐릭터 · <kbd>↑</kbd><kbd>↓</kbd> 상대 실력 · <kbd>Enter</kbd> 결정<br>
+      p.innerHTML = `<div class="tp-guide"><b>타자 격투</b> — <kbd>←</kbd><kbd>→</kbd> 캐릭터 · <kbd>↑</kbd><kbd>↓</kbd> 상대 실력 · <kbd>Enter</kbd> 결정 · <kbd>Esc</kbd> 나가기<br>
         낱말을 치고 <kbd>Space</kbd> = 공격 · 깨끗한 낱말을 이어 치면 <b class="y">짧은글 필살기</b> · POW가 차면 <kbd>↑</kbd>나 <kbd>Tab</kbd>으로 <b class="y">긴글 초필살기</b></div>`;
       return;
     }
@@ -431,8 +431,8 @@ const Fight = (() => {
     const slide = Math.round(Math.max(0, 1 - S.pickT * 6) * -40);
     drawPortrait(c, f.portrait, slide, 0, 112, 224);
     c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(0, 196, 112, 28);
-    G.text(c, f.name, 6 + slide, 204, { color: f.color, bold: true });
-    G.text(c, f.en, 6 + slide, 216, { color: '#fff', font: 'Galmuri9', size: 10 });
+    G.text(c, f.name, 6 + slide, 204, { valign: 'm', color: f.color, bold: true });
+    G.text(c, f.en, 6 + slide, 216, { valign: 'm', color: '#fff', font: 'Galmuri9', size: 10 });
     /* 상대 (오른쪽) */
     if (S.cpuPick) {
       drawPortrait(c, FIGHTERS[S.cpuPick].portrait, 288, 0, 112, 224, { flip: true });
@@ -651,6 +651,7 @@ const Fight = (() => {
       return false;
     },
     canPause() { return S.phase !== 'select' && S.phase !== 'vs'; },
+    isMenu() { return S.phase === 'select'; },
     update(dt) {
       S.t += dt;
       S.pickT += dt;

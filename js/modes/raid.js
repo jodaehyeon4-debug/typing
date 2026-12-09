@@ -25,7 +25,7 @@ const Raid = (() => {
     if (S.phase === 'select') {
       p.innerHTML = `<div class="rd-pick">${TEXTS.long.map((x, i) => `<button class="rd-text ${i === S.text ? 'on' : ''}" data-t="${i}">
         <span class="rd-tt">${esc(x.title)}</span><span class="rd-len">${x.t.length}자</span></button>`).join('')}</div>
-        <div class="tp-hint"><kbd>↑</kbd><kbd>↓</kbd> 글 고르기 · <kbd>←</kbd><kbd>→</kbd> 캐릭터 · <kbd>Enter</kbd> 레이드 시작 · 줄 끝에서 <kbd>Enter</kbd>로 다음 줄</div>`;
+        <div class="tp-hint"><kbd>↑</kbd><kbd>↓</kbd> 글 고르기 · <kbd>←</kbd><kbd>→</kbd> 캐릭터 · <kbd>Enter</kbd> 레이드 시작 · <kbd>Esc</kbd> 나가기</div>`;
       p.onclick = (e) => {
         const a = e.target.closest('[data-t]');
         if (!a) return;

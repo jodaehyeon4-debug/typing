@@ -16,7 +16,7 @@ const Sing = (() => {
           <span class="sg-sub">${esc(s.sub)} · ${{ pop: '팝', ballad: '발라드', hiphop: '랩', gugak: '국악' }[s.style]}</span><span class="sg-title">${esc(s.title)}</span></button>`).join('')}</div>
         <div class="sg-levels">${SING_LEVELS.map((l, i) => `<button class="sg-lv ${i === S.level ? 'on' : ''}" data-lv="${i}"><kbd>${i + 1}</kbd> ${l.name}<small>${l.kpm}타</small></button>`).join('')}</div>
       </div>
-      <div class="tp-hint"><kbd>↑</kbd><kbd>↓</kbd> 노래 · <kbd>←</kbd><kbd>→</kbd> 가수 · <kbd>1</kbd>~<kbd>4</kbd> 빠르기 · <kbd>Enter</kbd> 무대 시작</div>`;
+      <div class="tp-hint"><kbd>↑</kbd><kbd>↓</kbd> 노래 · <kbd>←</kbd><kbd>→</kbd> 가수 · <kbd>1</kbd>~<kbd>4</kbd> 빠르기 · <kbd>Enter</kbd> 무대 시작 · <kbd>Esc</kbd> 나가기</div>`;
       p.onclick = (e) => {
         const a = e.target.closest('[data-song]'), b = e.target.closest('[data-lv]');
         if (a) { if (S.song === +a.dataset.song) start(); else { S.song = +a.dataset.song; Sound.sfx.move(); renderPanel(); } }

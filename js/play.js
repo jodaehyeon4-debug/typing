@@ -203,7 +203,12 @@ const Play = (() => {
       else if (e.key === 'q' || e.key === 'Q' || e.key === 'ㅂ') quit();
       return;
     }
-    if (e.key === 'Escape' && !(Typer.isFocused() && Typer.active)) { e.preventDefault(); pause(true); return; }
+    if (e.key === 'Escape' && !(Typer.isFocused() && Typer.active)) {
+      e.preventDefault();
+      /* 캐릭터·노래·글을 고르는 화면에서는 Esc로 모드 고르기로 돌아간다 */
+      if (mode.canPause && !mode.canPause()) { if (!mode.isMenu || mode.isMenu()) quit(); return; }
+      pause(true); return;
+    }
     if (Typer.isFocused() && Typer.active) return;
     if (mode.onKey && mode.onKey(e) === true) { e.preventDefault(); return; }
     if (Typer.active && e.key.length === 1) Typer.focus();
