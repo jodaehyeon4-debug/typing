@@ -46,9 +46,23 @@ const Store = (() => {
 
   function periods() { return [weekKey(), monthKey(), 'all']; }
 
+  /* 로그인·로그아웃·기록 쓰기를 차례로 한다. 저장이 끝나기 전에 로그아웃하거나 순위를 읽으면
+     기록이 빠지거나 옛 값이 보이기 때문이다. 네트워크가 멈춰도 앞 일은 6초까지만 기다린다 */
+  let chain = Promise.resolve();
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  function queue(fn) {
+    const p = Promise.race([chain, wait(6000)]).then(fn);
+    chain = p.then(() => {}, () => {});
+    return p;
+  }
+  function idle(ms = 6000) { return Promise.race([chain, wait(ms)]); }
+
   /* 로그인 코드는 비밀이라 공개 기록에는 쓰지 않고, 선생님이 코드와 함께 만든 공개 번호(pid)로 기록한다 */
-  async function login(code) {
-    if (!/^\d{4}$/.test(code)) throw new Error('네 자리 숫자를 입력하세요.');
+  function login(code) {
+    if (!/^\d{4}$/.test(code)) return Promise.reject(new Error('네 자리 숫자를 입력하세요.'));
+    return queue(() => signIn(code));
+  }
+  async function signIn(code) {
     if (mode === 'local') {
       user = { code, pid: code, name: code === '0000' ? '연습생' : `학생 ${code}`, local: true };
       return user;
@@ -57,6 +71,8 @@ const Store = (() => {
     try {
       /* 저장된 익명 계정을 먼저 되살려야 들어올 때마다 새 계정이 생기지 않는다 */
       if (auth.authStateReady) await auth.authStateReady();
+      /* 이 창에 선생님 계정이 남아 있으면 내보낸다. 학생 화면이 선생님 권한으로 돌면 안 된다 */
+      if (auth.currentUser && !auth.currentUser.isAnonymous) await au.signOut(auth);
       if (!auth.currentUser) await au.signInAnonymously(auth);
     } catch (e) {
       console.warn(e);
@@ -70,12 +86,38 @@ const Store = (() => {
     user = { code, pid: d.pid, name: d.name };
     return user;
   }
+  /* 로그아웃하면 이 기기의 로그인 기록(sessions/{uid})을 지운다. 그래야 다음 사람이 앞 학생 이름으로 기록을 남기지 못한다.
+     익명 계정 자체는 그대로 둔다: 학교는 인터넷 주소(IP)를 함께 써서 새 계정을 시간당 100개까지만 만들 수 있다 */
+  function logout() {
+    const had = user;
+    user = null; titlesCache = null;
+    if (!had || had.local) return Promise.resolve();
+    return queue(dropSession);
+  }
+  /* 이 창에서 아직 로그인하지 않았는데 남아 있는 로그인 기록(창을 그냥 닫은 경우)도 지운다 */
+  function forget() {
+    if (mode !== 'firebase' || user) return Promise.resolve();
+    return queue(() => (user ? null : dropSession()));
+  }
+  async function dropSession() {
+    if (mode !== 'firebase') return;
+    const { doc, deleteDoc, db, auth } = fb;
+    try {
+      if (auth.authStateReady) await auth.authStateReady();
+      const u = auth.currentUser;
+      if (u && u.isAnonymous) await deleteDoc(doc(db, 'sessions', u.uid));
+    } catch (e) { console.warn('로그인 기록 지우기 실패', e); }
+  }
   /* 기록의 주인 번호(옛 기기 기록은 code만 있다) */
   const ownerOf = (x) => (x && (x.pid || x.code)) || null;
 
   /* 한 판 기록 저장 → 새 기록 여부 */
-  async function save(rec) {
-    if (!user) return {};
+  function save(rec) {
+    const me = user;
+    if (!me) return Promise.resolve({});
+    return queue(() => saveAs(me, rec));
+  }
+  async function saveAs(user, rec) {
     const r = {
       pid: user.pid, name: user.name,
       kpm: Math.min(1500, Math.round(rec.kpm || 0)), acc: Math.round(rec.acc || 0), score: Math.round(rec.score || 0),
@@ -101,17 +143,24 @@ const Store = (() => {
       pl.plays++; pl.accSum += r.acc; pl.best[rec.mode] = Math.max(pl.best[rec.mode] || 0, out.counted ? r.kpm : 0);
       d.plays[pk] = pl;
       local.put(d);
+      titlesCache = null;
       return out;
     }
     const { db, doc, getDoc, setDoc, increment, serverTimestamp } = fb;
-    try {
-      if (out.counted) {
+    if (out.counted) {
+      try {
         for (const p of periods()) {
           const ref = doc(db, 'boards', `${rec.mode}_${p}`, 'entries', user.pid);
           const old = await getDoc(ref);
           if (!old.exists() || r.kpm > (old.data().kpm || 0)) { await setDoc(ref, r); out.newBest[p] = true; }
         }
+      } catch (e) {
+        console.warn('순위 저장 실패', e);
+        out.error = true;
       }
+    }
+    /* 판 수·평균 정확도(칭호용)는 10초에 한 번만 쓸 수 있다. 막혀도 순위 기록에는 영향이 없으니 알리지 않는다 */
+    try {
       const pref = doc(db, 'plays', wk, 'students', user.pid);
       const old = await getDoc(pref);
       const ob = old.exists() ? old.data().best || {} : {};
@@ -119,13 +168,14 @@ const Store = (() => {
       if (out.counted && r.kpm > (ob[rec.mode] || 0)) nb[rec.mode] = r.kpm;
       await setDoc(pref, { pid: user.pid, name: user.name, plays: increment(1), accSum: increment(r.acc), best: nb, ts: serverTimestamp() }, { merge: true });
     } catch (e) {
-      console.warn('기록 저장 실패', e);
-      out.error = true;
+      console.warn('판 수 저장 실패', e);
     }
+    titlesCache = null;
     return out;
   }
 
   async function board(m, period, n = 30) {
+    await idle();
     if (mode === 'local') {
       const d = local.db();
       return Object.values(d.boards[`${m}_${period}`] || {}).sort((a, b) => b.kpm - a.kpm).slice(0, n);
@@ -139,6 +189,7 @@ const Store = (() => {
   }
 
   async function myBest(m) {
+    await idle();
     if (!user) return null;
     if (mode === 'local') {
       const d = local.db();
@@ -153,6 +204,7 @@ const Store = (() => {
   }
 
   async function plays(week) {
+    await idle();
     if (mode === 'local') {
       const d = local.db();
       return Object.entries(d.plays).filter(([k]) => k.startsWith(week + '_')).map(([, v]) => v);
@@ -201,6 +253,7 @@ const Store = (() => {
 
   /* 주간 공동 보스 */
   async function raid() {
+    await idle();
     const wk = weekKey();
     const max = (window.CONFIG && CONFIG.RAID_HP) || (mode === 'local' ? 60000 : 400000);
     const boss = parseInt(wk.slice(-2), 10) % 2 ? 'serpent' : 'otar';
@@ -216,10 +269,14 @@ const Store = (() => {
       return { wk, max, boss, dmg: s.exists() ? s.data().dmg || 0 : 0, top: t.docs.map((x) => x.data()) };
     } catch (e) { return { wk, max, boss, dmg: 0, top: [] }; }
   }
-  async function addRaid(dmg) {
+  function addRaid(dmg) {
     /* 한 판 피해는 글 길이로 정해져 RAID_STEP보다 작다. 넘으면 잘라서 한 번에 쓴다 */
     dmg = Math.min(RAID_STEP, Math.round(dmg || 0));
-    if (!user || dmg <= 0) return;
+    const me = user;
+    if (!me || dmg <= 0) return Promise.resolve();
+    return queue(() => raidAs(me, dmg));
+  }
+  async function raidAs(user, dmg) {
     const wk = weekKey();
     if (mode === 'local') {
       const d = local.db();
@@ -243,7 +300,7 @@ const Store = (() => {
   }
 
   return {
-    init, login, save, board, myBest, titles, titlesCached, raid, addRaid, ownerOf,
-    get mode() { return mode; }, get user() { return user; }, logout() { user = null; titlesCache = null; },
+    init, login, logout, forget, idle, save, board, myBest, titles, titlesCached, raid, addRaid, ownerOf,
+    get mode() { return mode; }, get user() { return user; },
   };
 })();

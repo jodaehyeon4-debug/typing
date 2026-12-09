@@ -50,7 +50,12 @@ async function boot() {
   el('login').addEventListener('submit', async (e) => {
     e.preventDefault();
     el('login-msg').textContent = '로그인 중…';
-    try { await auth.signInWithEmailAndPassword(au, el('email').value.trim(), el('pw').value); el('login-msg').textContent = ''; }
+    try {
+      /* 선생님 로그인은 이 탭을 닫으면 풀린다. 같은 컴퓨터를 학생이 쓸 때 선생님 권한이 남지 않게 */
+      await auth.setPersistence(au, auth.browserSessionPersistence);
+      await auth.signInWithEmailAndPassword(au, el('email').value.trim(), el('pw').value);
+      el('login-msg').textContent = '';
+    }
     catch (err) { el('login-msg').textContent = '로그인하지 못했어요: 이메일과 비밀번호를 확인하세요.'; }
   });
 }
@@ -81,12 +86,22 @@ async function loadRoster() {
   } catch (err) { console.warn(err); }
   el('count').textContent = `${roster.length}명`;
   el('roster').innerHTML = roster.map((r, i) => `<tr><td>${r.no || i + 1}</td><td>${esc(r.name)}</td><td class="code">${r.code}</td><td>${plays[r.pid] || 0}판</td>
-    <td class="acts"><button class="ghost sm" data-recode="${r.code}">코드 바꾸기</button> <button class="del" data-del="${r.code}">지우기</button></td></tr>`).join('')
+    <td class="acts">${plays[r.pid] ? `<button class="ghost sm" data-resetplays="${r.code}">판 수 비우기</button> ` : ''}<button class="ghost sm" data-recode="${r.code}">코드 바꾸기</button> <button class="del" data-del="${r.code}">지우기</button></td></tr>`).join('')
     || '<tr><td colspan="5">아직 학생이 없어요. 위에서 코드를 만들어 주세요.</td></tr>';
   el('cards').innerHTML = roster.map((r, i) => `<div class="slip"><div class="t">타다닥! 키보드 파이터즈 · ${esc(cfg.CLASS_NAME || '우리 반')}</div>
     <div class="n">${r.no || i + 1}번 ${esc(r.name)}</div><b>${r.code}</b><div class="h">게임 첫 화면에 이 네 자리 코드를 넣으세요</div></div>`).join('');
 }
 el('roster').addEventListener('click', async (e) => {
+  /* 이번 주 판 수·평균 정확도·칭호용 최고 기록만 비운다 (순위표 기록은 '기록 지우기'에서) */
+  const rp = e.target.closest('[data-resetplays]');
+  if (rp) {
+    const r = roster.find((x) => x.code === rp.dataset.resetplays);
+    if (!r || !confirm(`${r.name} 학생의 이번 주 판 수와 평균 정확도를 비울까요?\n꾸준왕·정확왕·성장왕 계산에서 이번 주 기록이 빠지고, 순위표 기록은 그대로 남습니다.`)) return;
+    try { await fb.deleteDoc(fb.doc(db, 'plays', weekKey(), 'students', r.pid)); }
+    catch (err) { console.warn(err); alert('비우지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.'); }
+    loadRoster();
+    return;
+  }
   const rc = e.target.closest('[data-recode]');
   if (rc) {
     const r = roster.find((x) => x.code === rc.dataset.recode);

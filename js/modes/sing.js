@@ -103,6 +103,17 @@ const Sing = (() => {
 
   function crowd(d) { S.crowd = clamp(S.crowd + d, 0, 100); S.crowdMax = Math.max(S.crowdMax, S.crowd); }
 
+  /* 안내 줄은 학생이 칠 다음 글자보다 1.5초 넘게 앞서 가지 않고 기다린다.
+     느린 학생도 안내 줄을 따라 칠 수 있고, 줄이 멀리 달아나 모두 LATE가 되지 않는다 */
+  const LEAD_MAX = 1.5;
+  function catchUp() {
+    if (!S.st || !S.totalKeys || S.t < S.wipeStart) return;
+    const p = S.st.prog;
+    if (p >= S.cum.length) return;
+    const due = S.wipeStart + S.dur * (S.cum[p] / S.totalKeys);
+    if (S.t - due > LEAD_MAX) S.wipeStart += S.t - due - LEAD_MAX;
+  }
+
   function chordAt(t) {
     const m = Sound.music;
     if (!m.playing || !S.backing) return S.backing ? S.backing.chords[0] : [60, 64, 67];
@@ -196,6 +207,7 @@ const Sing = (() => {
     const n = Math.max(1, S.syl);
     const timing = ((S.counts.PERFECT + (S.counts.GREAT + S.counts.FAST) * 0.85 + S.counts.GOOD * 0.5 + S.counts.LATE * 0.2) / n) * 100;
     if (S.counts.FAST > n * 0.6) S.tip = '노래보다 훨씬 빨라요! 다음엔 한 단계 높은 빠르기로 도전해 보세요.';
+    else if (S.level > 0 && S.counts.GOOD + S.counts.LATE > n * 0.6) S.tip = '노래가 조금 빨랐어요. 한 단계 낮은 빠르기로 하면 PERFECT가 늘어나요.';
     const score100 = st.acc * 0.5 + timing * 0.5;
     const song = SING_SONGS[S.song];
     Play.end({
@@ -327,15 +339,23 @@ const Sing = (() => {
     S.hit.push({ x: SX - 80, y: FLOOR - 70, w: 30, h: 36, f: () => swap(-1) });
     S.hit.push({ x: SX + 50, y: FLOOR - 70, w: 30, h: 36, f: () => swap(1) });
     S.hit.push({ x: SX - 40, y: FLOOR - 110, w: 80, h: 110, f: () => start() });
-    c.fillStyle = 'rgba(6,4,18,.7)'; c.fillRect(SX - 70, FLOOR + 3, 140, 22);
-    G.text(c, s.name, SX, FLOOR + 10, { align: 'c', valign: 'm', color: s.color, bold: true });
-    G.text(c, s.desc, SX, FLOOR + 20, { align: 'c', valign: 'm', color: '#e8e0ff', font: 'Galmuri9', size: 10 });
+    /* 이름·소개 상자는 글 폭에 맞춘다 (긴 소개가 상자 밖으로 나가지 않게) */
+    const nameO = { align: 'c', valign: 'm', color: s.color, bold: true };
+    const descO = { align: 'c', valign: 'm', color: '#e8e0ff', font: 'Galmuri9', size: 10 };
+    const dw = clamp(Math.max(G.textCanvas(s.name, nameO).width, G.textCanvas(s.desc, descO).width) + 14, 140, G.W - 12);
+    c.fillStyle = 'rgba(6,4,18,.7)'; c.fillRect(Math.round(SX - dw / 2), FLOOR + 3, Math.round(dw), 22);
+    G.text(c, s.name, SX, FLOOR + 10, nameO);
+    G.text(c, s.desc, SX, FLOOR + 20, descO);
     const song = SING_SONGS[S.song];
     const lvTxt = `${SING_LEVELS[S.level].name} · ${SING_LEVELS[S.level].kpm}타`;
-    const bw = Math.min(SX - 84, Math.max(G.textCanvas(song.title).width, G.textCanvas(lvTxt, { color: song.color }).width) + 10);
+    /* 노래 제목 상자는 가수에 닿지 않는 데까지 넓히고, 그래도 길면 작은 글씨로 */
+    const maxW = SX - 48;
+    const titleO = { valign: 'm', color: '#fff' };
+    if (G.textCanvas(song.title, titleO).width + 12 > maxW) Object.assign(titleO, { font: 'Galmuri9', size: 10 });
+    const bw = Math.min(maxW, Math.max(G.textCanvas(song.title, titleO).width, G.textCanvas(lvTxt, { valign: 'm', color: song.color }).width) + 12);
     c.fillStyle = 'rgba(6,4,18,.7)'; c.fillRect(8, 52, bw, 40);
     c.fillStyle = song.color; c.fillRect(8, 52, 2, 40);
-    G.text(c, song.title, 14, 62, { valign: 'm', color: '#fff' });
+    G.text(c, song.title, 14, 62, titleO);
     G.text(c, lvTxt, 14, 78, { valign: 'm', color: song.color });
     if (S.best != null) G.text(c, `내 최고 ${S.best}타`, G.W - 8, 62, { align: 'r', valign: 'm', color: '#ffd0e8' });
   }
@@ -405,7 +425,9 @@ const Sing = (() => {
       if (e.key === 'Enter' || e.key === ' ') { start(); return true; }
       return false;
     },
-    canPause() { return S.phase !== 'select'; },
+    /* 노래하는 동안만 멈출 수 있다. 끝난 뒤 Esc는 아무 일도 하지 않는다(결과 저장 전에 나가지 않게) */
+    canPause() { return S.phase === 'intro' || S.phase === 'sing'; },
+    isMenu() { return S.phase === 'select'; },
     update(dt) {
       S.t += dt;
       if (S.wrongT > 0) { S.wrongT -= dt; if (S.wrongT <= 0) renderPanel(); }
@@ -417,6 +439,7 @@ const Sing = (() => {
         if (S.phaseT > 1.6) { S.phase = 'sing'; Typer.lock(false); Typer.focus(); S.wipeStart = S.t + 60 / SING_SONGS[S.song].bpm; }
         return;
       }
+      if (S.phase === 'sing') catchUp();
       if (S.fever && Math.random() < 0.25) confetti();
       if (S.phase === 'outro') {
         if (Math.random() < 0.5) confetti();

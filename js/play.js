@@ -138,8 +138,9 @@ const Play = (() => {
       Typer.focus();
     }
   }
-  function retry() { const m = lastMode, o = lastOpts; paused = false; Typer.hold(false); if (Sound.ctx) Sound.ctx.resume(); start(m, Object.assign({}, o, { retry: true })); }
-  function quit() { paused = false; Typer.hold(false); if (Sound.ctx) Sound.ctx.resume(); stop(); App.lobby(); }
+  /* 멈춘 채로 다시 시작·나가기: 멈춤을 풀면 옛 판의 입력이 한 번 더 판정되므로, 풀지 않고 stop()에서 입력기를 통째로 비운다 */
+  function retry() { const m = lastMode, o = lastOpts; paused = false; if (Sound.ctx) Sound.ctx.resume(); start(m, Object.assign({}, o, { retry: true })); }
+  function quit() { paused = false; if (Sound.ctx) Sound.ctx.resume(); stop(); App.lobby(); }
 
   /* 결과 화면 */
   let endT = 0;

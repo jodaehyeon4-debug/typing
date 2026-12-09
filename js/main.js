@@ -43,6 +43,8 @@ const App = (() => {
     if (saved) {
       try { await Store.login(saved); lobby(); return; } catch (e) { SS.del('code'); }
     }
+    /* 앞 사람이 로그아웃 없이 창을 닫았다면 그 사람의 로그인 기록을 지운다 */
+    Store.forget();
     show('login');
     $('#login-code').focus();
   }
@@ -165,6 +167,7 @@ const App = (() => {
     if (Sound.music.song !== SONGS.lobby && Sound.music.playing) Sound.music.play(SONGS.lobby, 0);
     for (const m of MODE_LIST) {
       Store.myBest(m.id).then((b) => {
+        if (Store.user !== u) return;
         const el = $(`[data-best="${m.id}"]`);
         if (el) el.innerHTML = b ? `내 최고 기록 <b>${fmt(b)}</b>타` : '아직 기록이 없어요';
       });
@@ -292,14 +295,14 @@ const App = (() => {
       <label class="tog"><input type="checkbox" data-k="big" ${s.big ? 'checked' : ''}> 타자 글씨 크게</label>
       <p class="set-help">번쩍임이 불편하면 '번쩍이는 효과'를 끄세요. 설정은 이 컴퓨터에 저장돼요.</p>
       <div class="modal-btns"><button class="btn btn-hot" data-close>닫기 <kbd>Esc</kbd></button></div>`, (card) => {
-      card.addEventListener('input', (e) => {
+      card.oninput = (e) => {
         const k = e.target.dataset.k;
         if (!k) return;
         const v = e.target.type === 'checkbox' ? e.target.checked : parseFloat(e.target.value);
         Settings.set(k, v);
         Sound.applyVolume();
         if (k === 'sfx') Sound.sfx.click();
-      });
+      };
     });
   }
 
@@ -307,8 +310,9 @@ const App = (() => {
   function modal(html, setup) {
     const m = $('#modal'), card = $('#modal-card');
     card.innerHTML = html;
+    card.oninput = null;
     m.hidden = false;
-    const close = () => { m.hidden = true; card.innerHTML = ''; modalClose = null; };
+    const close = () => { m.hidden = true; card.innerHTML = ''; card.oninput = null; modalClose = null; };
     modalClose = close;
     card.onclick = (e) => { if (e.target.closest('[data-close]')) { Sound.sfx.back(); close(); } };
     m.onclick = (e) => { if (e.target === m) close(); };

@@ -15,9 +15,18 @@ const Fight = (() => {
   function superTexts() {
     const out = [];
     for (const x of TEXTS.long) {
-      for (const s of splitSentences(x.t)) if (s.length >= 18 && s.length <= 34) out.push(s);
+      for (const s of splitSentences(x.t)) if (s.length >= 10 && s.length <= 34) out.push(s);
     }
     return out;
+  }
+  /* 초필살기 글: 이 학생 빠르기로 20초 남짓에 칠 수 있는 길이에서 고른다 (느린 학생은 짧은 글) */
+  function pickSuper() {
+    const pace = S.stats.live() || 60;
+    const budget = (pace / 60) * 22;
+    const fit = S.supers.filter((t) => { const k = Hangul.keysOf(t); return k >= budget * 0.6 && k <= budget * 1.3; });
+    if (fit.length) return pick(fit);
+    const byGap = S.supers.slice().sort((a, b) => Math.abs(Hangul.keysOf(a) - budget) - Math.abs(Hangul.keysOf(b) - budget));
+    return pick(byGap.slice(0, 6));
   }
   function nextWord() {
     const pool = S.words;
@@ -53,7 +62,7 @@ const Fight = (() => {
     let t, o;
     if (kind === 'word') { t = nextWord(); o = { submit: 'keys', keys: [' ', 'Enter'] }; }
     else if (kind === 'special') { t = pick(S.specialTexts); o = { submit: 'auto', keys: ['Enter'], allowErrors: true }; }
-    else { t = pick(S.supers); o = { submit: 'auto', keys: ['Enter'], allowErrors: true }; }
+    else { t = pickSuper(); o = { submit: 'auto', keys: ['Enter'], allowErrors: true }; }
     S.target = t;
     S.errs = 0;
     Typer.set(t, o, typerHooks({
@@ -112,8 +121,10 @@ const Fight = (() => {
   function startSuperTyping() {
     setTarget('super');
     S.superT = 0;
-    const kps = (S.stats.live() || 120) / 60;
-    S.superMax = clamp(Hangul.keysOf(S.target) / Math.max(0.7, kps * 0.8), 10, 60);
+    S.superHits = 0;
+    /* 아직 빠르기를 모르면 분당 60타로 보고, 평소 빠르기의 75%로도 끝낼 수 있게 시간을 준다 */
+    const kps = (S.stats.live() || 60) / 60;
+    S.superMax = clamp(Hangul.keysOf(S.target) / Math.max(0.5, kps * 0.75), 10, 90);
     Typer.lock(false);
     Typer.focus();
   }
@@ -121,6 +132,7 @@ const Fight = (() => {
     if (ch === ' ') return;
     const f = def(S.p1);
     S.hits++;
+    S.superHits = (S.superHits || 0) + 1;
     S.stats.hit();
     const d = 0.5 * Hangul.keysOf(ch) * f.dmg;
     const p = S.cpu;
@@ -155,9 +167,26 @@ const Fight = (() => {
         if (S.phase === 'fight') setTarget('word');
       });
     } else {
-      G.P.num(200, 80, '초필살기 시간 끝!', { big: true, size: 12, color: 'white', vy: -10, g: 0, life: 1, pop: true });
-      setAnim(S.cpu, [{ f: F.IDLE[0], t: 0.1 }]);
-      setTarget('word');
+      /* 시간이 다 돼도 친 만큼(30% 넘게)은 마무리 일격이 들어간다 */
+      const total = Math.max(1, S.target.replace(/ /g, '').length);
+      const ratio = clamp((S.superHits || 0) / total, 0, 1);
+      if (ratio >= 0.3) {
+        setAnim(S.p1, [{ f: F.UB, t: 0.5 }]);
+        Sound.sfx.special();
+        Play.after(0.3, () => {
+          if (!S || S.phase !== 'fight') return;
+          G.flash('#ffffff', 0.6, 3);
+          G.shake(6, 0.35);
+          G.hitstop(6);
+          Sound.sfx.boom();
+          hurt(S.cpu, 18 * f.dmg * ratio * 0.7, { heavy: true, noGuard: true, label: `${f.super} ${Math.round(ratio * 100)}%` });
+          if (S.phase === 'fight') setTarget('word');
+        });
+      } else {
+        G.P.num(200, 80, '초필살기 시간 끝!', { big: true, size: 12, color: 'white', vy: -10, g: 0, life: 1, pop: true });
+        setAnim(S.cpu, [{ f: F.IDLE[0], t: 0.1 }]);
+        setTarget('word');
+      }
     }
     S.cpuNext = S.cpuClock + 2.5;
   }
@@ -326,6 +355,7 @@ const Fight = (() => {
     S.chain = 0;
     S.kind = 'word';
     S.freeze = false;
+    S.cut = null; S.banner = null;
     S.phase = 'round';
     S.phaseT = 0;
     S.hitsTaken = 0;
@@ -342,6 +372,7 @@ const Fight = (() => {
     S.loser = p;
     Typer.lock(true);
     if (S.kind === 'super') { S.kind = 'word'; S.freeze = false; }
+    S.cut = null; S.banner = null;
     G.slowmo(0.25, 1.4);
     G.flash('#ffffff', 0.9, 2);
     G.shake(8, 0.8);
@@ -355,6 +386,7 @@ const Fight = (() => {
     S.phase = 'ko';
     S.phaseT = 0;
     Typer.lock(true);
+    S.cut = null; S.banner = null;
     S.loser = S.p1.hp > S.cpu.hp ? S.cpu : S.cpu.hp > S.p1.hp ? S.p1 : null;
     S.timeover = true;
     Sound.announce('Time over');
@@ -687,7 +719,8 @@ const Fight = (() => {
       if (S.phase === 'fight' && (e.key === 'ArrowUp' || e.key === 'Tab')) { trySuper(); return true; }
       return false;
     },
-    canPause() { return S.phase !== 'select' && S.phase !== 'vs'; },
+    /* 라운드를 시작하거나 싸우는 동안만 멈출 수 있다 */
+    canPause() { return S.phase === 'round' || S.phase === 'fight'; },
     isMenu() { return S.phase === 'select'; },
     update(dt) {
       S.t += dt;

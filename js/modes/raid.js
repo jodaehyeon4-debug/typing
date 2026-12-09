@@ -5,36 +5,46 @@ const Raid = (() => {
   const PX = 104, BX = 296;
   let S = null;
 
-  /* 한 줄 글자 수: 타자 칸 너비와 글씨 크기에 맞춰 (큰 글씨면 줄을 짧게) */
-  function maxChars() {
-    /* 글 칸이 이미 있으면 그 너비와 글씨 크기를 그대로 잰다 */
+  /* 한 줄에 쓸 수 있는 폭(px)과 글씨 크기: 타자 칸 너비와 글씨 크기에 맞춰 (큰 글씨면 줄이 짧아진다) */
+  function lineBox() {
     const el = $('.rd-lines');
-    if (el && el.clientWidth) {
-      const fontPx = parseFloat(getComputedStyle(el).fontSize) || 24;
-      return clamp(Math.floor(el.clientWidth / (0.9 * fontPx)), 10, 30);
-    }
+    if (el && el.clientWidth) return { w: el.clientWidth, px: parseFloat(getComputedStyle(el).fontSize) || 24 };
+    const fs = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs')) || 2;
+    const px = 12 * fs + (Settings.get('big') ? 12 : 0);
     const p = $('#type-panel');
-    if (!p || !p.clientWidth) return 30;
+    if (!p || !p.clientWidth) return { w: 26 * px, px };
     const cs = getComputedStyle(p);
     const inner = p.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
-    const fs = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs')) || 2;
-    const fontPx = 12 * fs + (Settings.get('big') ? 12 : 0);
-    return clamp(Math.floor((inner - 110) / (0.9 * fontPx)), 10, 30);
+    return { w: inner - 110, px };
+  }
+  /* 줄 글씨(Galmuri11)로 실제 폭을 잰다. 띄어쓰기 칸은 화면에서 최소 0.5em이다 */
+  let mctx = null;
+  function textW(str, px) {
+    if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+    mctx.font = `${px}px Galmuri11`;
+    const spaces = (str.match(/ /g) || []).length;
+    const spW = Math.max(mctx.measureText('\u00a0').width, px * 0.5);
+    return mctx.measureText(str.replace(/ /g, '')).width + spaces * spW;
   }
   /* 글을 줄로 나누고 줄에 딸린 값을 다시 센다 */
-  function layoutLines(max) {
-    S.maxc = max;
-    S.lines = wrap(TEXTS.long[S.text].t, max);
+  function layoutLines() {
+    const b = lineBox();
+    S.box = `${Math.round(b.w)}/${b.px}`;
+    const avail = b.w * 0.96;
+    S.lines = wrap(TEXTS.long[S.text].t, (line) => line.length <= 32 && textW(line, b.px) <= avail);
     S.totalChars = S.lines.reduce((a, l) => a + l.length, 0);
     S.totalKeys = S.lines.reduce((a, l) => a + Hangul.keysOf(l), 0);
+    /* 띄어쓰기를 뺀 한 글자에 드는 글쇠 수 (보스 공격 막기 글자 수를 정할 때 쓴다) */
+    const nonSp = S.lines.join('').replace(/ /g, '');
+    S.kpg = nonSp.length ? Hangul.keysOf(nonSp) / nonSp.length : 2.5;
   }
 
-  function wrap(t, max) {
+  function wrap(t, fits) {
     const out = [];
     for (const s of splitSentences(t)) {
       let cur = '';
       for (const w of s.split(' ')) {
-        if (cur && (cur + ' ' + w).length > max) { out.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w;
+        if (cur && !fits(cur + ' ' + w)) { out.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w;
       }
       if (cur) out.push(cur);
     }
@@ -74,7 +84,7 @@ const Raid = (() => {
       <div class="rd-side"><div class="rd-pct">${pct}<small>%</small></div><div class="rd-l">${Math.min(i + 1, L.length)} / ${L.length}줄</div><div class="rd-l" id="rd-kpm">${liveKpm()}타</div></div>
       <div class="rd-lines">${rows.join('')}</div>
     </div>
-    <div class="tp-hint">글자마다 공격 · 줄 끝에 <b>문장 강타</b> · 보스가 기를 모으면 <b>틀리지 말고 이어 쳐서</b> 막기 · 틀린 글자는 그냥 두고 계속 쳐도 돼요</div>`;
+    <div class="tp-hint">틀린 글자는 두고 계속 쳐도 돼요 · 줄 끝에서 <kbd>Space</kbd>나 <kbd>Enter</kbd> = <b>문장 강타</b> · 보스가 기를 모으면 <b>틀리지 말고 이어 쳐서</b> 막기</div>`;
   }
 
   function liveKpm() {
@@ -85,8 +95,10 @@ const Raid = (() => {
 
   /* ---------- 시작 ---------- */
   async function loadBoss() {
+    const cur = S;
     const r = await Store.raid();
-    if (!S) return;
+    /* 기다리는 동안 나가거나 다시 시작했으면 옛 판에 쓰지 않는다 */
+    if (!S || S !== cur) return;
     S.week = r;
     S.boss = r.boss;
   }
@@ -96,7 +108,7 @@ const Raid = (() => {
     Sound.ensure();
     Sound.sfx.select();
     if (S.opts) S.opts.last = { fighter: S.fighter, text: S.text };
-    layoutLines(maxChars());
+    layoutLines();
     S.rewrapped = false;
     S.doneChars = 0;
     S.li = 0;
@@ -108,9 +120,9 @@ const Raid = (() => {
     S.php = 100; S.shownPhp = 100;
     S.dmg = 0;
     S.enrage = 0;
-    /* 보스 공격 빠르기는 이 학생의 타자 빠르기에 맞춘다 (처음엔 분당 120타로 보고 줄마다 고친다) */
-    S.paceKpm = 120;
-    S.atk = { st: 'wait', t: 0, next: 9 };
+    /* 보스 공격 빠르기는 이 학생의 타자 빠르기에 맞춘다 (처음엔 분당 90타로 보고, 첫 줄은 지금 빠르기로, 그 뒤로는 줄마다 고친다) */
+    S.paceKpm = 90;
+    S.atk = { st: 'wait', t: 0, next: 12 };
     S.guard = 0;
     S.counters = 0; S.hits = 0; S.strikes = 0;
     S.anim = { f: F.IDLE[0], t: 0 };
@@ -131,6 +143,14 @@ const Raid = (() => {
       char(i, ch) { hitChar(ch); },
       error() { miss(); },
       complete(res) { lineDone(res); },
+      /* 줄 끝까지 치지 않고 Enter를 누르면 */
+      reject() {
+        if (S.phase !== 'fight') return;
+        Sound.sfx.error();
+        S.wrongT = 0.3;
+        S.banner = { t: 1.1, txt: '줄 끝까지 친 다음 Space나 Enter!', col: 'blue' };
+        renderPanel();
+      },
     }));
     S.st = Typer.state;
   }
@@ -189,7 +209,10 @@ const Raid = (() => {
   function lineDone(res) {
     S.stats.add(res);
     S.doneChars += S.lines[S.li].length;
-    if (res.time > 0) S.paceKpm = S.paceKpm * 0.4 + clamp(res.keys / (res.time / 60000), 30, 600) * 0.6;
+    if (res.time > 0) {
+      const kpm = clamp(res.keys / (res.time / 60000), 30, 600);
+      S.paceKpm = S.li === 0 ? kpm : S.paceKpm * 0.4 + kpm * 0.6;
+    }
     if (S.phase === 'fight' && S.hp > 0) {
       const lineKeys = res.keys;
       const pure = res.errors === 0;
@@ -433,14 +456,14 @@ const Raid = (() => {
     G.bar(c, bx, 17, bw, 8, S.hp / S.maxHp, [b.fx[1], b.fx[2], b.fx[3]], { bg: 'rgba(0,0,0,0)', frame: 'rgba(0,0,0,0)' });
     c.fillStyle = '#05040f';
     c.fillRect(bx + Math.round(bw * 0.66), 16, 1, 10); c.fillRect(bx + Math.round(bw * 0.33), 16, 1, 10);
-    G.text(c, `${fmt(S.hp)} / ${fmt(S.maxHp)}`, bx + bw, 9, { align: 'r', valign: 'm', color: '#e0d8ff', font: 'Galmuri9', size: 10 });
+    G.num(c, `${fmt(S.hp)} / ${fmt(S.maxHp)}`, bx + bw, 9, { align: 'r', valign: 'm', color: '#e0d8ff', font: 'Galmuri9', size: 10 });
     /* 내 체력 */
     c.fillStyle = '#05040f'; c.fillRect(6, 5, 34, 34);
     c.fillStyle = fighter().color; c.fillRect(6, 38, 34, 1);
     drawFace(c, S.fighter, 7, 6, 32);
     G.text(c, fighter().name, 44, 9, { valign: 'm', color: '#fff' });
     G.bar(c, 44, 17, 60, 6, S.shownPhp / 100, ['#e0ffd0', '#5ad65a', '#1a7a2a'], { bg: '#102010' });
-    G.text(c, fmt(S.dmg), 44, 31, { valign: 'm', color: '#fff7a8', font: 'Galmuri9', size: 10 });
+    G.num(c, fmt(S.dmg), 44, 31, { valign: 'm', color: '#fff7a8', font: 'Galmuri9', size: 10 });
     if (S.stats.combo >= 5) G.text(c, `${S.stats.combo} COMBO`, 8, 50, { valign: 'm', color: '#ffe14a' });
     if (S.banner && S.banner.t > 0) {
       const a = Math.min(1, S.banner.t * 3);
@@ -521,7 +544,8 @@ const Raid = (() => {
       S = { phase: 'select', t: 0, fighter: 'hanbit', text: 0, hit: [], st: null, wrongT: 0, boss: null, week: null, anim: null, banim: null, atk: { st: 'wait' } };
       S.opts = o;
       if (o.retry && o.last) Object.assign(S, o.last);
-      loadBoss().then(() => { if (S && o.retry && o.last && S.phase === 'select') start(); });
+      const cur = S;
+      loadBoss().then(() => { if (S === cur && o.retry && o.last && S.phase === 'select') start(); });
       Sound.music.play(SONGS.lobby, 0);
       renderPanel();
       G.cv.onclick = (e) => {
@@ -540,7 +564,9 @@ const Raid = (() => {
       if (e.key === 'Enter' || e.key === ' ') { start(); return true; }
       return false;
     },
-    canPause() { return S.phase !== 'select'; },
+    /* 싸우는 동안만 멈출 수 있다. 끝난 뒤 Esc는 아무 일도 하지 않는다(결과 저장 전에 나가지 않게) */
+    canPause() { return S.phase === 'intro' || S.phase === 'fight'; },
+    isMenu() { return S.phase === 'select'; },
     update(dt) {
       S.t += dt;
       if (S.wrongT > 0) { S.wrongT -= dt; if (S.wrongT <= 0) renderPanel(); }
@@ -552,8 +578,8 @@ const Raid = (() => {
       if (S.phase === 'intro') {
         if (!S.rewrapped && S.phaseT > 0.1) {
           S.rewrapped = true;
-          const m = maxChars();
-          if (m !== S.maxc) { layoutLines(m); S.maxHp = Math.round(S.totalKeys * 15); S.hp = S.shownHp = S.maxHp; setLine(); Typer.lock(true); renderPanel(); G.fit(); }
+          const b = lineBox();
+          if (`${Math.round(b.w)}/${b.px}` !== S.box) { layoutLines(); S.maxHp = Math.round(S.totalKeys * 15); S.hp = S.shownHp = S.maxHp; setLine(); Typer.lock(true); renderPanel(); G.fit(); }
         }
         if (S.phaseT > 2.2) { S.phase = 'fight'; Typer.lock(false); Typer.focus(); Sound.sfx.go(); }
         return;
@@ -566,12 +592,15 @@ const Raid = (() => {
       /* 보스 공격 주기 */
       const a = S.atk;
       a.t += dt;
-      /* 느리게 치는 학생에게는 공격을 드물고 길게, 막기 글자 수도 그만큼 적게 */
-      const pace = clamp(S.paceKpm, 45, 400), k = 150 / pace;
+      /* 느리게 치는 학생에게는 공격을 드물고 길게, 막기 글자 수도 그만큼 적게.
+         첫 줄을 마치기 전에는 지금 줄의 빠르기를 쓴다 */
+      const live = S.li === 0 && a.st === 'wait' && a.t >= a.next ? liveKpm() : 0;
+      const pace = clamp(live > 0 ? live : S.paceKpm, 45, 400), k = 150 / pace;
       if (a.st === 'wait' && a.t >= a.next) {
         const dur = [3.4, 3.0, 2.6][S.enrage] * clamp(k, 0.6, 2.5);
-        const cps = pace / 60 / 2.3;
-        S.atk = { st: 'windup', t: 0, dur, need: clamp(Math.round(cps * dur * 1.15), 2, 6) };
+        /* 기를 모으는 동안 평소 빠르기의 75%로 칠 수 있는 글자 수 (이 글의 한 글자당 글쇠 수로 센다) */
+        const need = clamp(Math.floor((pace / 60) * dur / (S.kpg || 2.5) * 0.75), 2, 5);
+        S.atk = { st: 'windup', t: 0, dur, need };
         S.guard = 0;
         Sound.sfx.charge();
       } else if (a.st === 'windup' && a.t >= a.dur) bossStrike();

@@ -36,17 +36,20 @@ function seeded(seed) {
   };
 }
 
-/* 날짜 키: 주(월요일 시작)·월 */
+/* 날짜 키: 주(ISO, 월요일 시작)·월. 기기 시간대와 상관없이 한국 시각(UTC+9)으로 센다.
+   firestore.rules의 weekOf·monthOf와 같아야 순위표에 쓸 수 있다 */
+function kstDate(d) { return new Date(d.getTime() + 9 * 3600000); }
 function weekKey(d = new Date()) {
-  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const k = kstDate(d);
+  const t = new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate()));
   const day = t.getUTCDay() || 7;
   t.setUTCDate(t.getUTCDate() + 4 - day);
   const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
   const wk = Math.ceil(((t - y0) / 86400000 + 1) / 7);
   return `w${t.getUTCFullYear()}-${String(wk).padStart(2, '0')}`;
 }
-function prevWeekKey() { const d = new Date(); d.setDate(d.getDate() - 7); return weekKey(d); }
-function monthKey(d = new Date()) { return `m${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+function prevWeekKey() { return weekKey(new Date(Date.now() - 7 * 86400000)); }
+function monthKey(d = new Date()) { const k = kstDate(d); return `m${k.getUTCFullYear()}-${String(k.getUTCMonth() + 1).padStart(2, '0')}`; }
 
 const LS = {
   get(k, def) { try { const v = localStorage.getItem('tdd.' + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },

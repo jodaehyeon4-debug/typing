@@ -4,6 +4,7 @@ rules_version = '2';
 //
 // 학생은 익명 로그인 뒤 네 자리 코드로 sessions/{uid}를 만들고, 공개 기록은 코드 대신 공개 번호(pid)로 남긴다.
 // 그래서 순위표를 읽어도 다른 학생의 로그인 코드는 알 수 없다.
+// 학생은 이번 주·이번 달(한국 시각) 기록과 전체 기록에만 쓸 수 있다.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isTeacher() {
@@ -34,7 +35,31 @@ service cloud.firestore {
       return week.matches('^w[0-9]{4}-[0-9]{2}$');
     }
     function goodKpm(v) {
-      return v is number && v > 0 && v <= 1500;
+      return v is int && v > 0 && v <= 1500;
+    }
+    // 이번 주·이번 달: 한국 시각(UTC+9)으로 계산한다. js/util.js의 weekKey(ISO 주)·monthKey와 같아야 한다
+    function pad2(n) {
+      return n < 10 ? '0' + string(n) : string(n);
+    }
+    function weekOf(t) {
+      let k = t + duration.value(9, 'h');
+      let th = k + duration.value(4 - k.dayOfWeek(), 'd');
+      return 'w' + string(th.year()) + '-' + pad2(int(math.ceil(th.dayOfYear() / 7.0)));
+    }
+    function monthOf(t) {
+      let k = t + duration.value(9, 'h');
+      return 'm' + string(k.year()) + '-' + pad2(k.month());
+    }
+    // 자정 무렵에 끝난 판을 위해 10분 전 기준도 받아 준다
+    function nowWeek(week) {
+      return week == weekOf(request.time) || week == weekOf(request.time - duration.value(10, 'm'));
+    }
+    function nowPeriod(p) {
+      return p == 'all' || nowWeek(p)
+        || p == monthOf(request.time) || p == monthOf(request.time - duration.value(10, 'm'));
+    }
+    function nowBoard(board) {
+      return validBoard(board) && nowPeriod(board.split('_')[1]);
     }
 
     // 학생 명단: 로그인한 사람이 코드 하나를 확인(get)하는 것만, 목록·수정은 선생님만
@@ -44,12 +69,13 @@ service cloud.firestore {
     }
 
     // 로그인 기록: 익명 계정 하나당 하나. 명단에 있는 코드·이름·공개 번호와 같아야 한다
+    // 학생은 쓰기·지우기만 한다. 다시 읽을 수 없어서, 공용 컴퓨터에 남은 기록으로 앞 학생 코드를 알아낼 수 없다
     match /sessions/{uid} {
-      allow get: if signedIn() && (request.auth.uid == uid || isTeacher());
-      allow list: if isTeacher();
+      allow read: if isTeacher();
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['code', 'pid', 'name', 'ts'])
         && request.resource.data.code is string
+        && request.resource.data.ts is int
         && exists(studentPath(request.resource.data.code))
         && get(studentPath(request.resource.data.code)).data.pid == request.resource.data.pid
         && get(studentPath(request.resource.data.code)).data.name == request.resource.data.name;
@@ -61,13 +87,16 @@ service cloud.firestore {
       function entryOk() {
         let d = request.resource.data;
         return d.keys().hasOnly(['pid', 'name', 'kpm', 'acc', 'score', 'ts'])
+          && d.keys().hasAll(['pid', 'name', 'kpm', 'acc', 'score', 'ts'])
           && d.pid == pid && d.name == me().name
           && goodKpm(d.kpm)
-          && d.acc is number && d.acc >= 80 && d.acc <= 100;
+          && d.acc is int && d.acc >= 80 && d.acc <= 100
+          && d.score is int && d.score >= 0 && d.score <= 100000000
+          && d.ts is int && d.ts > request.time.toMillis() - 86400000 && d.ts < request.time.toMillis() + 86400000;
       }
       allow read: if true;
-      allow create: if validBoard(board) && isMe(pid) && entryOk();
-      allow update: if validBoard(board) && isMe(pid) && entryOk()
+      allow create: if nowBoard(board) && isMe(pid) && entryOk();
+      allow update: if nowBoard(board) && isMe(pid) && entryOk()
         && request.resource.data.kpm > resource.data.kpm;
       allow delete: if isTeacher();
     }
@@ -81,19 +110,26 @@ service cloud.firestore {
           && d.pid == pid && d.name == me().name
           && d.ts == request.time
           && b is map && b.keys().hasOnly(['runner', 'sing', 'raid', 'fight'])
-          && (!('runner' in b) || (b.runner is number && b.runner >= 0 && b.runner <= 1500))
-          && (!('sing' in b) || (b.sing is number && b.sing >= 0 && b.sing <= 1500))
-          && (!('raid' in b) || (b.raid is number && b.raid >= 0 && b.raid <= 1500))
-          && (!('fight' in b) || (b.fight is number && b.fight >= 0 && b.fight <= 1500));
+          && (!('runner' in b) || (b.runner is int && b.runner >= 0 && b.runner <= 1500))
+          && (!('sing' in b) || (b.sing is int && b.sing >= 0 && b.sing <= 1500))
+          && (!('raid' in b) || (b.raid is int && b.raid >= 0 && b.raid <= 1500))
+          && (!('fight' in b) || (b.fight is int && b.fight >= 0 && b.fight <= 1500));
+      }
+      // 이번 주 최고 기록은 내려갈 수 없다 (성장왕 계산을 지키려고)
+      function bestUp() {
+        let n = request.resource.data.best;
+        let o = resource.data.get('best', {});
+        return n.get('runner', 0) >= o.get('runner', 0) && n.get('sing', 0) >= o.get('sing', 0)
+          && n.get('raid', 0) >= o.get('raid', 0) && n.get('fight', 0) >= o.get('fight', 0);
       }
       allow read: if true;
-      allow create: if validWeek(week) && isMe(pid) && playOk()
+      allow create: if validWeek(week) && nowWeek(week) && isMe(pid) && playOk()
         && request.resource.data.plays == 1
-        && request.resource.data.accSum is number
+        && request.resource.data.accSum is int
         && request.resource.data.accSum >= 0 && request.resource.data.accSum <= 100;
-      allow update: if validWeek(week) && isMe(pid) && playOk()
+      allow update: if validWeek(week) && nowWeek(week) && isMe(pid) && playOk() && bestUp()
         && request.resource.data.plays == resource.data.plays + 1
-        && request.resource.data.accSum is number
+        && request.resource.data.accSum is int
         && request.resource.data.accSum - resource.data.accSum >= 0
         && request.resource.data.accSum - resource.data.accSum <= 100
         && request.time > resource.data.ts + duration.value(10, 's');
@@ -114,7 +150,7 @@ service cloud.firestore {
           && getAfter(sp).data.dmg - sBefore == delta;
       }
       allow read: if true;
-      allow create, update: if validWeek(week) && signedIn() && totalOk();
+      allow create, update: if validWeek(week) && nowWeek(week) && signedIn() && totalOk();
       allow delete: if isTeacher();
     }
     match /raid/{week}/students/{pid} {
@@ -132,7 +168,7 @@ service cloud.firestore {
           && getAfter(tp).data.dmg - tBefore == delta;
       }
       allow read: if true;
-      allow create, update: if validWeek(week) && isMe(pid) && mineOk();
+      allow create, update: if validWeek(week) && nowWeek(week) && isMe(pid) && mineOk();
       allow delete: if isTeacher();
     }
   }

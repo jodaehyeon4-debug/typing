@@ -142,7 +142,9 @@ kbd {
 }
 .focus-warn { background: #24204a; box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--c1); top: 40%; pointer-events: none; }
 .type-panel {
-  --b: var(--c1); position: relative; width: var(--stage-w); min-height: 132px; padding: 12px 18px 10px;
+  /* 무대가 작아져도 타자 칸은 800px(좁은 화면은 화면 폭)보다 좁아지지 않는다.
+     칸이 좁아져 줄이 늘고, 그래서 무대가 또 작아지는 되먹임을 끊는다 */
+  --b: var(--c1); position: relative; width: max(var(--stage-w), min(800px, calc(100vw - 32px))); min-height: 132px; padding: 12px 18px 10px;
   background: linear-gradient(180deg, rgba(20,17,44,.96), rgba(10,9,24,.96));
 }
 .type-input { position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; padding: 0; border: 0; opacity: 0; pointer-events: none; font-size: 16px; }
@@ -178,7 +180,7 @@ kbd {
 .rn-shield { display: flex; gap: 5px; }
 .rn-shield i { width: 18px; height: 18px; background: #2a2850; box-shadow: inset 0 0 0 3px #15122c; }
 .rn-shield i.on { background: var(--c1); box-shadow: inset -3px -3px 0 rgba(0,0,0,.35), inset 3px 3px 0 rgba(255,255,255,.5); }
-.rn-word { text-align: center; font-family: 'Galmuri11'; font-size: 48px; line-height: 1.25; letter-spacing: 3px; }
+.rn-word { text-align: center; font-family: 'Galmuri11'; font-size: 48px; line-height: 1.25; letter-spacing: 3px; min-width: 0; overflow: hidden; }
 .rn-word .done { font-size: 24px; color: var(--green); letter-spacing: 0; }
 .rn-l { font-family: 'Galmuri11'; font-size: 12px; color: var(--dim2); }
 .rn-bank { font-family: 'Galmuri11'; font-size: 12px; color: var(--green); }
@@ -248,7 +250,7 @@ body.big-text .rd-lines { font-size: calc(12px * var(--fs, 2) + 12px); }
 .ft-max { font-family: 'Galmuri11'; font-size: 24px; line-height: 1.3; color: var(--c2); text-align: right; animation: pulse .6s ease-in-out infinite; }
 .ft-max kbd { font-size: 12px; }
 .ft-time { font-family: 'Galmuri11'; font-size: 36px; line-height: 1; color: var(--c2); }
-.ft-word { text-align: center; font-family: 'Galmuri11'; font-size: 48px; line-height: 1.25; letter-spacing: 3px; }
+.ft-word { text-align: center; font-family: 'Galmuri11'; font-size: 48px; line-height: 1.25; letter-spacing: 3px; min-width: 0; overflow: hidden; }
 .ft-panel.sent { display: flex; flex-direction: column; gap: 2px; justify-content: center; align-items: stretch; }
 .ft-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 26px; }
 .ft-tag { font-family: 'Galmuri11'; font-size: 12px; color: var(--c2); }

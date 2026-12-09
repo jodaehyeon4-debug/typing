@@ -28,7 +28,7 @@ const G = (() => {
         const h = panel.offsetHeight;
         if (Math.abs(h - lastH) <= 1 || pending) return;
         lastH = h;
-        pending = requestAnimationFrame(() => { pending = 0; if (cv.offsetParent) fit(); });
+        pending = requestAnimationFrame(() => { pending = 0; if (cv.offsetParent) fit(true); });
       }).observe(panel);
     }
   }
@@ -38,7 +38,9 @@ const G = (() => {
   }
 
   /* 화면 크기에 맞춰 확대 */
-  function fit() {
+  /* fromPanel: 타자 칸 높이가 바뀌어 다시 맞출 때. 이때는 글씨 배율(--fs)을 바꾸지 않는다.
+     글씨가 작아지면 칸이 낮아지고, 무대가 커지면 글씨가 다시 커지는 되먹임을 막으려고 */
+  function fit(fromPanel = false) {
     const box = $('#stage-box');
     const panel = $('#type-panel');
     if (!box || !cv) return;
@@ -58,7 +60,7 @@ const G = (() => {
     box.style.width = w + 'px';
     box.style.height = hh + 'px';
     document.documentElement.style.setProperty('--s', s);
-    document.documentElement.style.setProperty('--fs', s >= 2.9 ? 3 : 2);
+    if (!fromPanel) document.documentElement.style.setProperty('--fs', s >= 2.9 ? 3 : 2);
     document.documentElement.style.setProperty('--stage-w', w + 'px');
     const hud = $('#stage-hud');
     if (hud) hud.style.transform = `scale(${s})`;
@@ -216,6 +218,25 @@ const G = (() => {
     } else c.drawImage(t, Math.round(X), Math.round(Y));
     c.restore();
     return t;
+  }
+  /* 자주 바뀌는 숫자(남은 초·점수·체력): 글자마다 한 번만 찍어 두고 이어 붙인다.
+     값이 바뀔 때마다 새 글씨를 찍으면(픽셀 읽기 포함) 크롬북에서 프레임이 끊긴다 */
+  function num(c, str, x, y, o = {}) {
+    const parts = [...String(str)].map((ch) => textCanvas(ch, o));
+    if (!parts.length) return;
+    const pad = parts[0].ox - 1;
+    const adv = parts.map((t) => t.width - 2 - 2 * pad);
+    const total = adv.reduce((a, b) => a + b, 0) + 2 + 2 * pad;
+    let X = x - parts[0].ox, Y = y - parts[0].oy;
+    if (o.align === 'c') X = x - Math.floor(total / 2);
+    else if (o.align === 'r') X = x - total + parts[0].ox;
+    if (o.valign === 'm') Y = y - Math.floor(parts[0].height / 2);
+    else if (o.valign === 'b') Y = y - parts[0].height + parts[0].oy;
+    c.save();
+    if (o.alpha != null) c.globalAlpha = o.alpha;
+    let cx = Math.round(X);
+    for (let i = 0; i < parts.length; i++) { c.drawImage(parts[i], cx, Math.round(Y)); cx += adv[i]; }
+    c.restore();
   }
   /* 오락실 큰 글씨 */
   const BIG = {
@@ -377,7 +398,7 @@ const G = (() => {
   }
 
   return {
-    W, H, init, fit, present, load, img, sheets, defSheet, frame, silhouette, text, textCanvas, big, BIG,
+    W, H, init, fit, present, load, img, sheets, defSheet, frame, silhouette, text, textCanvas, num, big, BIG,
     px, line, ring, disc, ellipse, bar, P, shake, flash, hitstop, slowmo, stepFx, shakeOffset, drawFlash, fx, tileMirror,
     get ctx() { return ctx; }, get cv() { return cv; },
   };

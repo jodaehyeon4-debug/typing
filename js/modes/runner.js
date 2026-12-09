@@ -291,11 +291,15 @@ const Runner = (() => {
     const camX = S.cam;
     const gh = G.H - GY;
     /* 바닥에 비친 도시 */
+    if (!S.refl || S.refl.height !== gh) { S.refl = document.createElement('canvas'); S.refl.width = G.W; S.refl.height = gh; }
+    const rc = S.refl.getContext('2d');
+    rc.clearRect(0, 0, G.W, gh);
+    rc.drawImage(c.canvas, 0, GY - gh, G.W, gh, 0, 0, G.W, gh);
     c.save();
     c.translate(0, GY * 2);
     c.scale(1, -1);
     c.globalAlpha = 0.22;
-    c.drawImage(G.ctx.canvas, 0, GY - gh, G.W, gh, 0, GY - gh, G.W, gh);
+    c.drawImage(S.refl, 0, GY - gh);
     c.restore();
     c.save();
     c.globalAlpha = 0.78;
@@ -406,7 +410,7 @@ const Runner = (() => {
         c.fillStyle = PAL[cur.sec % 4][0]; c.fillRect(bx - w, GY - 46, w, 1);
         fillTri(c, bx - 9, GY - 42, bx - 3, GY - 36, bx - 9, GY - 30, PAL[cur.sec % 4][1]);
         G.text(c, cur.w, bx - w + 4, GY - 37, { valign: 'm', color: '#fff7a8' });
-        G.text(c, secs.toFixed(1), bx - 11, GY - 37, { align: 'r', valign: 'm', color: '#9aa0d0', font: 'Galmuri9', size: 10 });
+        G.num(c, secs.toFixed(1), bx - 11, GY - 37, { align: 'r', valign: 'm', color: '#9aa0d0', font: 'Galmuri9', size: 10 });
       }
     }
   }
@@ -432,9 +436,9 @@ const Runner = (() => {
     const bw = 160, bx = Math.round((G.W - bw) / 2);
     G.bar(c, bx, 7, bw, 5, prog, [pal[1], pal[0], pal[2]], { bg: '#100a20' });
     if (S.bestX > CUBE_SX) { const bp = clamp((S.bestX - CUBE_SX) / S.total, 0, 1); c.fillStyle = '#fff'; c.fillRect(Math.round(bx + bw * bp), 5, 1, 9); }
-    G.text(c, `${Math.floor(prog * 100)}%`, bx + bw + 6, 10, { valign: 'm', color: '#fff' });
+    G.num(c, `${Math.floor(prog * 100)}%`, bx + bw + 6, 10, { valign: 'm', color: '#fff' });
     for (let i = 0; i < 3; i++) shieldIcon(c, 8 + i * 14, 5, i < S.shields, pal);
-    G.text(c, fmt(S.stats.score), G.W - 8, 10, { align: 'r', valign: 'm', color: '#fff7a8' });
+    G.num(c, fmt(S.stats.score), G.W - 8, 10, { align: 'r', valign: 'm', color: '#fff7a8' });
     if (S.stats.combo >= 3) G.text(c, `${S.stats.combo} COMBO`, G.W - 8, 24, { align: 'r', valign: 'm', color: pal[1] });
   }
 
@@ -561,7 +565,9 @@ const Runner = (() => {
       if (e.key === 'Enter' || e.key === ' ') { startRun(); return true; }
       return false;
     },
-    canPause() { return S.phase !== 'select'; },
+    /* 달리는 동안(준비·부딪힘 포함)만 멈출 수 있다. 결승선을 지난 뒤 Esc는 아무 일도 하지 않는다 */
+    canPause() { return S.phase === 'ready' || S.phase === 'run' || S.phase === 'crash'; },
+    isMenu() { return S.phase === 'select'; },
     update(dt) {
       S.t += dt;
       if (S.wrongT > 0) { S.wrongT -= dt; if (S.wrongT <= 0) renderPanel(); }

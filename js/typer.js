@@ -20,13 +20,15 @@ const Typer = (() => {
   let lastValue = '';
   let pendingSubmit = 0;
   let st = null;
+  let quiet = false; /* 조합을 끝내려고 잠깐 blur할 때 '입력 칸을 누르세요' 안내가 뜨지 않게 */
+  let lastCompEnd = -1e9; /* 마지막으로 조합이 끝난 시각 */
   const now = () => performance.now();
 
   function init(input) {
     el = input;
     el.addEventListener('compositionstart', () => { composing = true; });
     /* 조합이 끝나면 값이 그대로여도 다시 판정한다(마지막 글자 확정·자동 제출) */
-    el.addEventListener('compositionend', () => { composing = false; lastValue = null; setTimeout(onChange, 0); });
+    el.addEventListener('compositionend', () => { composing = false; lastCompEnd = now(); lastValue = null; setTimeout(onChange, 0); });
     el.addEventListener('input', (e) => {
       if (typeof e.isComposing === 'boolean') composing = e.isComposing;
       onChange();
@@ -40,9 +42,24 @@ const Typer = (() => {
     el.addEventListener('beforeinput', (e) => {
       if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') e.preventDefault();
     });
-    el.addEventListener('blur', () => { if (active && h.blur) h.blur(); });
-    el.addEventListener('focus', () => { if (h.focus) h.focus(); });
+    el.addEventListener('blur', () => { if (active && h.blur && !quiet) h.blur(); });
+    el.addEventListener('focus', () => { if (h.focus && !quiet) h.focus(); });
     el.addEventListener('mousedown', (e) => { e.preventDefault(); el.focus(); });
+  }
+
+  /* 조합 중인 글자를 끝내고 칸을 비운다. 새 글로 넘어가거나 멈출 때 앞 글자의 반쪽이 남아 새 글과 섞이지 않게 */
+  function endComposition(refocus = true) {
+    if (!el) return;
+    if (composing && document.activeElement === el) {
+      quiet = true;
+      el.blur();
+      el.value = '';
+      if (refocus) el.focus({ preventScroll: true });
+      quiet = false;
+    }
+    composing = false;
+    el.value = '';
+    lastValue = '';
   }
 
   function caretEnd() {
@@ -61,16 +78,18 @@ const Typer = (() => {
       if (h.key) h.key({ key: k, code: e.code, isComposing: e.isComposing, repeat: e.repeat });
       return;
     }
-    if (e.key === 'Escape') {
+    /* 조합 중에 누른 Esc·Tab도 key가 'Process'로 오므로 k로 본다 */
+    const ev = { key: k, code: e.code, isComposing: e.isComposing, repeat: e.repeat, shiftKey: e.shiftKey };
+    if (k === 'Escape') {
       /* 멈춤은 여기서만 처리한다(같은 키가 문서로 올라가 바로 풀리지 않게) */
       e.preventDefault();
       e.stopPropagation();
-      if (h.key) h.key(e);
+      if (h.key) h.key(ev);
       return;
     }
-    if (e.key === 'Tab') {
+    if (k === 'Tab') {
       e.preventDefault();
-      if (h.key) h.key(e);
+      if (h.key) h.key(ev);
       return;
     }
     if (!e.repeat && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'HangulMode' && e.key !== 'Process') {
@@ -114,7 +133,8 @@ const Typer = (() => {
       chars.push(s);
     }
     const extra = n > t.length ? v.slice(t.length) : '';
-    if (extra && !(opts.keys || []).includes(' ')) bad = true;
+    /* 끝을 넘어 친 띄어쓰기는 '다음으로'라는 뜻일 수 있다(Space로 넘기는 모드, 틀려도 이어 치는 긴 글) */
+    if (extra && !(opts.keys || []).includes(' ') && !(opts.allowErrors && !extra.trim())) bad = true;
     if (extra.trim()) bad = true;
     return { v, chars, prog, bad, extra, composing, n };
   }
@@ -154,13 +174,15 @@ const Typer = (() => {
     if (h.ime) h.ime(Hangul.hasLatin(v) && !Hangul.hasLatin(target));
     if (h.progress) h.progress(st);
     if (opts.submit === 'auto' && !composing && v === target) done(false);
-    else if ((opts.keys || []).includes(' ') && !composing && /\s$/.test(v)) trySubmit();
+    else if (!composing && /\s$/.test(v) && ((opts.keys || []).includes(' ') || (opts.allowErrors && v.length > target.length))) trySubmit();
   }
 
   function trySubmit() {
     if (!active || locked || held) return;
     const raw = el.value;
-    const v = (opts.keys || []).includes(' ') ? raw.replace(/\s+$/, '') : raw;
+    /* 긴 글은 줄 끝을 넘어 Space를 쳐도 다음 줄로 넘어간다 */
+    const trim = (opts.keys || []).includes(' ') || (opts.allowErrors && raw.length > target.length);
+    const v = trim ? raw.replace(/\s+$/, '') : raw;
     if (v === target) { done(false); return; }
     if (opts.allowErrors && v.length >= target.length) { done(true); return; }
     if (v !== raw && !composing) { el.value = v; lastValue = ''; onChange(); }
@@ -178,12 +200,13 @@ const Typer = (() => {
     for (let i = 0; i < target.length; i++) {
       if (v[i] === target[i]) { okKeys += Hangul.keysOf(target[i]); okChars++; }
     }
-    /* 첫 글쇠를 누른 순간부터 재므로, 글쇠 n번 사이의 간격 n-1개에 한 칸을 더해 n타 시간으로 맞춘다 */
+    /* 첫 글쇠를 누른 순간부터 재므로, 실제로 누른 글쇠 n번 사이의 간격 n-1개에 한 칸을 더해 n타 시간으로 맞춘다 */
     const raw = t - (startT || t);
+    const typedKeys = Hangul.keysOf(v);
     const res = {
       target, typed: v, errors, withErrors,
       keys: okKeys, chars: target.length, okChars,
-      time: Math.max(250, raw + raw / Math.max(1, okKeys - 1)),
+      time: Math.max(250, raw + raw / Math.max(1, typedKeys - 1)),
       acc: target.length ? clamp(1 - errors / target.length, 0, 1) : 1,
     };
     res.acc = Math.min(res.acc, okChars / Math.max(1, target.length));
@@ -205,24 +228,27 @@ const Typer = (() => {
       locked = false;
       if (el) {
         el.readOnly = held;
-        if (!composing) el.value = '';
+        endComposition();
       }
       if (h.ime) h.ime(false);
       st = analyze('');
       if (h.progress) h.progress(st);
     },
     handlers(x) { h = x; },
-    stop() { active = false; held = false; clearTimeout(pendingSubmit); pendingSubmit = 0; if (el) { el.value = ''; el.readOnly = false; } if (h.ime) h.ime(false); },
+    stop() {
+      active = false; held = false; heldComp = false;
+      clearTimeout(pendingSubmit); pendingSubmit = 0;
+      if (el) { endComposition(false); el.readOnly = false; }
+      if (h.ime) h.ime(false);
+    },
     lock(b) {
       locked = b;
       if (!el) return;
       el.readOnly = b || held;
-      el.value = '';
-      lastValue = '';
+      endComposition();
       /* 친 글을 비웠으니 진행도 처음부터 다시 센다 */
       maxProg = 0; fired = new Set(); startT = 0;
       if (h.ime) h.ime(false);
-      if (composing && document.activeElement === el) { el.blur(); composing = false; el.focus({ preventScroll: true }); }
       if (!b && active) { st = analyze(''); if (h.progress) h.progress(st); }
     },
     /* 멈춤: 친 글과 진행을 그대로 두고, 멈춘 시간은 타수 시간에서 뺀다 */
@@ -232,9 +258,12 @@ const Typer = (() => {
       el.readOnly = b || locked;
       if (b) {
         holdT = now();
-        heldComp = composing;
+        /* Esc가 조합을 먼저 끝내는 입력기도 있어, 방금(0.18초 안) 끝난 조합도 조합 중이었던 것으로 본다 */
+        heldComp = composing || now() - lastCompEnd < 180;
         clearTimeout(pendingSubmit); pendingSubmit = 0;
+        quiet = true;
         if (document.activeElement === el) el.blur();
+        quiet = false;
         composing = false;
       } else {
         if (startT) startT += now() - holdT;
@@ -258,15 +287,19 @@ const Typer = (() => {
     get errors() { return errors; },
     get startedAt() { return startT; },
     get progress() { return maxProg; },
-    elapsed() { return startT ? now() - startT : 0; },
+    /* 멈춘 동안에는 시간이 흐르지 않는다 */
+    elapsed() { return startT ? (held ? holdT : now()) - startT : 0; },
   };
 })();
 
 /* 목표 글자와 입력 상태를 글자 칸 HTML로.
    overlay: 틀린 칸·조합 중인 칸에 친 글자를 겹쳐 보여 준다(낱말용) */
+/* 띄어쓰기 없이 길게 이어지면 이만큼마다 줄을 바꿀 수 있게 한다(칸 밖으로 넘치지 않게) */
+const WD_MAX = 12;
 function charsHTML(target, st, overlay = false) {
   let out = '<span class="wd">';
   const chars = st ? st.chars : [];
+  let run = 0;
   for (let i = 0; i < target.length; i++) {
     const s = chars[i] || 'todo';
     const c = target[i];
@@ -274,7 +307,8 @@ function charsHTML(target, st, overlay = false) {
     if (overlay && st && (s === 'bad' || s === 'comp') && st.v[i] !== undefined) shown = st.v[i];
     const sp = c === ' ';
     out += `<span class="ch ${s}${sp ? ' sp' : ''}">${sp && !(overlay && s === 'bad') ? '&nbsp;' : esc(shown)}</span>`;
-    if (sp && i < target.length - 1) out += '</span><span class="wd">';
+    run = sp ? 0 : run + 1;
+    if ((sp || run >= WD_MAX) && i < target.length - 1) { out += '</span><span class="wd">'; run = 0; }
   }
   if (overlay && st && st.extra && st.extra.trim()) out += `<span class="ch bad extra">${esc(st.extra)}</span>`;
   return out + '</span>';
@@ -283,12 +317,14 @@ function charsHTML(target, st, overlay = false) {
 function typedHTML(target, st) {
   if (!st || !st.v) return '<span class="caret"></span>';
   let out = '<span class="wd">';
+  let run = 0;
   for (let i = 0; i < st.v.length; i++) {
     const c = st.v[i];
     let s = i < target.length ? st.chars[i] : 'bad';
     if (i === st.v.length - 1 && st.composing && s !== 'bad') s = 'comp';
     out += `<span class="ty ${s}">${c === ' ' ? '&nbsp;' : esc(c)}</span>`;
-    if (c === ' ' && i < st.v.length - 1) out += '</span><span class="wd">';
+    run = c === ' ' ? 0 : run + 1;
+    if ((c === ' ' || run >= WD_MAX) && i < st.v.length - 1) { out += '</span><span class="wd">'; run = 0; }
   }
   return out + '<span class="caret"></span></span>';
 }
