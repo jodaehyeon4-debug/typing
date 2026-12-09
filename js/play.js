@@ -1,0 +1,236 @@
+/* 게임 화면 틀: 반복 루프, 멈춤, 카운트다운, 결과 화면, 기록 저장 */
+'use strict';
+class Stats {
+  constructor() { this.keys = 0; this.time = 0; this.errors = 0; this.chars = 0; this.units = 0; this.combo = 0; this.maxCombo = 0; this.score = 0; }
+  add(res) {
+    this.keys += res.keys;
+    this.time += res.time;
+    this.errors += res.errors;
+    this.chars += res.chars;
+    this.units++;
+  }
+  hit() { this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo; }
+  miss() { this.combo = 0; }
+  get kpm() { return this.time > 0 ? (this.keys / (this.time / 60000)) : 0; }
+  get acc() { return this.chars > 0 ? clamp(100 * (1 - this.errors / this.chars), 0, 100) : 100; }
+  live(extraKeys = 0, extraTime = 0) { const t = this.time + extraTime; return t > 400 ? (this.keys + extraKeys) / (t / 60000) : 0; }
+}
+
+const Play = (() => {
+  let mode = null, opts = null;
+  let running = false, paused = false, ended = false;
+  let last = 0, acc = 0, raf = 0;
+  const STEP = 1 / 60;
+  let lastOpts = null, lastMode = null;
+
+  function start(m, o = {}) {
+    stop();
+    mode = m; opts = o;
+    lastMode = m; lastOpts = o;
+    ended = false; paused = false;
+    App.show('play');
+    const wrap = $('#play-wrap');
+    wrap.dataset.mode = m.id;
+    $('#scr-play').dataset.mode = m.id;
+    $('#type-panel').innerHTML = '';
+    $('#stage-hud').innerHTML = '';
+    $('#overlay').hidden = true;
+    $('#overlay').innerHTML = '';
+    $('#ime-warn').hidden = true;
+    $('#focus-warn').hidden = true;
+    G.P.clear();
+    G.fx.shake = 0; G.fx.flash = 0; G.fx.stop = 0; G.fx.slow = 1;
+    Typer.stop();
+    Typer.lock(false);
+    mode.init(o);
+    G.fit();
+    requestAnimationFrame(() => G.fit());
+    running = true;
+    last = performance.now();
+    acc = 0;
+    raf = requestAnimationFrame(loop);
+  }
+  function stop() {
+    running = false;
+    cancelAnimationFrame(raf);
+    Typer.stop();
+    Sound.music.stop();
+    if (mode && mode.destroy) mode.destroy();
+    mode = null;
+  }
+  function loop(ts) {
+    if (!running) return;
+    raf = requestAnimationFrame(loop);
+    let dt = Math.min(0.1, (ts - last) / 1000);
+    last = ts;
+    if (!paused) {
+      acc += dt;
+      let n = 0;
+      while (acc >= STEP && n < 6) {
+        acc -= STEP; n++;
+        G.stepFx(STEP);
+        if (G.fx.stop > 0) { G.fx.stop--; continue; }
+        const d = STEP * G.fx.slow;
+        if (mode.update) mode.update(d);
+        G.P.update(d);
+      }
+    }
+    const c = G.ctx;
+    c.save();
+    const [sx, sy] = G.shakeOffset();
+    c.translate(sx, sy);
+    mode.render(c);
+    c.restore();
+    if (mode.renderTop) mode.renderTop(c);
+    G.drawFlash(c);
+    if (paused) {
+      c.fillStyle = 'rgba(6,6,16,.55)';
+      c.fillRect(0, 0, G.W, G.H);
+    }
+    G.present();
+  }
+
+  function pause(b = true) {
+    if (!mode || ended || paused === b) return;
+    if (mode.canPause && !mode.canPause()) return;
+    paused = b;
+    const ov = $('#overlay');
+    if (b) {
+      Typer.lock(true);
+      if (Sound.ctx) Sound.ctx.suspend();
+      ov.innerHTML = `<div class="pause-card"><h3>잠깐 멈춤</h3>
+        <button class="btn btn-hot" data-p="resume">계속하기 <kbd>Esc</kbd></button>
+        <button class="btn" data-p="retry">처음부터 <kbd>R</kbd></button>
+        <button class="btn btn-ghost" data-p="quit">모드 고르기 <kbd>Q</kbd></button></div>`;
+      ov.hidden = false;
+      ov.onclick = (e) => {
+        const p = e.target.closest('[data-p]');
+        if (!p) return;
+        if (p.dataset.p === 'resume') pause(false);
+        if (p.dataset.p === 'retry') retry();
+        if (p.dataset.p === 'quit') quit();
+      };
+    } else {
+      ov.hidden = true;
+      if (Sound.ctx) Sound.ctx.resume();
+      Typer.lock(false);
+      last = performance.now();
+      if (mode.onResume) mode.onResume();
+      Typer.focus();
+    }
+  }
+  function retry() { const m = lastMode, o = lastOpts; paused = false; if (Sound.ctx) Sound.ctx.resume(); start(m, Object.assign({}, o, { retry: true })); }
+  function quit() { paused = false; if (Sound.ctx) Sound.ctx.resume(); stop(); App.lobby(); }
+
+  /* 결과 화면 */
+  let endT = 0;
+  async function end(r) {
+    if (ended) return;
+    ended = true;
+    endT = performance.now();
+    Typer.stop();
+    const ov = $('#overlay');
+    const kpm = Math.round(r.kpm || 0), acc = Math.round(r.acc || 0);
+    ov.innerHTML = `<div class="res-card" data-mode="${mode.id}">
+      <div class="res-head">${esc(r.head || '결과')}</div>
+      <div class="res-sub">${esc(r.sub || '')}</div>
+      <div class="res-main">
+        <div class="res-grade g-${(r.grade || 'C').toLowerCase()}">${esc(r.grade || 'C')}</div>
+        <div class="res-stats">
+          <div><span>타수</span><b class="count" data-to="${kpm}">0</b><i>타/분</i></div>
+          <div><span>정확도</span><b class="count" data-to="${acc}">0</b><i>%</i></div>
+          ${(r.extra || []).map((x) => `<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b><i>${esc(x[2] || '')}</i></div>`).join('')}
+        </div>
+      </div>
+      ${r.tip ? `<div class="res-tip">${esc(r.tip)}</div>` : ''}
+      <div class="res-save" id="res-save">기록 저장 중…</div>
+      <div class="res-btns">
+        <button class="btn btn-hot" data-r="retry">다시 하기 <kbd>Enter</kbd></button>
+        <button class="btn btn-ghost" data-r="quit">모드 고르기 <kbd>Esc</kbd></button>
+      </div></div>`;
+    ov.hidden = false;
+    ov.onclick = (e) => {
+      const b = e.target.closest('[data-r]');
+      if (!b) return;
+      if (b.dataset.r === 'retry') retry(); else quit();
+    };
+    $$('.count', ov).forEach((el) => {
+      const to = +el.dataset.to;
+      const t0 = performance.now();
+      const step = () => {
+        const k = Math.min(1, (performance.now() - t0) / 900);
+        el.textContent = fmt(to * ease.outCubic(k));
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+    const saveEl = $('#res-save');
+    if (r.noSave) { saveEl.textContent = r.noSaveMsg || ''; return; }
+    try {
+      const out = await Store.save({ mode: mode.id, kpm, acc, score: r.score || 0 });
+      if (r.raidDmg) await Store.addRaid(r.raidDmg);
+      let msg = '';
+      if (!out.counted) msg = acc < MIN_ACC ? `정확도 ${MIN_ACC}% 이상일 때 순위에 올라가요.` : '';
+      else if (out.newBest.all) msg = '🎉 내 최고 기록 경신!';
+      else if (out.newBest[weekKey()]) msg = '이번 주 내 최고 기록!';
+      else msg = '기록을 저장했어요.';
+      if (out.counted) {
+        const b = await Store.board(mode.id, weekKey(), 50);
+        const i = b.findIndex((x) => x.code === Store.user.code);
+        if (i >= 0) msg += ` · 이번 주 ${Store.mode === 'local' ? '이 기기' : '우리 반'} ${i + 1}위`;
+      }
+      if (out.error) msg = '인터넷 연결이 불안정해 기록을 저장하지 못했어요.';
+      saveEl.textContent = msg;
+      if (out.newBest.all) saveEl.classList.add('new');
+    } catch (e) {
+      saveEl.textContent = '기록 저장에 실패했어요.';
+    }
+  }
+
+  /* 키보드: 게임 중 Esc 멈춤, 결과 화면 Enter·Esc */
+  document.addEventListener('keydown', (e) => {
+    if (!running || !mode) return;
+    if (ended) {
+      /* 마지막 글자를 치던 손이 Enter를 눌러 결과를 건너뛰지 않도록 잠깐 기다린다 */
+      if (performance.now() - endT < 1500) { e.preventDefault(); return; }
+      if (e.key === 'Enter') { e.preventDefault(); retry(); }
+      else if (e.key === 'Escape') { e.preventDefault(); quit(); }
+      return;
+    }
+    if (paused) {
+      if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); pause(false); }
+      else if (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ') retry();
+      else if (e.key === 'q' || e.key === 'Q' || e.key === 'ㅂ') quit();
+      return;
+    }
+    if (e.key === 'Escape' && !(Typer.isFocused() && Typer.active)) { e.preventDefault(); pause(true); return; }
+    if (Typer.isFocused() && Typer.active) return;
+    if (mode.onKey && mode.onKey(e) === true) { e.preventDefault(); return; }
+    if (Typer.active && e.key.length === 1) Typer.focus();
+  });
+  window.addEventListener('blur', () => { if (running && mode && !ended && mode.autoPause) pause(true); });
+
+  function canvasPoint(e) {
+    const r = G.cv.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * G.W, ((e.clientY - r.top) / r.height) * G.H];
+  }
+
+  return {
+    start, stop, end, pause, retry, quit, canvasPoint,
+    get mode() { return mode; }, get paused() { return paused; }, get ended() { return ended; }, get running() { return running; },
+  };
+})();
+
+/* 모드들이 함께 쓰는 입력 연결: 맞음/틀림 소리, 한/영 안내, 포커스 안내 */
+function typerHooks(extra = {}) {
+  return Object.assign({
+    keypress() { Sound.sfx.click(); },
+    ime(on) { $('#ime-warn').hidden = !on; },
+    blur() { if (!Play.ended && !Play.paused) $('#focus-warn').hidden = false; },
+    focus() { $('#focus-warn').hidden = true; },
+    key(e) { if (e.key === 'Escape') Play.pause(true); if (extra.onKey) return extra.onKey(e); return false; },
+  }, extra);
+}
+
+/* 등급 */
+function gradeOf(score) { return score >= 95 ? 'S' : score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 50 ? 'C' : 'D'; }

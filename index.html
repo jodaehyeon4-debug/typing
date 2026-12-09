@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>타다닥! 키보드 파이터즈</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect x='1' y='2' width='14' height='12' fill='%23ff2e63'/><rect x='3' y='4' width='10' height='6' fill='%23fff'/><rect x='5' y='6' width='2' height='2' fill='%23111'/><rect x='9' y='6' width='2' height='2' fill='%23111'/></svg>">
+</head>
+<body>
+<div id="app">
+
+  <!-- 로그인 -->
+  <section id="scr-login" class="screen active" aria-label="로그인">
+    <div class="kv-bg" aria-hidden="true"></div>
+    <h1 class="logo"><span class="logo-main">타다닥!</span><span class="logo-sub">KEYBOARD FIGHTERS</span></h1>
+    <div class="login-box">
+      <p class="login-hint">선생님께 받은 <b>네 자리 코드</b>를 입력하세요</p>
+      <form id="login-form" autocomplete="off">
+        <div class="code-wrap">
+          <div class="code-boxes" id="code-boxes" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+          <input id="login-code" inputmode="numeric" maxlength="4" aria-label="네 자리 코드" autocomplete="off">
+        </div>
+        <button type="submit" class="btn btn-hot btn-big">입장 ▶</button>
+      </form>
+      <p id="login-msg" class="msg" role="alert"></p>
+      <p id="mode-badge" class="mode-badge"></p>
+    </div>
+    <p class="copy">캐릭터·그림·음악은 모두 이 게임을 위해 새로 만든 것입니다.</p>
+  </section>
+
+  <!-- 로비 -->
+  <section id="scr-lobby" class="screen" aria-label="모드 고르기">
+    <header class="topbar">
+      <div class="who">
+        <span id="me-title" class="title-badge"></span>
+        <b id="me-name"></b>
+      </div>
+      <div class="top-actions">
+        <button class="btn btn-ghost" data-act="rank" title="순위표 (R)">🏆 순위표</button>
+        <button class="btn btn-ghost" data-act="settings" title="설정">⚙ 설정</button>
+        <button class="btn btn-ghost" data-act="logout">나가기</button>
+      </div>
+    </header>
+    <div class="raid-strip" id="raid-strip">
+      <span class="rs-label">⚔ 이번 주 우리 반 공동 보스</span>
+      <div class="rs-bar"><i id="rs-fill"></i><span id="rs-text">불러오는 중…</span></div>
+    </div>
+    <div class="mode-grid" id="mode-grid"></div>
+    <p class="lobby-tip">숫자 키 <kbd>1</kbd>~<kbd>4</kbd>로 바로 고를 수 있어요. 게임 중에는 <kbd>Esc</kbd>로 잠깐 멈춥니다.</p>
+  </section>
+
+  <!-- 플레이 -->
+  <section id="scr-play" class="screen" aria-label="게임">
+    <div class="play-wrap" id="play-wrap">
+      <div class="stage-box" id="stage-box">
+        <canvas id="view" width="400" height="224"></canvas>
+        <div class="stage-hud" id="stage-hud"></div>
+        <div class="ime-warn" id="ime-warn" hidden>한/영 키를 눌러 <b>한글</b>로 바꿔 주세요</div>
+        <div class="focus-warn" id="focus-warn" hidden>화면을 한 번 누르면 다시 칠 수 있어요</div>
+      </div>
+      <div class="type-panel" id="type-panel"></div>
+      <input id="type-input" class="type-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="타자 입력">
+    </div>
+    <div class="overlay" id="overlay" hidden></div>
+  </section>
+
+  <!-- 순위표 -->
+  <section id="scr-rank" class="screen" aria-label="순위표">
+    <header class="topbar">
+      <h2>🏆 순위표 · 칭호</h2>
+      <button class="btn btn-ghost" data-act="lobby">← 돌아가기</button>
+    </header>
+    <div class="rank-tabs" id="rank-mode-tabs"></div>
+    <div class="rank-tabs small" id="rank-period-tabs"></div>
+    <div class="rank-body">
+      <ol class="rank-list" id="rank-list"></ol>
+      <aside class="titles" id="titles"></aside>
+    </div>
+  </section>
+</div>
+
+<div class="modal" id="modal" hidden><div class="modal-card" id="modal-card"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/config.js"></script>
+<script src="js/util.js"></script>
+<script src="js/hangul.js"></script>
+<script src="js/typer.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/gfx.js"></script>
+<script src="js/store.js"></script>
+<script src="js/data/texts.js"></script>
+<script src="js/data/songs.js"></script>
+<script src="js/data/roster.js"></script>
+<script src="js/play.js"></script>
+<script src="js/modes/runner.js"></script>
+<script src="js/modes/sing.js"></script>
+<script src="js/modes/raid.js"></script>
+<script src="js/modes/fight.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

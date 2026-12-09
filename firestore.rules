@@ -1,0 +1,58 @@
+rules_version = '2';
+// 타다닥! 키보드 파이터즈 — Firestore 보안 규칙
+// TEACHER_EMAIL_HERE 를 선생님 계정 이메일로 바꾼 뒤 Firebase 콘솔 → Firestore → 규칙에 붙여 넣고 [게시]하세요.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isTeacher() {
+      return request.auth != null && request.auth.token.email == 'TEACHER_EMAIL_HERE';
+    }
+    function student(code) {
+      return get(/databases/$(database)/documents/students/$(code));
+    }
+    function studentExists(code) {
+      return exists(/databases/$(database)/documents/students/$(code));
+    }
+
+    // 학생 명단: 코드 하나 확인(get)만 누구나, 목록·수정은 선생님만
+    match /students/{code} {
+      allow get: if true;
+      allow list, write: if isTeacher();
+    }
+
+    // 순위표: 명단에 있는 학생이 자기 코드 칸에만, 그럴듯한 값만 쓸 수 있다
+    match /boards/{board}/entries/{code} {
+      allow read: if true;
+      allow create, update: if studentExists(code)
+        && request.resource.data.code == code
+        && request.resource.data.name == student(code).data.name
+        && request.resource.data.kpm is number && request.resource.data.kpm > 0 && request.resource.data.kpm <= 1500
+        && request.resource.data.acc is number && request.resource.data.acc >= 80 && request.resource.data.acc <= 100;
+      allow delete: if isTeacher();
+    }
+
+    // 주간 판 수·평균 정확도 (칭호 계산용)
+    match /plays/{week}/students/{code} {
+      allow read: if true;
+      allow create, update: if studentExists(code) && request.resource.data.code == code;
+      allow delete: if isTeacher();
+    }
+
+    // 주간 공동 보스: 피해는 늘어나기만 하고, 한 번에 30,000을 넘을 수 없다
+    match /raid/{week} {
+      allow read: if true;
+      allow create: if request.resource.data.dmg is number && request.resource.data.dmg <= 30000;
+      allow update: if request.resource.data.dmg is number
+        && request.resource.data.dmg >= resource.data.dmg
+        && request.resource.data.dmg - resource.data.dmg <= 30000;
+      allow delete: if isTeacher();
+    }
+    match /raid/{week}/students/{code} {
+      allow read: if true;
+      allow create: if studentExists(code) && request.resource.data.dmg is number && request.resource.data.dmg <= 30000;
+      allow update: if studentExists(code) && request.resource.data.dmg is number
+        && request.resource.data.dmg >= resource.data.dmg
+        && request.resource.data.dmg - resource.data.dmg <= 30000;
+      allow delete: if isTeacher();
+    }
+  }
+}

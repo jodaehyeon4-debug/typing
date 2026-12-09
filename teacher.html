@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>타다닥! 선생님 화면</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect x='1' y='2' width='14' height='12' fill='%23ff2e63'/><rect x='3' y='4' width='10' height='6' fill='%23fff'/></svg>">
+<style>
+  @font-face { font-family: 'Galmuri11'; src: url('fonts/Galmuri11.woff2') format('woff2'); font-display: swap; }
+  @font-face { font-family: 'Galmuri14'; src: url('fonts/Galmuri14.woff2') format('woff2'); font-display: swap; }
+  :root { --hot: #ff2e63; --ink: #1d2033; --dim: #667; --line: #e3e5f0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Galmuri14', system-ui, sans-serif; font-size: 15px; background: #f4f5fb; color: var(--ink); }
+  header { background: #0b0a1a; color: #fff; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  header h1 { font-family: 'Galmuri11'; font-weight: 400; margin: 0; font-size: 24px; }
+  header h1 b { color: #ffd23f; font-weight: 400; }
+  header a { color: #9fe8ff; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  .card { background: #fff; padding: 18px 22px; margin-bottom: 18px; box-shadow: 0 0 0 2px var(--line), 0 4px 0 #d8dbea; }
+  h2 { font-family: 'Galmuri11'; font-weight: 400; font-size: 24px; margin: 0 0 12px; }
+  h2 small { font-size: 12px; color: var(--dim); margin-left: 8px; }
+  input, button, select, textarea { font: inherit; padding: 7px 12px; border: 2px solid #c9cde0; background: #fff; }
+  button { background: var(--hot); color: #fff; border-color: #c8104a; cursor: pointer; font-family: 'Galmuri11'; font-size: 12px; padding: 9px 14px; }
+  button:hover { filter: brightness(1.08); }
+  button.ghost { background: #eef0f8; color: var(--ink); border-color: #c9cde0; }
+  button.del { background: #fff; color: #c00; border-color: #f0b0b0; padding: 4px 10px; }
+  button:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 7px 8px; border-bottom: 2px solid #eef0f6; text-align: left; }
+  th { font-family: 'Galmuri11'; font-size: 12px; color: var(--dim); font-weight: 400; }
+  .code { font-family: 'Galmuri11'; font-size: 24px; letter-spacing: 3px; color: var(--hot); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .note { color: var(--dim); font-size: 15px; line-height: 1.7; margin: 0 0 10px; }
+  .msg { min-height: 1.5em; color: #c8104a; }
+  .ok { color: #1a8a3a; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .bar { height: 18px; background: #eee; box-shadow: inset 0 0 0 2px #ddd; position: relative; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#c49aff, #8a3dff); }
+  .setup { background: #fff8e0; box-shadow: 0 0 0 2px #f0d890, 0 4px 0 #e8c860; }
+  .setup ol { line-height: 1.9; }
+  code { background: #eef0f8; padding: 1px 5px; }
+  .cards { display: none; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  @media print {
+    @page { margin: 10mm; }
+    body { background: #fff; }
+    header, main > *:not(.cards) { display: none !important; }
+    main { padding: 0; max-width: none; }
+    .cards { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .slip { border: 2px dashed #999; padding: 12px; text-align: center; break-inside: avoid; }
+    .slip .t { font-family: 'Galmuri11'; font-size: 12px; color: #555; }
+    .slip .n { font-size: 18px; margin-top: 4px; }
+    .slip b { display: block; font-family: 'Galmuri11'; font-size: 36px; letter-spacing: 8px; margin: 4px 0; font-weight: 400; }
+    .slip .h { font-size: 11px; color: #777; }
+  }
+</style>
+</head>
+<body>
+<header><h1>⌨ <b>타다닥!</b> 선생님 화면</h1><span><span id="who"></span> · <a href="index.html">게임 화면 ↗</a></span></header>
+<main>
+  <section class="card setup" id="setup-card" hidden>
+    <h2>Firebase를 아직 연결하지 않았어요</h2>
+    <p class="note">지금은 게임이 <b>연습 모드</b>(기록이 각 컴퓨터에만 저장)로 돌아갑니다. 반 전체 순위표와 학생 코드를 쓰려면 한 번만 아래처럼 연결하세요. 자세한 방법은 README에 있습니다.</p>
+    <ol>
+      <li>Firebase 콘솔에서 새 프로젝트 → <b>Firestore Database</b> 만들기 (위치: asia-northeast3 서울)</li>
+      <li><b>Authentication → 이메일/비밀번호</b> 켜기 → 사용자 추가로 선생님 계정 만들기</li>
+      <li>프로젝트 설정 → 웹 앱 추가 → 설정값을 <code>js/config.js</code>에 붙여 넣고 <code>TEACHER_EMAIL</code>에 2번 이메일 적기</li>
+      <li><code>firestore.rules</code>의 <code>TEACHER_EMAIL_HERE</code>를 같은 이메일로 바꿔 Firestore → 규칙에 붙여 넣고 게시</li>
+      <li>Authentication → 설정 → 승인된 도메인에 게임 주소(예: <code>아이디.github.io</code>) 추가</li>
+    </ol>
+  </section>
+
+  <section class="card" id="login-card" hidden>
+    <h2>선생님 로그인</h2>
+    <form id="login" class="row">
+      <input id="email" type="email" placeholder="선생님 이메일" required autocomplete="username">
+      <input id="pw" type="password" placeholder="비밀번호" required autocomplete="current-password">
+      <button>로그인</button>
+    </form>
+    <p class="msg" id="login-msg"></p>
+  </section>
+
+  <div id="panel" hidden>
+    <div class="grid2">
+      <section class="card">
+        <h2>학생 코드 만들기</h2>
+        <p class="note">이름을 한 줄에 한 명씩 적으면 학생마다 다른 네 자리 코드가 만들어집니다. 학생은 게임 첫 화면에 그 코드만 넣으면 들어옵니다.</p>
+        <textarea id="names" rows="6" style="width:100%" placeholder="예)&#10;김하늘&#10;박바다"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button id="add">코드 만들기</button>
+          <button class="ghost" id="print">🖨 코드 쪽지 인쇄</button>
+          <span class="msg" id="add-msg"></span>
+        </div>
+      </section>
+      <section class="card">
+        <h2>이번 주 공동 보스</h2>
+        <p class="note" id="raid-info">불러오는 중…</p>
+        <div class="bar"><i id="raid-bar" style="width:0%"></i></div>
+        <table style="margin-top:10px"><thead><tr><th>순위</th><th>이름</th><th>피해</th></tr></thead><tbody id="raid-top"></tbody></table>
+        <div class="row" style="margin-top:10px"><button class="ghost" id="raid-reset">이번 주 보스 다시 시작</button></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>우리 반 명단 <small id="count"></small></h2>
+      <table><thead><tr><th>번호</th><th>이름</th><th>코드</th><th>이번 주 판 수</th><th></th></tr></thead><tbody id="roster"></tbody></table>
+    </section>
+
+    <section class="card">
+      <h2>기록 관리</h2>
+      <p class="note">잘못된 기록(친구 코드로 대신 친 경우 등)을 지울 수 있습니다. 표를 CSV로 내려받아 성적 참고 자료로 쓸 수 있습니다.</p>
+      <div class="row">
+        <select id="r-mode">
+          <option value="runner">낱말 러너</option><option value="sing">노래 무대</option><option value="raid">보스 레이드</option><option value="fight">타자 격투</option>
+        </select>
+        <select id="r-period"><option value="week">이번 주</option><option value="month">이번 달</option><option value="all">전체</option></select>
+        <button class="ghost" id="r-load">불러오기</button>
+        <button class="ghost" id="r-csv">CSV 내려받기</button>
+      </div>
+      <table style="margin-top:10px"><thead><tr><th>순위</th><th>이름</th><th>코드</th><th>타수</th><th>정확도</th><th>날짜</th><th></th></tr></thead><tbody id="records"></tbody></table>
+    </section>
+  </div>
+  <div class="cards" id="cards"></div>
+</main>
+
+<script src="js/config.js"></script>
+<script src="js/util.js"></script>
+<script src="js/teacher.js" type="module"></script>
+</body>
+</html>

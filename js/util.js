@@ -1,0 +1,83 @@
+/* 공통 도우미 */
+'use strict';
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
+const randi = (a, b) => Math.floor(rand(a, b + 1));
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const shuffle = (arr) => {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+const ease = {
+  outCubic: (t) => 1 - Math.pow(1 - t, 3),
+  inCubic: (t) => t * t * t,
+  outBack: (t) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); },
+  outElastic: (t) => (t === 0 || t === 1 ? t : Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * (2 * Math.PI) / 3) + 1),
+  inOutSine: (t) => -(Math.cos(Math.PI * t) - 1) / 2,
+};
+
+/* 시드가 있는 난수 (노래 멜로디처럼 매번 같아야 하는 곳) */
+function seeded(seed) {
+  let s = 0;
+  for (const ch of String(seed)) s = (s * 31 + ch.charCodeAt(0)) | 0;
+  s = s >>> 0 || 1;
+  return () => {
+    s ^= s << 13; s >>>= 0;
+    s ^= s >> 17;
+    s ^= s << 5; s >>>= 0;
+    return s / 4294967296;
+  };
+}
+
+/* 날짜 키: 주(월요일 시작)·월 */
+function weekKey(d = new Date()) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - day);
+  const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  const wk = Math.ceil(((t - y0) / 86400000 + 1) / 7);
+  return `w${t.getUTCFullYear()}-${String(wk).padStart(2, '0')}`;
+}
+function prevWeekKey() { const d = new Date(); d.setDate(d.getDate() - 7); return weekKey(d); }
+function monthKey(d = new Date()) { return `m${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+
+const LS = {
+  get(k, def) { try { const v = localStorage.getItem('tdd.' + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
+  set(k, v) { try { localStorage.setItem('tdd.' + k, JSON.stringify(v)); } catch (e) { /* 저장 공간 부족 */ } },
+  del(k) { try { localStorage.removeItem('tdd.' + k); } catch (e) { /* */ } },
+};
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function fmt(n) { return Math.round(n).toLocaleString('ko-KR'); }
+
+/* 짧은 알림 */
+let toastTimer = 0;
+function toast(msg, ms = 2200) {
+  const t = $('#toast');
+  if (!t) return;
+  t.textContent = msg;
+  t.hidden = false;
+  t.classList.remove('show');
+  void t.offsetWidth;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.classList.remove('show'); t.hidden = true; }, ms);
+}
+
+/* 설정 */
+const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const Settings = {
+  d: Object.assign({ music: 0.6, sfx: 0.8, shake: !REDUCED, flash: !REDUCED, big: false, voice: true, level: 1 }, LS.get('settings', {})),
+  get(k) { return this.d[k]; },
+  set(k, v) { this.d[k] = v; LS.set('settings', this.d); document.body.classList.toggle('big-text', !!this.d.big); },
+};
