@@ -191,14 +191,15 @@ const Play = (() => {
       const out = await Store.save({ mode: mid, kpm, acc, score: r.score || 0, keys: r.keys });
       if (r.raidDmg) await Store.addRaid(r.raidDmg);
       let msg = '';
-      if (out.short) msg = `순위에는 ${MIN_KEYS}타 넘게 친 판만 올라가요. 조금 더 길게 도전해 봐요!`;
+      if (out.short) msg = `순위에는 맞게 친 타수가 ${MIN_KEYS}타 이상인 판만 올라가요. 조금 더 길게 도전해 봐요!`;
       else if (!out.counted) msg = kpm > 0 && acc < MIN_ACC ? `정확도 ${MIN_ACC}% 이상일 때 순위에 올라가요.` : '';
       else if (out.newBest.all) msg = '🎉 내 최고 기록 경신!';
       else if (out.newBest[weekKey()]) msg = '이번 주 내 최고 기록!';
       else msg = '기록을 저장했어요.';
       if (out.counted) {
         const b = await Store.board(mid, weekKey(), 50);
-        const i = b.findIndex((x) => x.code === Store.user.code);
+        const me = Store.user && Store.user.pid;
+        const i = me ? b.findIndex((x) => Store.ownerOf(x) === me) : -1;
         if (i >= 0) msg += ` · 이번 주 ${Store.mode === 'local' ? '이 기기' : '우리 반'} ${i + 1}위`;
       }
       if (out.error) msg = '인터넷 연결이 불안정해 기록을 저장하지 못했어요.';
