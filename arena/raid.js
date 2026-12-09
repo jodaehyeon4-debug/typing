@@ -27,12 +27,13 @@ const STONE_D = rampFrom([0x101014, 0x24242c, 0x3e3e48], 5);
 const MOSS = rampFrom([0x0e1a0e, 0x24402a, 0x3e6a40], 4);
 
 // ── 직업 ──
+let lastFit = null;
 export const CLASSES = {
-  warrior: { name: '전사', desc: '검으로 베고, 한 줄을 끝내면 돌진 베기', hp: 140, dodgeBonus: 0, every: 8,
+  warrior: { name: '전사', desc: '검으로 베고, 한 줄을 끝내면 돌진 베기', hp: 150, dodgeBonus: 0.2, every: 8,
     top: STEEL, legs: rampFrom([0x14100c, 0x3a2a1c, 0x5e4630], 5), over: rampFrom([0x3a0a0c, 0x8a1a1c, 0xd8342c, 0xff7a5a], 5), prop: 'sword' },
-  mage: { name: '마법사', desc: '마력탄을 쏘고, 한 줄을 끝내면 거대 화염구', hp: 90, dodgeBonus: 0.3, every: 8,
+  mage: { name: '마법사', desc: '마력탄을 쏘고, 한 줄을 끝내면 거대 화염구', hp: 100, dodgeBonus: 0.5, every: 8, shield: true,
     top: rampFrom([0x140a2a, 0x2e1a5e, 0x5434a0, 0x8a6ad8, 0xc8b4ff], 6), legs: rampFrom([0x0e0818, 0x24163e, 0x3a2862], 5), hem: 0.06, prop: 'staff', hat: true },
-  archer: { name: '궁수', desc: '화살을 쏘고, 한 줄을 끝내면 화살비', hp: 110, dodgeBonus: 0.8, every: 7,
+  archer: { name: '궁수', desc: '화살을 쏘고, 한 줄을 끝내면 화살비', hp: 110, dodgeBonus: 1.0, every: 7,
     top: rampFrom([0x0c1a0e, 0x1e3e24, 0x3a6a3e, 0x6ea06a, 0xb4d8a8], 6), legs: rampFrom([0x14100a, 0x3a2e1c, 0x5e4a2e], 5), prop: 'bow', hood: true },
   monk: { name: '무도가', desc: '장풍을 날리고, 한 줄을 끝내면 기공포', hp: 120, dodgeBonus: 0.4, every: 6,
     top: rampFrom([0x3a1a04, 0x8a4208, 0xe07a1a, 0xffb45a, 0xffe0b0], 6), legs: rampFrom([0x1a0c04, 0x4a2008, 0x7a3a0c], 5), sleeve: 'short', prop: 'wraps' },
@@ -158,6 +159,9 @@ export async function mountRaid(canvas, heroClass = 'warrior') {
   const shots = [], parts = [], flashes = [], waves = [], rocks = [];
   let dodged = false, attack = null, rainHit = false;
   const embers = Array.from({ length: 40 }, (_, i) => ({ x: (i * 89) % W, y: (i * 41) % H, v: 8 + (i % 5) * 4 }));
+  const timers = [];
+  const later = (fn, ms) => { const id = setTimeout(() => { if (running) fn(); }, ms); timers.push(id); return id; };
+  const clearTimers = () => { while (timers.length) clearTimeout(timers.pop()); };
   const reset = () => { hero = makeHero(heroClass); boss = makeBoss(); phase = 1; boss.phase = 1; shots.length = parts.length = flashes.length = waves.length = rocks.length = 0; dodged = false; attack = null; };
 
   const flash = (x, y, rgb, i, r, life) => flashes.push({ x, y, rgb, i, r, life, max: life });
@@ -334,6 +338,9 @@ export async function mountRaid(canvas, heroClass = 'warrior') {
     const k = Math.max(1, Math.floor(Math.min(box.clientWidth / W, box.clientHeight / H)));
     canvas.style.width = W * k + 'px'; canvas.style.height = H * k + 'px';
   }
+  // 판마다 새로 붙이므로 앞 판의 크기 맞춤 리스너는 떼어 낸다
+  if (lastFit) removeEventListener('resize', lastFit);
+  lastFit = fit;
   addEventListener('resize', fit);
   reset();
 
@@ -341,7 +348,8 @@ export async function mountRaid(canvas, heroClass = 'warrior') {
     hooks, classes: CLASSES,
     get cls() { return hero.C; },
     /** 기본 공격 (몇 타씩 칠 때마다) */
-    basic() { if (hero.name === 'idle' || hero.name === 'attack') playOn(hero, HERO_MOVES, 'attack'); },
+    // 앞 공격이 아직 발사 전이면 덮어쓰지 않는다(빠르게 쳐도 공격이 사라지지 않게)
+    basic() { if (hero.name === 'idle' || (hero.name === 'attack' && hero.fired)) playOn(hero, HERO_MOVES, 'attack'); },
     /** 한 줄 완성: 직업 기술 */
     skill() { if (hero.name !== 'down' && hero.name !== 'hurt') playOn(hero, HERO_MOVES, 'skill'); },
     /** 보스 공격 시작 — 예고 동작 길이는 기술마다 다르다. 반환: 닿을 때까지 남은 초 */
@@ -351,16 +359,17 @@ export async function mountRaid(canvas, heroClass = 'warrior') {
       const strike = BOSS_MOVES[kind].strike;
       boss.speed = windup > 0 ? strike / windup : 1;
       const fall = (windup > 0 ? windup : strike) - 0.75;
-      if (kind === 'rocks') setTimeout(() => { for (let k = 0; k < 5; k++) rocks.push({ kind: 'rock', x: HERO_X - 20 + k * 10, y: -20 - k * 22, vy: 80, hit: false }); }, Math.max(0, fall * 1000));
+      if (kind === 'rocks') later(() => { for (let k = 0; k < 5; k++) rocks.push({ kind: 'rock', x: HERO_X - 20 + k * 10, y: -20 - k * 22, vy: 80, hit: false }); }, Math.max(0, fall * 1000));
       return windup > 0 ? windup : strike;
     },
     dodge() { dodged = true; playOn(hero, HERO_MOVES, 'dodge'); },
-    setPhase(n) { phase = n; boss.phase = n; playOn(boss, BOSS_MOVES, 'roar'); shakeT = 0.6; flash(boss.x, FLOOR - BH * 0.7, n >= 3 ? '255,60,30' : '190,110,255', 1, 160, 0.6); },
-    bossDie() { boss.dead = true; attack = null; playOn(boss, BOSS_MOVES, 'die'); shakeT = 1; for (let k = 0; k < 6; k++) setTimeout(() => { const p = bossHitPoint(); burst(p.x, p.y, 40, '255,200,120', 220); flash(p.x, p.y, '255,180,90', 1, 120, 0.3); }, k * 220); },
+    // 공격 중이면 포효로 덮지 않는다(덮으면 내려찍기가 끝나지 않아 보스가 멈춤)
+    setPhase(n) { phase = n; boss.phase = n; if (!attack && !boss.dead) playOn(boss, BOSS_MOVES, 'roar'); shakeT = 0.6; flash(boss.x, FLOOR - BH * 0.7, n >= 3 ? '255,60,30' : '190,110,255', 1, 160, 0.6); },
+    bossDie() { boss.dead = true; attack = null; playOn(boss, BOSS_MOVES, 'die'); shakeT = 1; for (let k = 0; k < 6; k++) later(() => { const p = bossHitPoint(); burst(p.x, p.y, 40, '255,200,120', 220); flash(p.x, p.y, '255,180,90', 1, 120, 0.3); }, k * 220); },
     heroDown() { playOn(hero, HERO_MOVES, 'down'); playOn(boss, BOSS_MOVES, 'roar'); },
     heroWin() { playOn(hero, HERO_MOVES, 'win'); },
-    reset() { reset(); time = 0; running = true; last = 0; fit(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); },
-    pause() { running = false; cancelAnimationFrame(raf); },
+    reset() { clearTimers(); reset(); time = 0; running = true; last = 0; fit(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); },
+    pause() { running = false; cancelAnimationFrame(raf); clearTimers(); },
     fit,
     pos(who = 'boss') { return who === 'boss' ? { x: boss.x - 20, y: FLOOR - BH * 0.6, W, H } : { x: hero.x, y: FLOOR - HH * 1.1, W, H }; },
     attacking: () => !!attack,

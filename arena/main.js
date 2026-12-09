@@ -7,7 +7,7 @@
 import { createBiped } from './engine/anim/body.js';
 import { rampFrom } from './engine/gfx/palette.js';
 import { setFrame } from './engine/core/scale.js';
-import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js?v=7';
+import { MOVES, REACT, GUARD, sample, mix, blank, copy, pickMove } from './moves.js?v=8';
 
 const W = 384, H = 216;
 setFrame(W, H);
@@ -103,7 +103,7 @@ function stepFighter(f, dt, foe, world) {
   if (f.state === 'idle') {
     if (f.queue.length) startNext(f, foe);
     else {
-      const ideal = FH * 0.95, d = gap - ideal;
+      const ideal = FH * 0.8, d = gap - ideal;   // 공격 사거리 가까이 붙어 있어야 입력 즉시 때린다
       let mv = 0;
       if (f.enter <= 0 && Math.abs(d) > 3) mv = Math.sign(d) * 38;
       if (f.enter > 0) { f.x += f.dir * 70 * dt; if (Math.abs(f.x - f.home) < 4 || (f.dir < 0 ? f.x < f.home : f.x > f.home)) f.enter = 0; }

@@ -1,5 +1,5 @@
 // 모드 공통 도우미
-import { compare, strokes } from '../hangul.js?v=7';
+import { compare, strokes } from '../hangul.js?v=8';
 
 export function el(tag, cls, html) {
   const e = document.createElement(tag);

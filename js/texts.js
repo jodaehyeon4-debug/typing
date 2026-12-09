@@ -1,6 +1,6 @@
 // 글 소재 묶음 — 모드별로 뽑아 쓰기
-import { PROVERBS, QUOTES, CLASSIC_LONG, BASE_WORDS } from './texts-classic.js?v=7';
-import { CREATIVE } from './texts-creative.js?v=7';
+import { PROVERBS, QUOTES, CLASSIC_LONG, BASE_WORDS } from './texts-classic.js?v=8';
+import { CREATIVE } from './texts-creative.js?v=8';
 
 export function shuffle(a) {
   a = [...a];
@@ -15,9 +15,9 @@ export function wordsOf(level) {
 }
 
 const quoteObjs = QUOTES.map(q => {
-  const i = q.lastIndexOf('. ');
-  return { t: q.slice(0, i + 1), by: q.slice(i + 2), src: '명언' };
-});
+  const m = q.match(/^(.*[.?!])\s+([^.?!]+)$/);
+  return m ? { t: m[1].trim(), by: m[2].trim(), src: '명언' } : { t: q.trim(), by: '', src: '명언' };
+}).filter(o => o.t);
 
 export const SHORT_SOURCES = [
   { id: 'mix', name: '섞어서' },
@@ -34,13 +34,19 @@ export function shortDeck(source, n = 5) {
   else if (source === 'quote') pool = quoteObjs;
   else if (source === 'subject') pool = subj.length ? subj : prov;
   else pool = [...prov, ...quoteObjs, ...subj];
-  return shuffle(pool).slice(0, n);
+  const out = shuffle(pool).slice(0, n);
+  // 고른 묶음이 모자라면 전체에서 채운다
+  if (out.length < n) out.push(...shuffle([...prov, ...quoteObjs, ...subj].filter(o => !out.includes(o))).slice(0, n - out.length));
+  return out;
 }
 
 /** 드리프트 구간용 짧은 문장 (16자 이하) — 이미 고른 문장은 빼고 */
 export function driftDeck(n, exclude = []) {
-  const pool = [...PROVERBS, ...CREATIVE.short.map(s => s.t)].filter(t => t.length <= 16 && !exclude.includes(t));
-  return shuffle(pool).slice(0, n).map(t => ({ t, src: PROVERBS.includes(t) ? '속담' : '교과' }));
+  const all = [...PROVERBS, ...CREATIVE.short.map(s => s.t)].filter(t => !exclude.includes(t));
+  // 짧은 것(12자 이하)부터 — 모자라면 16자까지
+  let pool = shuffle(all.filter(t => t.length <= 12));
+  if (pool.length < n) pool = pool.concat(shuffle(all.filter(t => t.length > 12 && t.length <= 16)));
+  return pool.slice(0, n).map(t => ({ t, src: PROVERBS.includes(t) ? '속담' : '교과' }));
 }
 
 export function longList() {

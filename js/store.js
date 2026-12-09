@@ -1,10 +1,10 @@
 // 저장 계층 — Firebase(설정값이 있으면) 또는 이 기기 localStorage(연습 모드)
-import { firebaseConfig, TEACHER_EMAIL } from './firebase-config.js?v=7';
-import { seasonKeys } from './hangul.js?v=7';
+import { firebaseConfig, TEACHER_EMAIL } from './firebase-config.js?v=8';
+import { seasonKeys } from './hangul.js?v=8';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const LS_KEY = 'tadadak_v1';
-export const MAX_CPM = 1500;       // 이보다 빠르면 기록하지 않음(붙여넣기·오류 방지)
+export const MAX_CPM = 1000;       // 이보다 빠르면 기록하지 않음(붙여넣기·오류 방지)
 export const MIN_ACC = 80;         // 정확도 80% 미만은 순위 기록 안 함
 export const RAID_HP = 30000;      // 반 전체 주간 보스 체력(타수)
 
@@ -45,7 +45,10 @@ export async function login(code) {
     return s ? { code, ...s } : null;
   }
   const snap = await F.getDoc(F.doc(db, 'codes', code));
-  return snap.exists() ? { code, ...snap.data() } : null;
+  if (!snap.exists()) return null;
+  const d = snap.data();
+  // 순위표에는 로그인 코드 대신 공개 번호(sid)만 남긴다 — 친구 코드가 새어 나가지 않게
+  return { code: d.sid || code, name: d.name, no: d.no };
 }
 
 export function rememberStudent(s) { sessionStorage.setItem('tdd_student', JSON.stringify(s)); }
@@ -74,7 +77,7 @@ export async function submitResult(student, gameMode, r) {
         out.newBest[p] = true;
       }
       const pid = `${keys[p]}_${student.code}`;
-      if (p !== 'all') {
+      if (p !== 'all' && valid && (r.strokes || 0) >= 20) {
         const pl = d.plays[pid] || { code: student.code, name: student.name, period: keys[p], plays: 0, strokes: 0 };
         pl.plays += 1; pl.strokes += r.strokes || 0;
         d.plays[pid] = pl;
@@ -96,22 +99,22 @@ export async function submitResult(student, gameMode, r) {
         await F.setDoc(ref, { code: student.code, name: student.name, mode: gameMode, period: keys[p], cpm: r.cpm, acc: r.acc, ts: Date.now() });
         out.newBest[p] = true;
       }
-    } catch (e) { console.warn('기록 저장 실패', p, e); }
+    } catch (e) { console.warn('기록 저장 실패', p, e); out.failed = true; }
   }
-  for (const p of ['week', 'month']) {
+  for (const p of (valid && (r.strokes || 0) >= 20 ? ['week', 'month'] : [])) {
     try {
       await F.setDoc(F.doc(db, 'plays', `${keys[p]}_${student.code}`), {
         code: student.code, name: student.name, period: keys[p],
         plays: F.increment(1), strokes: F.increment(Math.min(r.strokes || 0, 5000))
       }, { merge: true });
-    } catch (e) { console.warn('판 수 저장 실패', e); }
+    } catch (e) { console.warn('판 수 저장 실패', e); out.failed = true; }
   }
   if (r.raidDmg) {
     try {
       await F.setDoc(F.doc(db, 'raid', keys.week), { dmg: F.increment(Math.min(r.raidDmg, 5000)) }, { merge: true });
     } catch (e) { console.warn('레이드 저장 실패', e); }
   }
-  out.recorded = valid;
+  out.recorded = valid && !out.failed;
   return out;
 }
 
@@ -170,13 +173,18 @@ export async function addStudent(name, no) {
   if (mode === 'local') {
     const d = lsLoad(); d.students[code] = { name, no }; lsSave(d);
   } else {
-    await F.setDoc(F.doc(db, 'codes', code), { name, no });
+    const sid = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => (b % 36).toString(36)).join('');
+    await F.setDoc(F.doc(db, 'sids', sid), { name, no });
+    await F.setDoc(F.doc(db, 'codes', code), { name, no, sid });
   }
   return code;
 }
 
 export async function removeStudent(code) {
   if (mode === 'local') { const d = lsLoad(); delete d.students[code]; lsSave(d); return; }
+  const snap = await F.getDoc(F.doc(db, 'codes', code));
+  const sid = snap.exists() && snap.data().sid;
+  if (sid) await F.deleteDoc(F.doc(db, 'sids', sid));
   await F.deleteDoc(F.doc(db, 'codes', code));
 }
 

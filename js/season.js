@@ -1,5 +1,5 @@
 // 칭호 · 등급 계산
-import { getBests, getPlays } from './store.js?v=7';
+import { getBests, getPlays } from './store.js?v=8';
 
 export const MODES = {
   fight: { name: '낱말 격투', icon: '격', king: '격투왕' },
@@ -26,9 +26,15 @@ export function levelOf(cpm) {
 export async function computeAwards(period, prevPeriod) {
   const out = [];
   const cur = {}, prev = {};
-  for (const m of Object.keys(MODES)) {
-    cur[m] = await getBests(period, m);
-    prev[m] = prevPeriod ? await getBests(prevPeriod, m) : [];
+  const ms = Object.keys(MODES);
+  // 한꺼번에 불러오기(차례로 부르면 교실 와이파이에서 느림)
+  const [curs, prevs, plays] = await Promise.all([
+    Promise.all(ms.map(m => getBests(period, m))),
+    Promise.all(ms.map(m => prevPeriod ? getBests(prevPeriod, m) : [])),
+    period !== 'ALL' ? getPlays(period) : []
+  ]);
+  ms.forEach((m, i) => { cur[m] = curs[i]; prev[m] = prevs[i]; });
+  for (const m of ms) {
     const top = cur[m][0];
     if (top) out.push({ icon: MODES[m].icon, title: MODES[m].king, name: top.name, code: top.code, value: `${top.cpm}타` });
   }
@@ -49,11 +55,10 @@ export async function computeAwards(period, prevPeriod) {
   }
   // 꾸준왕 — 가장 많이 연습한 사람
   if (period !== 'ALL') {
-    const plays = await getPlays(period);
     if (plays[0]) out.push({ icon: '꾸', title: '꾸준왕', name: plays[0].name, code: plays[0].code, value: `${plays[0].plays}판` });
   }
-  // 정확왕 — 100타 이상 기록 중 정확도 최고
-  const accs = Object.values(cur).flat().filter(b => b.cpm >= 100).sort((a, b) => b.acc - a.acc || b.cpm - a.cpm);
+  // 정확왕 — 60타 이상 기록 중 정확도 최고
+  const accs = Object.values(cur).flat().filter(b => b.cpm >= 60).sort((a, b) => b.acc - a.acc || b.cpm - a.cpm);
   if (accs[0]) out.push({ icon: '정', title: '정확왕', name: accs[0].name, code: accs[0].code, value: `${accs[0].acc}%` });
   return out;
 }

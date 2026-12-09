@@ -128,7 +128,7 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 
 /* 글자 상태 — 목표 글은 읽기 쉬운 글꼴로 */
 .ch { display: inline-block; white-space: pre; }
-.ch.todo { color: rgba(236,235,230,.42); }
+.ch.todo { color: rgba(236,235,230,.7); }
 .ch.ok { color: var(--tx-1); }
 .ch.pending { color: var(--acc); }
 .ch.bad { color: var(--bad); text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; }
@@ -172,7 +172,7 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 .f-canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
 .f-dim { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 1; mix-blend-mode: multiply; }
 .f-dim.on { opacity: .55; }
-.f-hud { position: absolute; top: var(--s4); left: var(--s8); right: var(--s8); display: grid; grid-template-columns: 1fr 96px 1fr; gap: var(--s4); align-items: start; z-index: 5; }
+.f-hud { position: absolute; top: var(--s4); left: 96px; right: 96px; display: grid; grid-template-columns: 1fr 96px 1fr; gap: var(--s4); align-items: start; z-index: 5; }
 .hp-box .hp-name { font-family: var(--f-pix-b); font-size: 18px; color: #fff; text-shadow: 2px 2px 0 #000; margin-top: 10px; }
 .hp-box.foe { text-align: right; }
 .hp { position: relative; height: 22px; background: #2a0d0d; box-shadow: 0 0 0 3px #000, 0 0 0 5px #d8d8d8, 0 0 0 7px #000; overflow: hidden; }
@@ -382,3 +382,6 @@ kbd { display: inline-block; font-family: var(--f-pix); font-size: .72em; line-h
 @media (prefers-reduced-motion: reduce) {
   .r-speedlines, .r-car img { animation: none !important; }
 }
+
+/* 격투: 큰 글씨 알림이 위쪽 낱말·입력창을 가리지 않게 아래로 */
+.fx-layer[data-mode=fight] .banner { top: 60%; }

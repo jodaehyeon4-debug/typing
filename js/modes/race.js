@@ -1,9 +1,9 @@
 // 문장 레이싱 — 빨리 칠수록 가속, 틀림없이 끝내면 니트로
-import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=7';
-import { TypingInput } from '../input.js?v=7';
-import { shortDeck, driftDeck } from '../texts.js?v=7';
-import { sfx, bgmPlay, bgmStop, engineStart, engineSpeed, engineStop } from '../sfx.js?v=7';
-import { shake, flash, floatText, banner, isStopped } from '../fx.js?v=7';
+import { el, renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=8';
+import { TypingInput } from '../input.js?v=8';
+import { shortDeck, driftDeck } from '../texts.js?v=8';
+import { sfx, bgmPlay, bgmStop, engineStart, engineSpeed, engineStop } from '../sfx.js?v=8';
+import { shake, flash, floatText, banner, isStopped } from '../fx.js?v=8';
 
 // 코스: 직선 2문장 → 드리프트 구간 3문장(20초 안에 연속으로!) → 직선 2문장
 const DRIFT_SEC = 20, DRIFT_N = 3;
@@ -33,12 +33,12 @@ export class Race {
       <div class="r-track"><div class="r-track-bar" id="r-track"></div></div>
       <div class="r-cars" id="r-cars"></div>
       <div class="r-meter"><div class="r-num" id="r-num">0</div><div class="r-unit">타/분</div><div class="r-needle"><i id="r-needle"></i></div></div>
-      <div class="r-lap" id="r-lap">LAP 1/${LAPS}</div>
+      <div class="r-lap" id="r-lap">1 / ${LAPS} 문장</div>
       <div class="r-panel">
         <div class="r-src" id="r-src"></div>
         <div class="r-text" id="r-text"></div>
         <div class="r-slot" id="r-slot"></div>
-        <div class="r-help">글을 다 치면 자동으로 다음 문장! (<kbd>Enter</kbd>·<kbd>띄어쓰기</kbd>로 넘겨도 돼요)</div>
+        <div class="r-help">문장을 다 치고 <kbd>Enter</kbd>를 누르면 다음 문장</div>
       </div>
       <div class="r-count" id="r-count"></div>
       <div class="r-drift" id="r-drift"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/><circle id="r-drift-ring" cx="50" cy="50" r="44"/></svg><b id="r-drift-sec">20</b><span>드리프트</span></div>`;
@@ -75,7 +75,7 @@ export class Race {
     let n = 3;
     const step = () => {
       if (this.over) return;
-      this.$.count.textContent = n > 0 ? n : 'GO!';
+      this.$.count.textContent = n > 0 ? n : '출발';
       this.$.count.className = 'r-count show' + (n > 0 ? '' : ' go');
       sfx.count(n === 0);
       if (n === 0) {
@@ -103,7 +103,7 @@ export class Race {
     this.$.src.textContent = (l.drift ? `드리프트 ${this.idx - z.start + 1}/${DRIFT_N} · ` : '') + l.src + (l.by ? ' · ' + l.by : '');
     this.ctx.stage.classList.toggle('drifting', !!l.drift);
     renderTarget(this.$.text, l.t);
-    this.$.lap.textContent = `LAP ${this.idx + 1}/${LAPS}`;
+    this.$.lap.textContent = `${this.idx + 1} / ${LAPS} 문장`;
   }
 
   onChange(v) {
@@ -117,9 +117,10 @@ export class Race {
     paintTarget(this.$.text, r.states);
     this.$.text.classList.toggle('err', r.badCount > 0);
     this.live = r.okStrokes;
+    // 받침이 다음 글자로 넘어가는 순간 잠깐 줄었다 늘어나는 타수를 두 번 세지 않게, 이 줄 최고치를 넘는 만큼만 센다
     const d = this.live - this.lastLive;
     if (d > 0) this.stats.mark(d);
-    this.lastLive = this.live;
+    this.lastLive = Math.max(this.lastLive, this.live);
     // 마지막 글자가 문장부호면 다 치는 순간 바로 다음 문장
     if (r.done && !/[가-힣]$/.test(t)) this.submit(v);
   }
@@ -128,13 +129,24 @@ export class Race {
     if (this.over || !this.ti || this.crashing) return;
     const t = this.lines[this.idx].t;
     if (!v.trim()) return;
+    const isDrift = this.zone.on && this.lines[this.idx].drift;
+    if (isDrift) {
+      // 드리프트 문장은 틀린 글자가 2개 넘으면 인정하지 않는다(대충 치고 넘기기 막기)
+      const chk = compare(v, t, true);
+      if (chk.badCount > 2 || chk.okCount < t.length * 0.7) {
+        this.ti.clear(); this.live = 0; this.lastLive = 0;
+        renderTarget(this.$.text, t);
+        sfx.miss(); floatText(this.ctx.fxLayer, innerWidth / 2, innerHeight * 0.22, '다시 정확하게!', 'ft-miss');
+        return;
+      }
+    }
     const r = this.stats.addLine(v, t);
     this.done += r.okStrokes; this.live = 0; this.lastLive = 0;
     this.ti.clear();
     if (r.badCount === 0) {
       this.nitro = 1.4; sfx.nitro(); shake(0.45);
       flash(this.ctx.flashEl, '#7df9ff', 80);
-      banner(this.ctx.fxLayer, 'NITRO!', 'b-nitro', 900);
+      banner(this.ctx.fxLayer, '니트로', 'b-nitro', 900);
       this.me.classList.add('boost');
     } else {
       sfx.line();
@@ -148,9 +160,13 @@ export class Race {
 
   enterDrift() {
     const z = this.zone;
-    z.on = true; z.t = DRIFT_SEC; z.armed = false; z.base = this.done;
+    // 전복할 때마다 5초씩 더 준다(최대 35초) — 느린 친구도 결국 통과할 수 있게
+    z.max = Math.min(35, DRIFT_SEC + z.fails * 5);
+    z.on = true; z.t = z.max; z.armed = false; z.base = this.done;
+    const S = this.stats;
+    z.snap = { okStrokes: S.okStrokes, okChars: S.okChars, badChars: S.badChars, lines: S.lines, cleanLines: S.cleanLines };
     this.$.drift.classList.add('show');
-    banner(this.ctx.fxLayer, z.fails ? '다시 도전! 드리프트' : 'DRIFT ZONE!', 'b-drift', 1100);
+    banner(this.ctx.fxLayer, z.fails ? `다시 도전 · ${z.max}초` : '드리프트 구간', 'b-drift', 1100);
     sfx.charge(); shake(0.3);
   }
 
@@ -159,7 +175,7 @@ export class Race {
     z.on = false; z.done = true;
     this.$.drift.classList.remove('show');
     this.ctx.stage.classList.remove('drifting');
-    banner(this.ctx.fxLayer, `드리프트 성공! ${(DRIFT_SEC - z.t).toFixed(1)}초`, 'b-nitro', 1200);
+    banner(this.ctx.fxLayer, `드리프트 성공 ${(z.max - z.t).toFixed(1)}초`, 'b-nitro', 1200);
     sfx.win(); this.nitro = 1.8; this.me.classList.add('boost'); shake(0.5);
     this.ctx.particles.burst(innerWidth * 0.4, innerHeight * 0.62, { n: 60, speed: 14, colors: ['#7df9ff', '#ffffff', '#ffe14d'] });
   }
@@ -177,9 +193,10 @@ export class Race {
     banner(this.ctx.fxLayer, '전복!', 'b-ko', 1400);
     this.speed = 0;
     setTimeout(() => {
-      if (this.over) return;
+      if (this.over || this.dead) return;
       this.me.classList.remove('flip');
       this.done = z.base; this.live = 0; this.lastLive = 0;
+      if (z.snap) Object.assign(this.stats, z.snap);
       this.idx = z.start;
       this.crashing = false; this.ctx.input.disabled = false; this.ctx.input.focus();
       this.showLine();
@@ -193,7 +210,7 @@ export class Race {
     if (z.on && !this.crashing) {
       if (z.armed) z.t -= dt;
       this.$.dsec.textContent = Math.max(0, Math.ceil(z.t));
-      this.$.ring.style.strokeDashoffset = String(276.5 * (1 - Math.max(0, z.t) / DRIFT_SEC));
+      this.$.ring.style.strokeDashoffset = String(276.5 * (1 - Math.max(0, z.t) / z.max));
       this.$.drift.classList.toggle('hurry', z.t <= 5);
       if (z.t <= 0) this.crash();
     }
@@ -248,5 +265,5 @@ export class Race {
     }), 1600);
   }
 
-  destroy() { this.over = true; cancelAnimationFrame(this.raf); this.ti && this.ti.destroy(); engineStop(); bgmStop(); this.ctx.input.disabled = false; }
+  destroy() { this.over = true; this.dead = true; cancelAnimationFrame(this.raf); this.ti && this.ti.destroy(); engineStop(); bgmStop(); this.ctx.input.disabled = false; }
 }

@@ -1,26 +1,26 @@
 // 보스 레이드 — 긴 글 한 편 = 골렘 한 마리. 직업을 골라 싸운다.
 // 맞게 친 글자만큼 보스 체력이 깎이고(기록은 공정하게 타수 그대로), 몇 타마다 기본 공격, 한 줄을 끝내면 직업 기술.
 // 보스는 1·2·3페이즈로 바뀌며 공격을 예고한다. 화면에 뜬 회피 낱말을 제때 치면 피하고, 못 치면 영웅이 맞는다.
-import { renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=7';
-import { TypingInput } from '../input.js?v=7';
-import { splitLines, wordsOf, shuffle } from '../texts.js?v=7';
-import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=7';
-import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=7';
+import { renderTarget, paintTarget, Stats, compare, strokes } from './common.js?v=8';
+import { TypingInput } from '../input.js?v=8';
+import { splitLines, wordsOf, shuffle } from '../texts.js?v=8';
+import { sfx, bgmPlay, bgmIntensity, bgmStop } from '../sfx.js?v=8';
+import { shake, hitstop, flash, floatText, banner } from '../fx.js?v=8';
 
 let raidCanvas = null, raidP = null;
 export function preloadRaid() {
   if (!raidP) {
     raidCanvas = document.createElement('canvas');
     raidCanvas.className = 'f-canvas';
-    raidP = import('../../arena/raid.js?v=7').catch(e => { console.warn('레이드 무대 로딩 실패', e); return null; });
+    raidP = import('../../arena/raid.js?v=8').catch(e => { console.warn('레이드 무대 로딩 실패', e); return null; });
   }
   return raidP;
 }
 
 const PHASE = {
-  1: { every: 12, windup: 4.6, dmg: 12, kinds: ['slam', 'sweep'] },
-  2: { every: 9, windup: 4.0, dmg: 16, kinds: ['slam', 'sweep', 'rocks', 'stomp'] },
-  3: { every: 7, windup: 3.4, dmg: 22, kinds: ['laser', 'slam', 'rocks', 'stomp'] },
+  1: { every: 13, windup: 5.0, dmg: 12, kinds: ['slam', 'sweep'] },
+  2: { every: 11, windup: 4.6, dmg: 15, kinds: ['slam', 'sweep', 'rocks', 'stomp'] },
+  3: { every: 9, windup: 4.2, dmg: 20, kinds: ['laser', 'slam', 'rocks', 'stomp'] },
 };
 const ATTACK_NAME = { slam: '내려찍기', sweep: '휩쓸기', rocks: '바위 비', stomp: '땅 울리기', laser: '코어 광선' };
 
@@ -125,7 +125,8 @@ export class Raid {
     }
     if (r.badCount > this.lastBad) { sfx.miss(); this.$.cur.classList.remove('shake-x'); void this.$.cur.offsetWidth; this.$.cur.classList.add('shake-x'); }
     this.lastBad = r.badCount;
-    this.lastLive = r.okStrokes; this.live = r.okStrokes;
+    // 받침이 다음 글자로 넘어가며 잠깐 줄어드는 타수 때문에 체력바가 되돌아가지 않게 이 줄 최고치를 쓴다
+    this.lastLive = Math.max(this.lastLive, r.okStrokes); this.live = this.lastLive;
     this.updateHp();
     if (r.done && !/[가-힣]$/.test(t)) this.submit(v);
   }
@@ -183,6 +184,7 @@ export class Raid {
   }
 
   checkPhase() {
+    if (this.dodgeState) { this.phaseDue = true; return; }   // 보스 공격이 끝난 뒤에 바꾼다
     const p = this.hp / this.maxHp;
     const want = p <= 0.33 ? 3 : p <= 0.66 ? 2 : 1;
     if (want > this.phase && this.idx < this.lines.length) {
@@ -234,12 +236,11 @@ export class Raid {
     const D = this.dodgeState;
     this.$.dodge.classList.remove('show');
     this.$.cur.classList.remove('paused');
-    this.ti.clear();
-    // 하던 줄의 입력을 되살린다
-    setTimeout(() => {
+    // 회피 낱말을 비운 뒤 하던 줄의 입력을 되살린다(비우기가 끝나는 즉시)
+    this.ti.clear(() => {
       if (this.over) return;
-      if (D && D.saved) { this.ctx.input.value = D.saved; this.onChange(D.saved); }
-    }, 30);
+      if (D && D.saved) { this.ctx.input.value = D.saved.trimEnd(); this.onChange(this.ctx.input.value); }
+    });
     this.nextAtk = PHASE[this.phase].every;
     this.dodgeState = D && D.done ? { ...D, waitingStrike: true } : null;
   }
@@ -248,7 +249,14 @@ export class Raid {
     const D = this.dodgeState;
     if (D && !D.waitingStrike) this.endDodge();
     this.dodgeState = null;
-    if (!hit || this.over) return;
+    if (this.phaseDue && !this.over) { this.phaseDue = false; this.checkPhase(); }
+    if (!hit || this.over || this.dead) return;
+    if (this.C.shield && this.shieldUsed !== this.phase) {
+      // 마법사: 페이즈마다 첫 공격 한 번을 보호막이 막는다
+      this.shieldUsed = this.phase;
+      sfx.line(); banner(this.ctx.fxLayer, '보호막', 'b-nitro', 800);
+      return;
+    }
     const dmg = PHASE[this.phase].dmg;
     this.hitsTaken++;
     this.heroHp = Math.max(0, this.heroHp - dmg);
@@ -286,7 +294,7 @@ export class Raid {
     this.$.dodge.classList.remove('show');
     sfx.ko(); hitstop(500); shake(1);
     flash(this.ctx.flashEl, '#fff', 400);
-    if (this.arena) { this.arena.bossDie(); setTimeout(() => this.arena && this.arena.heroWin(), 900); }
+    if (this.arena) { this.arena.bossDie(); setTimeout(() => !this.dead && this.arena && this.arena.heroWin(), 900); }
     banner(this.ctx.fxLayer, '보스 격파', 'b-ko', 1800);
     bgmStop();
     setTimeout(() => sfx.win(), 900);
@@ -306,7 +314,7 @@ export class Raid {
 
   finish(head) {
     const cpm = this.stats.t0 ? this.stats.cpm() : 0;
-    setTimeout(() => this.arena && this.arena.pause(), 2600);
+    setTimeout(() => !this.dead && this.arena && this.arena.pause(), 2600);
     setTimeout(() => this.ctx.onEnd({
       mode: 'raid', cpm, acc: this.stats.acc(), strokes: this.stats.okStrokes, raidDmg: this.dealt,
       head,
@@ -315,7 +323,7 @@ export class Raid {
   }
 
   destroy() {
-    this.over = true; cancelAnimationFrame(this.raf); this.ti && this.ti.destroy(); bgmStop();
+    this.over = true; this.dead = true; cancelAnimationFrame(this.raf); this.ti && this.ti.destroy(); bgmStop();
     if (this.arena) this.arena.pause();
     delete this.ctx.stage.dataset.phase;
   }
