@@ -25,7 +25,7 @@ import { MAT_MAX, materialBytes, materialVersion } from '../material.js';
 export const COMPOSITE_MODE = Object.freeze({ normal: 0, fog: 1, light: 2, haze: 3 });
 
 /** Analytic lights shown in FULL per view; the ones after them fade over POINT_FADE px of key (see gatherPoints). */
-export const POINT_BUDGET = 12;
+export const POINT_BUDGET = 8;
 const POINT_FADE = 96, POINT_EDGE = 48, MAX_CAND = 64;
 /** A 'point' light that is new to the view (just switched on) reaches its full strength over this many ticks (3–12
  *  reads as a light coming on, 0 is a pop); env.lights.arrive overrides it, 0 = at once. */
