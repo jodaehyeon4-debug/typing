@@ -76,11 +76,13 @@
 
   <section class="card" id="login-card" hidden>
     <h2>선생님 로그인</h2>
-    <form id="login" class="row">
+    <div class="row"><button id="g-login" type="button">Google 계정으로 로그인</button></div>
+    <details style="margin-top:8px"><summary class="note">이메일·비밀번호 계정으로 로그인</summary>
+    <form id="login" class="row" style="margin-top:6px">
       <input id="email" type="email" placeholder="선생님 이메일" required autocomplete="username">
       <input id="pw" type="password" placeholder="비밀번호" required autocomplete="current-password">
       <button>로그인</button>
-    </form>
+    </form></details>
     <p class="msg" id="login-msg"></p>
   </section>
 
@@ -128,8 +130,8 @@
   <div class="cards" id="cards"></div>
 </main>
 
-<script src="js/config.js"></script>
+<script src="js/config.js?v=2"></script>
 <script src="js/util.js"></script>
-<script src="js/teacher.js" type="module"></script>
+<script src="js/teacher.js?v=2" type="module"></script>
 </body>
 </html>

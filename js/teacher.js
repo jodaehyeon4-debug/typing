@@ -47,6 +47,16 @@ async function boot() {
       show('panel', false); show('login-card');
     }
   });
+  el('g-login').addEventListener('click', async () => {
+    el('login-msg').textContent = '로그인 중…';
+    try {
+      await auth.setPersistence(au, auth.browserSessionPersistence);
+      const pv = new auth.GoogleAuthProvider();
+      pv.setCustomParameters({ prompt: 'select_account' });
+      await auth.signInWithPopup(au, pv);
+      el('login-msg').textContent = '';
+    } catch (err) { console.warn(err); el('login-msg').textContent = '로그인하지 못했어요. 팝업이 막혔으면 허용한 뒤 다시 눌러 주세요.'; }
+  });
   el('login').addEventListener('submit', async (e) => {
     e.preventDefault();
     el('login-msg').textContent = '로그인 중…';
