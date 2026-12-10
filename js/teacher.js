@@ -139,9 +139,14 @@ el('add').addEventListener('click', async () => {
   let no = roster.reduce((m, r) => Math.max(m, r.no || 0), 0);
   let made = 0;
   try {
-    for (const name of names) {
-      const code = newCode(used);
-      no++;
+    /* 한 줄에 '이름', '이름 코드', '번호 이름 코드' 어느 꼴로 적어도 된다. 코드를 적으면 그 코드로 만든다 */
+    for (const line of names) {
+      const m = line.match(/^(?:(\d{1,2})[.)\s]+)?(.+?)(?:\s+(\d{4}))?$/);
+      const name = (m ? m[2] : line).trim();
+      let code = m && m[3];
+      if (code && (used.has(code) || /^(\d)\1{3}$/.test(code))) throw new Error(`${name}: 코드 ${code}는 이미 쓰고 있거나 쓸 수 없어요`);
+      if (code) used.add(code); else code = newCode(used);
+      no = m && m[1] ? parseInt(m[1], 10) : no + 1;
       await fb.setDoc(fb.doc(db, 'students', code), { name: name.slice(0, 20), no, pid: newPid(), createdAt: Date.now() });
       made++;
     }
@@ -149,7 +154,7 @@ el('add').addEventListener('click', async () => {
     el('add-msg').innerHTML = `<span class="ok">${made}명의 코드를 만들었어요.</span>`;
   } catch (err) {
     console.warn(err);
-    el('add-msg').textContent = `${made ? made + '명까지 만들고 ' : ''}저장하지 못했어요. Firestore 규칙의 선생님 이메일과 인터넷 연결을 확인하세요.`;
+    el('add-msg').textContent = `${made ? made + '명까지 만들고 ' : ''}저장하지 못했어요. ${/코드/.test(err.message) ? err.message : 'Firestore 규칙의 선생님 이메일과 인터넷 연결을 확인하세요.'}`;
   }
   await loadRoster();
   el('add').disabled = false;
