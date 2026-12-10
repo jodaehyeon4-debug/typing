@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>타다닥! 키보드 파이터즈</title>
 <meta name="claude:search" content="초등학생 학급용 한글 타자 연습 게임입니다. 낱말을 치며 박자에 맞춰 장애물을 넘는 리듬 러너, 짧은 글로 노래하는 무대, 긴 글로 보스를 쓰러뜨리는 레이드, 캐릭터를 골라 싸우는 타자 격투가 있습니다. 오락실 격투 게임 같은 촘촘한 도트 그림과 네온 색감이며, 한컴 타자연습처럼 타수와 정확도를 재고 순위와 칭호를 보여 줍니다.">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=3">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect x='1' y='2' width='14' height='12' fill='%23ff2e63'/><rect x='3' y='4' width='10' height='6' fill='%23fff'/><rect x='5' y='6' width='2' height='2' fill='%23111'/><rect x='9' y='6' width='2' height='2' fill='%23111'/></svg>">
 </head>
 <body>
@@ -38,6 +38,7 @@
         <b id="me-name"></b>
       </div>
       <div class="top-actions">
+        <button class="btn btn-ghost" data-act="titles" title="모으는 칭호">🏅 칭호</button>
         <button class="btn btn-ghost" data-act="rank" title="순위표 (R)">🏆 순위표</button>
         <button class="btn btn-ghost" data-act="settings" title="설정">⚙ 설정</button>
         <button class="btn btn-ghost" data-act="logout">나가기</button>
@@ -74,6 +75,7 @@
     </header>
     <div class="rank-tabs" id="rank-mode-tabs"></div>
     <div class="rank-tabs small" id="rank-period-tabs"></div>
+    <div class="rank-tabs small tiers" id="rank-tier-tabs"></div>
     <div class="rank-body">
       <ol class="rank-list" id="rank-list"></ol>
       <aside class="titles" id="titles"></aside>
@@ -90,15 +92,16 @@
 <script src="js/typer.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/gfx.js"></script>
-<script src="js/store.js"></script>
+<script src="js/store.js?v=3"></script>
 <script src="js/data/texts.js"></script>
 <script src="js/data/songs.js"></script>
 <script src="js/data/roster.js"></script>
-<script src="js/play.js"></script>
-<script src="js/modes/runner.js"></script>
-<script src="js/modes/sing.js"></script>
-<script src="js/modes/raid.js"></script>
-<script src="js/modes/fight.js?v=2"></script>
-<script src="js/main.js"></script>
+<script src="js/data/titles.js?v=3"></script>
+<script src="js/play.js?v=3"></script>
+<script src="js/modes/runner.js?v=3"></script>
+<script src="js/modes/sing.js?v=3"></script>
+<script src="js/modes/raid.js?v=3"></script>
+<script src="js/modes/fight.js?v=3"></script>
+<script src="js/main.js?v=3"></script>
 </body>
 </html>

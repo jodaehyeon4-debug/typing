@@ -217,6 +217,8 @@ const Sing = (() => {
       kpm: st.kpm, acc: st.acc, score: st.score, keys: st.keys,
       extra: [['PERFECT', S.counts.PERFECT, '번'], ['최고 콤보', st.maxCombo, ''], ['관객 열기', Math.round(S.crowdMax), '%'], ['점수', fmt(st.score), '']],
       tip: S.tip,
+      tier: S.level,
+      ach: { perfects: S.counts.PERFECT, syl: n, maxCombo: st.maxCombo, crowd: Math.round(S.crowdMax), score100, song: S.song, singer: S.singer, lv: S.level },
     });
   }
 

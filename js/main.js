@@ -11,7 +11,7 @@ const App = (() => {
   let screen = 'login';
   let previewRaf = 0;
   let cards = [];
-  let rankMode = 'runner', rankPeriod = 'week';
+  let rankMode = 'runner', rankPeriod = 'week', rankTier = {};
   let busy = false;
 
   function show(name) {
@@ -138,6 +138,7 @@ const App = (() => {
       if (!a) return;
       const act = a.dataset.act;
       if (act === 'rank') rank();
+      if (act === 'titles') titlesBox();
       if (act === 'settings') settings();
       if (act === 'logout') logout();
     });
@@ -173,11 +174,17 @@ const App = (() => {
       });
     }
     refreshRaid();
-    Store.titlesCached().then((ts) => {
+    Promise.all([Store.titlesCached(), Store.achLoad()]).then(([ts, a]) => {
       if (screen !== 'lobby' || Store.user !== u) return;
       const mine = ts.filter((t) => u && t.pid === u.pid);
       const el = $('#me-title');
-      if (mine.length) { el.textContent = '👑 ' + mine.map((t) => t.title).join(' · '); el.hidden = false; }
+      const parts = mine.map((t) => '👑 ' + t.title);
+      const T = a && a.sel && TITLE_BY_ID[a.sel];
+      if (T) parts.unshift('🏅 ' + T.name);
+      if (parts.length) { el.textContent = parts.join(' · '); el.hidden = false; }
+      const n = a ? a.ids.length : 0;
+      const b = $('[data-act="titles"]');
+      if (b) b.textContent = `🏅 칭호 ${n}/${TITLES.length}`;
     }).catch(() => {});
   }
 
@@ -252,6 +259,7 @@ const App = (() => {
       if (t.dataset.act === 'lobby') { Sound.sfx.back(); lobby(); return; }
       if (t.dataset.m) rankMode = t.dataset.m;
       if (t.dataset.p) rankPeriod = t.dataset.p;
+      if (t.dataset.t != null) rankTier[rankMode] = t.dataset.t === '' ? null : +t.dataset.t;
       Sound.sfx.move();
       drawRank();
     });
@@ -261,25 +269,62 @@ const App = (() => {
   async function drawRank() {
     $$('#rank-mode-tabs .tab').forEach((t) => t.classList.toggle('on', t.dataset.m === rankMode));
     $$('#rank-period-tabs .tab').forEach((t) => t.classList.toggle('on', t.dataset.p === rankPeriod));
+    const tiers = TIERS[rankMode];
+    const tier = tiers ? (rankTier[rankMode] === undefined ? null : rankTier[rankMode]) : null;
+    $('#rank-tier-tabs').innerHTML = tiers
+      ? [`<button class="tab ${tier == null ? 'on' : ''}" data-t="">모든 난이도</button>`, ...tiers.map((n, i) => `<button class="tab ${tier === i ? 'on' : ''}" data-t="${i}">${n}</button>`)].join('')
+      : '<span class="tier-none">보스 레이드는 난이도 없이 한 순위표예요</span>';
     const list = $('#rank-list');
     list.innerHTML = '<li class="empty">불러오는 중…</li>';
     /* 탭을 빨리 바꿔 누르면 늦게 온 옛 결과가 새 탭을 덮지 않게 한다 */
     const req = ++rankReq;
-    const rows = await Store.board(rankMode, periodKey(rankPeriod), 30);
+    const [rows, ach] = await Promise.all([Store.board(rankMode, periodKey(rankPeriod), 30, tier), Store.achAll()]);
     if (req !== rankReq) return;
     const me = Store.user && Store.user.pid;
+    const tag = (r) => { const a = ach[Store.ownerOf(r)]; const T = a && a.sel && TITLE_BY_ID[a.sel]; return T ? `<i class="tt-chip r${T.r}">${esc(T.name)}</i>` : ''; };
     list.innerHTML = rows.length ? rows.map((r, i) => `
       <li class="${Store.ownerOf(r) === me ? 'me' : ''} ${i < 3 ? 'top top' + (i + 1) : ''}">
-        <span class="rk">${i + 1}</span><span class="nm">${esc(r.name)}</span>
+        <span class="rk">${i + 1}</span><span class="nm">${tag(r)}${esc(r.name)}</span>
         <span class="kp"><b>${fmt(r.kpm)}</b>타</span><span class="ac">${r.acc}%</span>
       </li>`).join('')
-      : `<li class="empty">아직 ${PERIODS[rankPeriod]} 기록이 없어요.<br>정확도 ${MIN_ACC}% 이상으로 한 판을 마치면 이곳에 올라가요!</li>`;
+      : `<li class="empty">아직 ${PERIODS[rankPeriod]}${tier != null ? ' ' + tiers[tier] : ''} 기록이 없어요.<br>정확도 ${MIN_ACC}% 이상으로 한 판을 마치면 이곳에 올라가요!</li>`;
     const ts = await Store.titlesCached();
     if (req !== rankReq) return;
     $('#titles').innerHTML = `<h3>이번 주 칭호</h3>` + (ts.length ? ts.map((t) => `
       <div class="ttl ${t.pid === me ? 'me' : ''}"><span class="tt">👑 ${esc(t.title)}</span><b>${esc(t.name)}</b><small>${esc(t.val)}</small></div>`).join('')
       : '<p class="empty">아직 칭호 주인이 없어요. 첫 주인공이 되어 보세요!</p>')
       + `<p class="ttl-help">모드별 이번 주 1등 · 성장왕(지난주보다 가장 많이 오른 사람) · 꾸준왕(가장 많이 한 사람, 3판 이상) · 정확왕(평균 정확도, 5판 이상)</p>`;
+  }
+
+  /* ---------- 모으는 칭호 ---------- */
+  async function titlesBox() {
+    Sound.sfx.select();
+    const a = (await Store.achLoad()) || { ids: [], sel: '', tot: null };
+    const tot = a.tot;
+    const have = new Set(a.ids);
+    const row = (T) => {
+      const on = have.has(T.id);
+      let pr = '';
+      if (!on && T.prog && tot) { const [v, m] = T.prog(Object.assign({ m: {}, songs: 0, bosses: 0, fighters: 0 }, tot)); pr = `<small class="tb-prog">${fmt(Math.min(v, m))} / ${fmt(m)}</small>`; }
+      return `<button class="tb-item ${on ? 'on' : ''} ${a.sel === T.id ? 'sel' : ''} r${T.r}" data-tid="${T.id}" ${on ? '' : 'disabled'}>
+        <span class="tb-rk">${TITLE_RANK[T.r]}</span><b>${esc(T.name)}</b><span class="tb-desc">${esc(T.desc)}</span>${pr}${a.sel === T.id ? '<em>달고 있음</em>' : ''}</button>`;
+    };
+    modal(`<h3>🏅 내 칭호 ${a.ids.length} / ${TITLES.length}</h3>
+      <p class="set-help">얻은 칭호를 누르면 내 이름 옆과 순위표에 달려요. 칭호는 한 번 얻으면 계속 가져요.</p>
+      <div class="tb-grid">${TITLES.map(row).join('')}</div>
+      <div class="modal-btns">${a.sel ? '<button class="btn btn-ghost" data-tid="">칭호 떼기</button>' : ''}<button class="btn btn-hot" data-close>닫기 <kbd>Esc</kbd></button></div>`, (card) => {
+      const prev = card.onclick;
+      card.onclick = async (e) => {
+        if (prev) prev(e);
+        const b = e.target.closest('[data-tid]');
+        if (!b || b.disabled) return;
+        Sound.sfx.coin();
+        await Store.equip(b.dataset.tid);
+        if (modalClose) modalClose();
+        lobby();
+      };
+      card.classList.add('wide');
+    });
   }
 
   /* ---------- 설정 ---------- */
@@ -312,7 +357,8 @@ const App = (() => {
     card.innerHTML = html;
     card.oninput = null;
     m.hidden = false;
-    const close = () => { m.hidden = true; card.innerHTML = ''; card.oninput = null; modalClose = null; };
+    card.classList.remove('wide');
+    const close = () => { m.hidden = true; card.innerHTML = ''; card.oninput = null; card.classList.remove('wide'); modalClose = null; };
     modalClose = close;
     card.onclick = (e) => { if (e.target.closest('[data-close]')) { Sound.sfx.back(); close(); } };
     m.onclick = (e) => { if (e.target === m) close(); };

@@ -207,7 +207,11 @@ el('records').addEventListener('click', async (e) => {
   const { doc, deleteDoc, updateDoc, deleteField } = fb;
   try {
     const keys = all ? [weekKey(), monthKey(), 'all'] : [p];
-    for (const k of keys) await deleteDoc(doc(db, 'boards', `${m}_${k}`, 'entries', r.id));
+    for (const k of keys) {
+      await deleteDoc(doc(db, 'boards', `${m}_${k}`, 'entries', r.id));
+      /* 난이도별 순위표에서도 지운다 (없으면 그냥 넘어간다) */
+      for (let t = 0; t < 5; t++) { try { await deleteDoc(doc(db, 'boards', `${m}-${t}_${k}`, 'entries', r.id)); } catch (err) { /* 없음 */ } }
+    }
     if (all) {
       /* 이번 주에 한 판도 하지 않았으면 문서가 없어서 실패하는데, 그때는 지울 것도 없다 */
       try { await updateDoc(doc(db, 'plays', weekKey(), 'students', r.id), { [`best.${m}`]: deleteField() }); } catch (err) { /* 없음 */ }

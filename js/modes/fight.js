@@ -562,6 +562,8 @@ const Fight = (() => {
       grade: gradeOf(score100),
       kpm: st.kpm, acc: st.acc, keys: st.keys, score: Math.round(S.dmgDone * 10) + (win ? 5000 : 0),
       extra: [['결과', `${S.p1.wins}:${S.cpu.wins}`, win ? '승' : '패'], ['카운터', S.counters, '번'], ['필살기', S.specialsN, '번'], ['초필살기', S.superN, '번']],
+      tier: S.lvI,
+      ach: { win, perfect: win && S.cpu.wins === 0, counters: S.counters, specials: S.specialsN, supers: S.superN, fighter: S.pick, lv: S.lvI, maxCombo: st.maxCombo },
     });
   }
 

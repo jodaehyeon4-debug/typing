@@ -395,6 +395,7 @@ const Raid = (() => {
       kpm: st.kpm, acc: st.acc, score: S.dmg, keys: st.keys,
       raidDmg: S.dmg,
       extra: [['보스 피해', fmt(S.dmg), ''], ['글 진행', Math.round(prog * 100), '%'], ['막고 반격', S.counters, '번'], ['최고 콤보', st.maxCombo, '']],
+      ach: { win, lose: S.phase === 'lose', dmg: S.dmg, prog: Math.round(prog * 100), counters: S.counters, maxCombo: st.maxCombo, hp: Math.round(S.php), boss: S.boss || '', fighter: S.cls || S.fighter || '' },
     });
   }
 

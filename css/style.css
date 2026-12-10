@@ -368,3 +368,28 @@ body.big-text .ft-line, body.big-text .ft-typed { font-size: calc(12px * var(--f
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01s !important; transition: none !important; }
 }
+
+/* ===== 난이도 탭 · 모으는 칭호 ===== */
+.rank-tabs.tiers .tab { --c: #7dffcf; padding: 6px 12px 5px; }
+.rank-tabs .tier-none { color: var(--dim2); font-family: 'Galmuri11'; font-size: 12px; padding: 6px 2px; }
+.tt-chip { display: inline-block; font-style: normal; font-family: 'Galmuri11'; font-size: 12px; padding: 2px 6px 1px; margin-right: 8px; vertical-align: 2px; color: #10101a; background: #c98a5a; box-shadow: 0 2px 0 #5a3a20; }
+.tt-chip.r2 { background: #cfd8ea; box-shadow: 0 2px 0 #6a7290; }
+.tt-chip.r3 { background: var(--gold); box-shadow: 0 2px 0 #8a5a00; }
+.res-titles { margin: -4px 0 12px; color: var(--gold); font-family: 'Galmuri11'; font-size: 12px; }
+.res-titles b { margin-right: 6px; }
+.modal-card.wide { width: min(960px, 94vw); max-height: 88vh; overflow-y: auto; }
+.tb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin: 10px 0 14px; }
+.tb-item { position: relative; text-align: left; display: grid; grid-template-columns: 22px 1fr; column-gap: 8px; row-gap: 2px; align-items: baseline; padding: 8px 10px; border: 0; background: #15122e; color: var(--dim2); font: inherit; cursor: default; box-shadow: 0 -2px 0 #26224a, 0 2px 0 #26224a, -2px 0 0 #26224a, 2px 0 0 #26224a; }
+.tb-item .tb-rk { grid-row: span 3; font-family: 'Galmuri11'; font-size: 12px; color: #4a4670; }
+.tb-item b { font-family: 'Galmuri11'; font-weight: 400; font-size: 12px; color: #6a6690; }
+.tb-item .tb-desc { font-size: 12px; color: #5a5680; line-height: 1.4; }
+.tb-item .tb-prog { font-family: 'Galmuri11'; font-size: 12px; color: #8a86b0; }
+.tb-item.on { cursor: pointer; background: #221d48; color: #fff; }
+.tb-item.on b { color: #fff; }
+.tb-item.on .tb-desc { color: var(--dim); }
+.tb-item.on .tb-rk { color: #c98a5a; }
+.tb-item.on.r2 .tb-rk { color: #cfd8ea; }
+.tb-item.on.r3 .tb-rk { color: var(--gold); }
+.tb-item.on:hover { background: #2c2660; }
+.tb-item.sel { box-shadow: 0 -2px 0 var(--gold), 0 2px 0 var(--gold), -2px 0 0 var(--gold), 2px 0 0 var(--gold); }
+.tb-item em { position: absolute; right: 8px; top: 8px; font-style: normal; font-family: 'Galmuri11'; font-size: 12px; color: var(--gold); }

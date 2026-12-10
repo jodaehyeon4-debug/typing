@@ -189,7 +189,7 @@ const Play = (() => {
     const saveEl = $('#res-save');
     if (r.noSave) { saveEl.textContent = r.noSaveMsg || ''; return; }
     try {
-      const out = await Store.save({ mode: mid, kpm, acc, score: r.score || 0, keys: r.keys });
+      const out = await Store.save({ mode: mid, kpm, acc, score: r.score || 0, keys: r.keys, tier: r.tier });
       if (r.raidDmg) await Store.addRaid(r.raidDmg);
       let msg = '';
       if (out.short) msg = `순위에는 맞게 친 타수가 ${MIN_KEYS}타 이상인 판만 올라가요. 조금 더 길게 도전해 봐요!`;
@@ -206,6 +206,14 @@ const Play = (() => {
       if (out.error) msg = '인터넷 연결이 불안정해 기록을 저장하지 못했어요.';
       saveEl.textContent = msg;
       if (out.newBest.all) saveEl.classList.add('new');
+      const got = await Store.award({ mode: mid, tier: r.tier, kpm, acc, keys: r.keys || 0, a: r.ach || {}, ok: !!out.counted });
+      if (got.length && ov.contains(saveEl)) {
+        const box = document.createElement('div');
+        box.className = 'res-titles';
+        box.innerHTML = `<b>🏅 새 칭호!</b> ` + got.map((T) => `<span class="tt-chip r${T.r}" title="${esc(T.desc)}">${esc(T.name)}</span>`).join(' ');
+        saveEl.after(box);
+        Sound.sfx.fanfare();
+      }
     } catch (e) {
       saveEl.textContent = '기록 저장에 실패했어요.';
     }

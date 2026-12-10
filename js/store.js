@@ -6,6 +6,13 @@ const MODES = {
   raid: { name: '보스 레이드', title: '보스 슬레이어', icon: '⚔' },
   fight: { name: '타자 격투', title: '격투왕', icon: '✊' },
 };
+/* 난이도별 순위표 (레이드는 하나) */
+const TIERS = {
+  runner: ['입문', '1단', '2단', '3단', '4단'],
+  sing: ['입문', '쉬움', '보통', '어려움', '프로'],
+  fight: ['초급', '중급', '고급'],
+};
+const boardId = (m, period, tier) => (tier == null || !TIERS[m] ? `${m}_${period}` : `${m}-${tier}_${period}`);
 const MIN_ACC = 80;
 /* 순위·칭호에 넣는 최소 분량(맞게 친 타수). 낱말 하나만 빨리 치고 끝내는 기록을 막는다 */
 const MIN_KEYS = 60;
@@ -90,7 +97,7 @@ const Store = (() => {
      익명 계정 자체는 그대로 둔다: 학교는 인터넷 주소(IP)를 함께 써서 새 계정을 시간당 100개까지만 만들 수 있다 */
   function logout() {
     const had = user;
-    user = null; titlesCache = null;
+    user = null; titlesCache = null; achMine = null;
     if (!had || had.local) return Promise.resolve();
     return queue(dropSession);
   }
@@ -128,14 +135,19 @@ const Store = (() => {
     const out = { newBest: {}, counted: valid && r.acc >= MIN_ACC, short: r.kpm > 0 && !valid };
     if (!valid) return out;
     const wk = weekKey();
+    const ids = [];
+    for (const p of periods()) {
+      ids.push(boardId(rec.mode, p));
+      if (rec.tier != null && TIERS[rec.mode]) ids.push(boardId(rec.mode, p, rec.tier));
+    }
     if (mode === 'local') {
       const d = local.db();
       if (out.counted) {
-        for (const p of periods()) {
-          const k = `${rec.mode}_${p}`;
+        for (const k of ids) {
+          const p = k.split('_')[1];
           d.boards[k] = d.boards[k] || {};
           const old = d.boards[k][user.pid];
-          if (!old || r.kpm > old.kpm) { d.boards[k][user.pid] = r; out.newBest[p] = true; }
+          if (!old || r.kpm > old.kpm) { d.boards[k][user.pid] = r; if (!k.includes('-')) out.newBest[p] = true; else out.newTier = true; }
         }
       }
       const pk = `${wk}_${user.pid}`;
@@ -149,10 +161,11 @@ const Store = (() => {
     const { db, doc, getDoc, setDoc, increment, serverTimestamp } = fb;
     if (out.counted) {
       try {
-        for (const p of periods()) {
-          const ref = doc(db, 'boards', `${rec.mode}_${p}`, 'entries', user.pid);
+        for (const k of ids) {
+          const p = k.split('_')[1];
+          const ref = doc(db, 'boards', k, 'entries', user.pid);
           const old = await getDoc(ref);
-          if (!old.exists() || r.kpm > (old.data().kpm || 0)) { await setDoc(ref, r); out.newBest[p] = true; }
+          if (!old.exists() || r.kpm > (old.data().kpm || 0)) { await setDoc(ref, r); if (!k.includes('-')) out.newBest[p] = true; else out.newTier = true; }
         }
       } catch (e) {
         console.warn('순위 저장 실패', e);
@@ -174,15 +187,16 @@ const Store = (() => {
     return out;
   }
 
-  async function board(m, period, n = 30) {
+  async function board(m, period, n = 30, tier = null) {
     await idle();
+    const bid = boardId(m, period, tier);
     if (mode === 'local') {
       const d = local.db();
-      return Object.values(d.boards[`${m}_${period}`] || {}).sort((a, b) => b.kpm - a.kpm).slice(0, n);
+      return Object.values(d.boards[bid] || {}).sort((a, b) => b.kpm - a.kpm).slice(0, n);
     }
     const { db, collection, query, orderBy, limit, getDocs } = fb;
     try {
-      const q = query(collection(db, 'boards', `${m}_${period}`, 'entries'), orderBy('kpm', 'desc'), limit(n));
+      const q = query(collection(db, 'boards', bid, 'entries'), orderBy('kpm', 'desc'), limit(n));
       const s = await getDocs(q);
       return s.docs.map((x) => x.data());
     } catch (e) { console.warn(e); return []; }
@@ -299,8 +313,71 @@ const Store = (() => {
     } catch (e) { console.warn(e); }
   }
 
+  /* ---------- 모으는 칭호 ---------- */
+  let achMine = null, achAllCache = null;
+  async function achLoad() {
+    if (!user) return null;
+    if (achMine && achMine.pid === user.pid) return achMine;
+    let d = null;
+    if (mode === 'local') d = (local.db().achv || {})[user.pid] || null;
+    else {
+      try { const s = await fb.getDoc(fb.doc(fb.db, 'achv', user.pid)); d = s.exists() ? s.data() : null; } catch (e) { console.warn(e); }
+    }
+    achMine = Object.assign({ pid: user.pid, name: user.name, ids: [], sel: '', tot: null }, d || {});
+    return achMine;
+  }
+  async function achWrite(me, a) {
+    const data = { pid: me.pid, name: me.name, ids: a.ids.slice(0, 80), sel: a.sel || '', tot: a.tot || {}, ts: Date.now() };
+    if (mode === 'local') { const d = local.db(); d.achv = d.achv || {}; d.achv[me.pid] = data; local.put(d); return; }
+    try { await fb.setDoc(fb.doc(fb.db, 'achv', me.pid), data); } catch (e) { console.warn('칭호 저장 실패', e); }
+  }
+  /* 한 판이 끝나면 쌓인 기록을 고치고 새로 얻은 칭호를 돌려준다 */
+  function award(c) {
+    const me = user;
+    if (!me || !c || c.keys < 10) return Promise.resolve([]);
+    return queue(async () => {
+      const a = await achLoad();
+      if (!a || a.pid !== me.pid) return [];
+      a.tot = titleTally(a.tot, c);
+      const got = [];
+      for (const T of TITLES) {
+        if (a.ids.includes(T.id)) continue;
+        let ok = false;
+        try { ok = T.ok(c, a.tot); } catch (e) { ok = false; }
+        if (ok) { a.ids.push(T.id); got.push(T); }
+      }
+      if (!a.sel && got.length) a.sel = got[got.length - 1].id;
+      await achWrite(me, a);
+      achAllCache = null;
+      return got;
+    });
+  }
+  function equip(id) {
+    const me = user;
+    if (!me) return Promise.resolve();
+    return queue(async () => {
+      const a = await achLoad();
+      if (!a || (id && !a.ids.includes(id))) return;
+      a.sel = id || '';
+      await achWrite(me, a);
+      achAllCache = null;
+    });
+  }
+  /* 반 전체가 단 칭호 (순위표 이름 옆에) */
+  async function achAll() {
+    if (achAllCache && Date.now() - achAllCache.t < 30000) return achAllCache.v;
+    let v = {};
+    if (mode === 'local') v = Object.assign({}, local.db().achv || {});
+    else {
+      try { const s = await fb.getDocs(fb.collection(fb.db, 'achv')); s.docs.forEach((x) => { v[x.id] = x.data(); }); } catch (e) { console.warn(e); }
+    }
+    achAllCache = { t: Date.now(), v };
+    return v;
+  }
+
   return {
     init, login, logout, forget, idle, save, board, myBest, titles, titlesCached, raid, addRaid, ownerOf,
+    achLoad, award, equip, achAll,
     get mode() { return mode; }, get user() { return user; },
   };
 })();

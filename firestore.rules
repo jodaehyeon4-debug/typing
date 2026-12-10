@@ -29,7 +29,7 @@ service cloud.firestore {
         && get(studentPath(me().code)).data.pid == pid;
     }
     function validBoard(board) {
-      return board.matches('^(runner|sing|raid|fight)_(all|w[0-9]{4}-[0-9]{2}|m[0-9]{4}-[0-9]{2})$');
+      return board.matches('^(runner|sing|raid|fight)(-[0-4])?_(all|w[0-9]{4}-[0-9]{2}|m[0-9]{4}-[0-9]{2})$');
     }
     function validWeek(week) {
       return week.matches('^w[0-9]{4}-[0-9]{2}$');
@@ -134,6 +134,18 @@ service cloud.firestore {
         && request.resource.data.accSum - resource.data.accSum <= 100
         && request.time > resource.data.ts + duration.value(10, 's');
       allow write: if isTeacher();
+    }
+
+    // 모으는 칭호: 자기 문서에만, 정해진 칸만. 학생이 단 칭호는 순위표에서 모두 볼 수 있다
+    match /achv/{pid} {
+      allow read: if true;
+      allow create, update: if isMe(pid)
+        && request.resource.data.keys().hasOnly(['pid', 'name', 'ids', 'sel', 'tot', 'ts'])
+        && request.resource.data.pid == pid && request.resource.data.name == me().name
+        && request.resource.data.ids is list && request.resource.data.ids.size() <= 80
+        && request.resource.data.sel is string && request.resource.data.sel.size() <= 20
+        && request.resource.data.tot is map && request.resource.data.ts is int;
+      allow delete: if isTeacher();
     }
 
     // 주간 공동 보스: 반 전체 피해와 내 피해를 한 묶음(batch)으로 같은 만큼만, 한 번에 30,000까지, 20초에 한 번
