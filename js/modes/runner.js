@@ -193,6 +193,7 @@ const Runner = (() => {
     const t = (o.takeoff - S.cx) / speed();
     o.armed = true;
     o.armT = S.t;
+    S.calm = false;
     S.stats.add(res);
     const fast = res.keys / (res.time / 1000) >= (SPEEDS[S.speed].kpm / 60) * 0.95;
     let rate, pts;
@@ -240,6 +241,7 @@ const Runner = (() => {
   /* 부스터: 박자마다 앞에 남은 여유를 보고 단을 올리거나 내린다.
      올릴 때는 빨라진 뒤에도 다음 낱말을 치고 2초가 남을 때만 올려서, 부스터 때문에 부딪히는 일이 없게 한다 */
   function shiftGear() {
+    if (S.calm) return; /* 부딪힌 뒤 첫 낱말을 마칠 때까지는 부스터를 켜지 않는다 */
     const o = curObs();
     const base = S.px * S.slow;
     const lead = o ? (o.x + TYPES[o.type].hit - S.cx) / base : Infinity;
@@ -308,7 +310,7 @@ const Runner = (() => {
     const beatsBack = Math.max(4, Math.ceil((0.9 + o.keys / (SPEEDS[S.speed].kpm / 60)) / BEAT));
     /* 부딪힌 뒤에는 잠깐 느리게 달린다. 틀리지 않고 세 번 치면 다시 빨라진다 */
     S.slow = S.crashes === 1 ? 0.85 : 0.7;
-    S.easyN = 0; S.gi = 0; S.beatT = 0;
+    S.easyN = 0; S.gi = 0; S.beatT = 0; S.calm = true;
     S.cx = o.x - beatsBack * BEAT * o.px;
     S.px = o.px;
     S.cy = 0; S.jump = null; S.rot = 0; S.sx = START; S.trail = [];
@@ -637,7 +639,7 @@ const Runner = (() => {
      친 글자는 초록, 틀린 글자는 빨강, 밑줄은 부딪히기까지 남은 시간 */
   function drawBubble(c) {
     const o = curObs();
-    if (!o || S.phase === 'finish') return;
+    if (!o || S.phase === 'finish' || S.phase === 'crash') return; /* 부딪힌 장면에서는 안내 글을 가리지 않게 */
     const f = { font: 'Galmuri14', size: 15 };
     const st = S.st, chars = [...o.w];
     const list = chars.map((ch, i) => {
@@ -819,7 +821,7 @@ const Runner = (() => {
     S.phase = 'ready';
     S.phaseT = 0;
     S.cx = START; S.sx = START; S.cy = 0; S.rot = 0; S.jump = null; S.px = SPEEDS[S.speed].px;
-    S.gi = 0; S.maxGear = 0; S.slow = 1; S.easyN = 0; S.beatT = 0; S.trail = []; S.squash = 0; S.happyT = 0; S.bub = null;
+    S.gi = 0; S.calm = false; S.maxGear = 0; S.slow = 1; S.easyN = 0; S.beatT = 0; S.trail = []; S.squash = 0; S.happyT = 0; S.bub = null;
     S.shields = 3; S.crashes = 0; S.perfects = 0; S.sec = 0; S.bestX = START; S.inv = 0;
     S.mode = modeOf(0); S.baseY = S.baseT = restY(S.mode); S.shipY = S.shipT = GY - 40; S.shipVy = 0;
     S.ceilH = S.mode === 'cube' ? 0 : CEIL;
