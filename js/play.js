@@ -56,6 +56,7 @@ const Play = (() => {
     Typer.stop();
     Typer.lock(false);
     mode.init(o);
+    Coach.attach(m);
     G.fit();
     requestAnimationFrame(() => G.fit());
     running = true;
@@ -71,6 +72,7 @@ const Play = (() => {
     Sound.music.stop();
     if (mode && mode.destroy) mode.destroy();
     mode = null;
+    Coach.detach();
   }
   function loop(ts) {
     if (!running) return;
@@ -142,6 +144,15 @@ const Play = (() => {
   function retry() { const m = lastMode, o = lastOpts; paused = false; if (Sound.ctx) Sound.ctx.resume(); start(m, Object.assign({}, o, { retry: true })); }
   function quit() { paused = false; if (Sound.ctx) Sound.ctx.resume(); stop(); App.lobby(); }
 
+  /* 내 최고 기록과 견주는 막대 */
+  function bestLine(kpm, best, noSave) {
+    if (!kpm || noSave) return '';
+    if (!best) return '<div class="res-best first">첫 기록이에요. 다음 판에는 이 기록을 넘어 봐요!</div>';
+    const max = Math.max(best, kpm), d = kpm - best;
+    return `<div class="res-best"><span>내 최고</span><div class="rb"><i style="width:${(kpm / max * 100).toFixed(1)}%"></i><u style="left:${(best / max * 100).toFixed(1)}%"></u></div>
+      <b class="${d > 0 ? 'up' : ''}">${d > 0 ? `+${d}타 넘었어요!` : d === 0 ? '내 최고와 같아요!' : `${-d}타만 더!`}</b></div>`;
+  }
+
   /* 결과 화면 */
   let endT = 0;
   async function end(r) {
@@ -153,6 +164,8 @@ const Play = (() => {
     Typer.stop();
     const ov = $('#overlay');
     const kpm = Math.round(r.kpm || 0), acc = Math.round(r.acc || 0);
+    const miss = Coach.gameMiss();
+    Coach.saveWeak();
     ov.innerHTML = `<div class="res-card" data-mode="${mid}">
       <div class="res-head">${esc(r.head || '결과')}</div>
       <div class="res-sub">${esc(r.sub || '')}</div>
@@ -164,7 +177,9 @@ const Play = (() => {
           ${(r.extra || []).map((x) => `<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b><i>${esc(x[2] || '')}</i></div>`).join('')}
         </div>
       </div>
-      ${r.tip ? `<div class="res-tip">${esc(r.tip)}</div>` : ''}
+      ${bestLine(kpm, Coach.best, r.noSave)}
+      ${miss.length ? `<div class="res-miss"><span>자주 틀린 글자</span>${miss.map(([ch, n]) => `<b>${esc(ch)}<i>${n}번</i></b>`).join('')}<small>다음 판에 이 글자가 든 낱말을 섞어 줄게요</small></div>` : ''}
+      ${r.tip ? `<div class="res-tip">💡 ${esc(r.tip)}</div>` : ''}
       <div class="res-save" id="res-save">기록 저장 중…</div>
       <div class="res-btns">
         <button class="btn btn-hot" data-r="retry">다시 하기 <kbd>Enter</kbd></button>
@@ -190,6 +205,7 @@ const Play = (() => {
     if (r.noSave) { saveEl.textContent = r.noSaveMsg || ''; return; }
     try {
       const out = await Store.save({ mode: mid, kpm, acc, score: r.score || 0, keys: r.keys, tier: r.tier });
+      Coach.forget(mid);
       if (r.raidDmg) await Store.addRaid(r.raidDmg);
       let msg = '';
       if (out.short) msg = `순위에는 맞게 친 타수가 ${MIN_KEYS}타 이상인 판만 올라가요. 조금 더 길게 도전해 봐요!`;
@@ -203,10 +219,19 @@ const Play = (() => {
         const i = me ? b.findIndex((x) => Store.ownerOf(x) === me) : -1;
         if (i >= 0) msg += ` · 이번 주 ${Store.mode === 'local' ? '이 기기' : '우리 반'} ${i + 1}위`;
       }
+      if (out.counted && mode) Coach.top5().catch(() => {});
       if (out.error) msg = '인터넷 연결이 불안정해 기록을 저장하지 못했어요.';
       saveEl.textContent = msg;
       if (out.newBest.all) saveEl.classList.add('new');
       const got = await Store.award({ mode: mid, tier: r.tier, kpm, acc, keys: r.keys || 0, a: r.ach || {}, ok: !!out.counted });
+      const qd = got.quest;
+      if (qd && qd.done.length && ov.contains(saveEl)) {
+        const box = document.createElement('div');
+        box.className = 'res-titles res-quest';
+        box.innerHTML = `<b>🎯 오늘의 도전 ${qd.all ? '모두 완료! 도장 1개를 받았어요' : '완료!'}</b> ` + qd.done.map((q) => `<span class="tt-chip rq">${esc(q.t)}</span>`).join(' ');
+        saveEl.after(box);
+        if (!got.length) { if (qd.all) Sound.sfx.fanfare(); else Sound.sfx.perfect(); }
+      }
       if (got.length && ov.contains(saveEl)) {
         const box = document.createElement('div');
         box.className = 'res-titles';
@@ -268,13 +293,13 @@ const Play = (() => {
 
 /* 모드들이 함께 쓰는 입력 연결: 맞음/틀림 소리, 한/영 안내, 포커스 안내 */
 function typerHooks(extra = {}) {
-  return Object.assign({
+  return Coach.hook(Object.assign({
     keypress() { Sound.sfx.click(); },
     ime(on) { $('#ime-warn').hidden = !on; },
     blur() { if (!Play.ended && !Play.paused && !Typer.held) $('#focus-warn').hidden = false; },
     focus() { $('#focus-warn').hidden = true; },
     key(e) { if (e.key === 'Escape') { Play.pause(!Play.paused); return true; } if (extra.onKey) return extra.onKey(e); return false; },
-  }, extra);
+  }, extra));
 }
 
 /* 등급 */

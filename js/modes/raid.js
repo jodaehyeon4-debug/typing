@@ -1,8 +1,11 @@
-/* 보스 레이드: 긴 글을 한 줄씩 치며 이번 주 우리 반 공동 보스와 싸운다 */
+/* 보스 레이드: 긴 글을 한 줄씩 치며 이번 주 우리 반 공동 보스와 싸운다
+   글자마다 한 대 · 금색 낱말을 안 틀리고 치면 급소 공격 · 줄을 끝내면 문장 강타
+   보스가 기를 모으면 파랗게 빛나는 글자를 안 틀리고 쳐서 막는다. 막으면 약점 시간(피해 2배) */
 'use strict';
 const Raid = (() => {
   const FLOOR = 204;
-  const PX = 104, BX = 296;
+  const PX = 96, BX = 296, NEAR = 182; /* 물러난 자리, 보스 자리, 달려들어 때리는 자리 */
+  const HP_PER_KEY = 21;
   let S = null;
 
   /* 한 줄에 쓸 수 있는 폭(px)과 글씨 크기: 타자 칸 너비와 글씨 크기에 맞춰 (큰 글씨면 줄이 짧아진다) */
@@ -31,7 +34,7 @@ const Raid = (() => {
     const b = lineBox();
     S.box = `${Math.round(b.w)}/${b.px}`;
     const avail = b.w * 0.96;
-    S.lines = wrap(TEXTS.long[S.text].t, (line) => line.length <= 32 && textW(line, b.px) <= avail);
+    S.lines = wrap(TEXTS.long[S.text].t, (line, k) => line.length <= 32 * k && textW(line, b.px) <= avail * k);
     S.totalChars = S.lines.reduce((a, l) => a + l.length, 0);
     S.totalKeys = S.lines.reduce((a, l) => a + Hangul.keysOf(l), 0);
     /* 띄어쓰기를 뺀 한 글자에 드는 글쇠 수 (보스 공격 막기 글자 수를 정할 때 쓴다) */
@@ -39,25 +42,43 @@ const Raid = (() => {
     S.kpg = nonSp.length ? Hangul.keysOf(nonSp) / nonSp.length : 2.5;
   }
 
+  /* 줄 수를 늘리지 않는 데까지 폭을 좁혀, 한 문장의 줄 길이를 고르게 한다(낱말 하나만 남는 줄을 없앤다) */
   function wrap(t, fits) {
-    const out = [];
-    for (const s of splitSentences(t)) {
+    const cut = (s, k) => {
+      const out = [];
       let cur = '';
       for (const w of s.split(' ')) {
-        if (cur && !fits(cur + ' ' + w)) { out.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w;
+        if (cur && !fits(cur + ' ' + w, k)) { out.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w;
       }
       if (cur) out.push(cur);
+      return out;
+    };
+    const all = [];
+    for (const s of splitSentences(t)) {
+      let best = cut(s, 1);
+      if (best.length > 1) for (let k = 0.96; k > 0.45; k -= 0.04) { const c = cut(s, k); if (c.length > best.length) break; best = c; }
+      all.push(...best);
     }
-    return out;
+    return all;
   }
 
+  /* 내 빠르기로 이 글을 치는 데 걸리는 시간(분) */
+  const minutes = (x) => Math.max(1, Math.round(Hangul.keysOf(x.t) / Math.max(60, (S.best || 110) * 0.85)));
+
   /* ---------- 패널 ---------- */
+  /* 금색 낱말과 지금 막아야 할 글자 */
+  function mark(i) {
+    if (S.phase !== 'fight') return '';
+    if (S.atk.st === 'windup' && i >= S.atk.from && i < S.atk.to) return 'gd';
+    if (S.gold && !S.gold.done && i >= S.gold.a && i < S.gold.b) return 'gw';
+    return '';
+  }
   function renderPanel() {
     const p = $('#type-panel');
     if (!S) return;
     if (S.phase === 'select') {
       p.innerHTML = `<div class="rd-pick">${TEXTS.long.map((x, i) => `<button class="rd-text ${i === S.text ? 'on' : ''}" data-t="${i}">
-        <span class="rd-tt">${esc(x.title)}</span><span class="rd-len">${x.t.length}자</span></button>`).join('')}</div>
+        <span class="rd-len">${x.t.length}자 · 약 ${minutes(x)}분</span><span class="rd-tt">${esc(x.title)}</span></button>`).join('')}</div>
         <div class="tp-hint"><kbd>↑</kbd><kbd>↓</kbd> 글 고르기 · <kbd>←</kbd><kbd>→</kbd> 캐릭터 · <kbd>Enter</kbd> 레이드 시작 · <kbd>Esc</kbd> 나가기</div>`;
       p.onclick = (e) => {
         const a = e.target.closest('[data-t]');
@@ -76,15 +97,16 @@ const Raid = (() => {
     const big = !!Settings.get('big');
     if (i > 0 && !big) rows.push(`<div class="rd-line done">${esc(L[i - 1])}</div>`);
     if (L[i] != null) {
-      rows.push(`<div class="rd-line cur ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(L[i], S.st)}</div>`);
+      rows.push(`<div class="rd-line cur ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(L[i], S.st, false, mark)}</div>`);
       rows.push(`<div class="rd-typed">${typedHTML(L[i], S.st)}</div>`);
     }
     for (let k = i + 1; k < Math.min(L.length, i + (big ? 2 : 3)); k++) rows.push(`<div class="rd-line next">${esc(L[k])}</div>`);
-    p.innerHTML = `<div class="rd-play">
+    const mode = S.phase === 'fight' ? (S.atk.st === 'windup' ? 'guard' : S.atk.st === 'stagger' ? 'weak' : '') : '';
+    p.innerHTML = `<div class="rd-play ${mode}">
       <div class="rd-side"><div class="rd-pct">${pct}<small>%</small></div><div class="rd-l">${Math.min(i + 1, L.length)} / ${L.length}줄</div><div class="rd-l" id="rd-kpm">${liveKpm()}타</div></div>
       <div class="rd-lines">${rows.join('')}</div>
     </div>
-    <div class="tp-hint">틀린 글자는 두고 계속 쳐도 돼요 · 줄 끝에서 <kbd>Space</kbd>나 <kbd>Enter</kbd> = <b>문장 강타</b> · 보스가 기를 모으면 <b>틀리지 말고 이어 쳐서</b> 막기</div>`;
+    <div class="tp-hint">${mode === 'guard' ? '<b class="c-b">파랗게 빛나는 글자를 안 틀리고 치면 막을 수 있어요!</b>' : mode === 'weak' ? '<b class="c-y">약점 시간! 지금 치면 피해가 2배예요</b>' : '틀린 글자는 두고 계속 쳐도 돼요 · <b class="c-y">금색 낱말</b>은 급소 공격 · 줄 끝에서 <kbd>Space</kbd>나 <kbd>Enter</kbd> = <b>문장 강타</b>'}</div>`;
   }
 
   function liveKpm() {
@@ -115,7 +137,8 @@ const Raid = (() => {
     S.phase = 'intro';
     S.phaseT = 0;
     S.stats = new Stats();
-    S.maxHp = Math.round(S.totalKeys * 15);
+    S.x = PX; S.tx = PX; S.trail = []; S.crits = 0; S.gold = null; S.say = null; S.numT = 0;
+    S.maxHp = Math.round(S.totalKeys * HP_PER_KEY);
     S.hp = S.maxHp; S.shownHp = S.hp;
     S.php = 100; S.shownPhp = 100;
     S.dmg = 0;
@@ -132,15 +155,32 @@ const Raid = (() => {
     Typer.lock(true);
     renderPanel();
     G.fit();
+    Coach.refresh();
+    say('start');
+  }
+  /* 보스의 한마디 (체력 막대 아래) */
+  function say(k) {
+    if (S.say && S.say.t > 1.4 && k === 'miss') return;
+    S.say = { txt: bossDef().say[k], t: 2.6, a: 0 };
+  }
+  /* 줄마다 금색 낱말 하나: 두 글자 이상인 낱말 가운데 고르되, 줄의 첫 낱말은 되도록 피한다(미리 보고 준비할 수 있게) */
+  function pickGold(line) {
+    const list = [];
+    let i = 0;
+    for (const w of line.split(' ')) { if (Hangul.keysOf(w) >= 4) list.push({ a: i, b: i + w.length }); i += w.length + 1; }
+    const later = list.filter((g) => g.a > 3);
+    const g = pick(later.length ? later : list);
+    return g ? { a: g.a, b: g.b, done: false } : null;
   }
 
   function setLine() {
     const line = S.lines[S.li];
     if (line == null) return;
     S.lineErr = 0;
+    S.gold = pickGold(line);
     Typer.set(line, { submit: 'auto', keys: ['Enter'], allowErrors: true }, typerHooks({
       progress(st) { S.st = st; renderPanel(); },
-      char(i, ch) { hitChar(ch); },
+      char(i, ch) { hitChar(ch, i); },
       error() { miss(); },
       complete(res) { lineDone(res); },
       /* 줄 끝까지 치지 않고 Enter를 누르면 */
@@ -159,36 +199,63 @@ const Raid = (() => {
   const fighter = () => FIGHTERS[S.fighter];
   const bossDef = () => BOSSES[S.boss];
   const bossSheet = () => G.sheets[S.boss];
-  const ATK_FRAMES = [F.PB, F.KA, F.KB, F.PA];
+  const COMBO_ANIM = [[F.PA, F.PB], [F.KA, F.KB], [F.PA, F.PB], [F.UA, F.UB]]; /* 준비 → 때리기 */
 
   function damage(n, x, y, o = {}) {
     if (S.hp <= 0) return;
-    n = Math.round(n);
+    const weak = S.atk.st === 'stagger';
+    n = Math.round(n * (weak ? 2 : 1));
     S.hp = Math.max(0, S.hp - n);
     S.dmg += n;
     S.stats.score += n;
-    if (o.big) G.P.num(x + rand(-6, 6), y, n, { size: 24, big: true, color: 'gold', vy: -40, g: 60, life: 0.9, pop: true });
-    else G.P.num(x + rand(-22, 22), y + rand(-14, 10), n, { font: 'Galmuri9', size: 10, color: '#fff7a8', vy: -46, g: 80, life: 0.6 });
+    if (o.big) G.P.num(x + rand(-6, 6), y, n, { size: 24, big: true, color: o.color || 'gold', vy: -40, g: 60, life: 0.9, pop: true });
+    else G.P.num(x + rand(-22, 22), y + rand(-14, 10), n, { size: 12, color: weak ? '#ffe14a' : '#ffffff', vy: -46, g: 80, life: 0.6 });
     if (!o.quiet && (!S.banim || S.banim.t <= 0 || S.banim.f === 4)) S.banim = { f: 4, t: 0.08 };
     checkPhase();
     if (S.hp <= 0) bossDown();
   }
+  const fxs = () => 'fx_' + fighter().fx;
+  /* 보스 몸에서 맞는 자리 */
+  const hitAt = () => [BX - 56 + rand(-12, 12), FLOOR - 66 + rand(-22, 18)];
 
-  function hitChar(ch) {
+  function hitChar(ch, i) {
     if (S.phase !== 'fight') return;
     S.stats.hit();
     const k = Hangul.keysOf(ch);
-    if (ch === ' ') return;
-    const mult = 1 + Math.min(S.stats.combo, 100) / 100;
-    S.anim = { f: ATK_FRAMES[S.hits++ % 4], t: 0.13 };
-    const hx = BX - 30 + rand(-8, 8), hy = FLOOR - 70 + rand(-20, 16);
-    G.P.spark(hx, hy, 0, FX[fighter().fx]);
-    Sound.sfx.hit(0.4);
-    damage(k * 10 * mult * fighter().dmg, hx, hy - 10);
-    if (S.atk.st === 'windup') {
-      S.guard++;
-      if (S.guard >= S.atk.need) counter();
+    if (ch !== ' ') {
+      const mult = 1 + Math.min(S.stats.combo, 100) / 100;
+      const [fa, fb] = COMBO_ANIM[S.hits++ % 4];
+      S.anim = { f: fa, t: 0.04, then: { f: fb, t: 0.24 } };
+      const [hx, hy] = hitAt();
+      if (S.atk.st !== 'windup') {
+        S.tx = NEAR + (S.hits % 2 ? 0 : 5);
+        G.P.fx(fxs(), 'light', hx, hy, { life: 0.2, flip: S.hits % 2 === 0 });
+        Sound.sfx.hit(0.4);
+      } else { G.P.spark(S.x + 24, FLOOR - 62 + rand(-16, 16), 0, FX[fighter().fx]); Sound.sfx.hit(0.25); }
+      damage(k * 10 * mult * fighter().dmg, hx, hy - 10);
+      if (S.stats.combo === 50 || S.stats.combo === 100) { S.banner = { t: 1.3, txt: S.stats.combo === 50 ? '50콤보! 힘이 솟는다!' : '100콤보! 최고 위력!', col: 'gold' }; Sound.sfx.combo(9); }
     }
+    if (S.phase !== 'fight') return;
+    /* 금색 낱말을 다 맞게 쳤으면 급소 공격 */
+    const g = S.gold, line = S.lines[S.li];
+    if (g && !g.done && i === g.b - 1 && Typer.state.chars.slice(g.a, g.b).every((x) => x === 'ok')) { g.done = true; critical(Hangul.keysOf(line.slice(g.a, g.b))); }
+    if (S.atk.st === 'windup' && i >= S.atk.from) {
+      if (ch !== ' ') S.guard++;
+      if (i >= S.atk.to - 1 || S.guard >= S.atk.need) counter();
+    }
+  }
+
+  function critical(keys) {
+    if (S.phase !== 'fight') return;
+    S.crits++;
+    S.anim = { f: F.KB, t: 0.32 };
+    const [hx, hy] = hitAt();
+    G.P.fx(fxs(), 'heavy', hx, hy, { life: 0.36 });
+    G.P.num(hx - 8, hy - 56, '급소!', { big: true, size: 24, color: 'gold', vy: -16, g: 0, life: 0.8, pop: true });
+    G.shake(5, 0.22); G.hitstop(4);
+    Sound.sfx.hit(1.8); Sound.sfx.coin();
+    if (S.crits % 4 === 1) say('crit');
+    damage(keys * 26 * fighter().dmg, hx + 6, hy - 14, { big: true });
   }
 
   function miss() {
@@ -196,13 +263,15 @@ const Raid = (() => {
     S.wrongT = 0.3;
     S.lineErr++;
     S.stats.miss();
-    S.guard = 0;
+    S.tx = PX + 26;
+    if (S.atk.st === 'windup') aimGuard();
     if (S.hp > 0 && S.phase === 'fight') {
       const heal = 20 + S.enrage * 10;
       S.hp = Math.min(S.maxHp, S.hp + heal);
       const col = bossDef().fx[2];
-      G.P.add({ type: 'fn', x: PX + 10, y: FLOOR - 60, vx: 220, vy: -60, g: 90, life: 0.8, fn: (c, p) => { G.disc(c, p.x, p.y, 2, col); G.px(c, p.x - 1, p.y - 1, '#fff'); } });
-      G.P.num(BX + 10, FLOOR - 120, '+' + heal, { color: '#b8ffb0', size: 12, vy: -30, g: 0, life: 0.7 });
+      G.P.add({ type: 'fn', x: S.x + 10, y: FLOOR - 60, vx: 220, vy: -60, g: 90, life: 0.6, fn: (c, p) => { G.disc(c, p.x, p.y, 2, col); G.px(c, p.x - 1, p.y - 1, '#fff'); } });
+      G.P.num(BX + 10, FLOOR - 120, '보스 회복 +' + heal, { color: '#b8ffb0', size: 12, vy: -30, g: 0, life: 0.8 });
+      if (S.stats.errors % 3 === 1 || S.lineErr === 1) say('miss');
     }
   }
 
@@ -217,68 +286,41 @@ const Raid = (() => {
       const lineKeys = res.keys;
       const pure = res.errors === 0;
       const dmg = lineKeys * 6 * (pure ? 1.5 : 1) * fighter().dmg;
+      if (pure && S.php < 100) { S.php = Math.min(100, S.php + 4); G.P.num(S.x, FLOOR - 126, '체력 +4', { color: '#9dff6a', size: 12, vy: -20, g: 0, life: 0.9 }); }
       special(dmg, pure);
     }
     S.li++;
-    if (S.li >= S.lines.length) { if (S.hp > 0) Play.after(0.6, survived); renderPanel(); return; }
+    if (S.li >= S.lines.length) { S.gold = null; if (S.hp > 0) Play.after(0.9, lastBlow); renderPanel(); return; }
     setLine();
     renderPanel();
   }
 
   function special(dmg, pure) {
-    const fx = FX[fighter().fx];
+    const kind = fighter().fx, fx = FX[kind];
     S.anim = { f: F.SA, t: 0.18, then: { f: F.SB, t: 0.35 } };
     Sound.sfx.special();
+    const x0 = S.x + 34, x1 = BX - 48;
+    G.P.fx(fxs(), 'shock', S.x, FLOOR + 1, { life: 0.4 });
     G.P.add({
-      type: 'fn', x: PX + 40, y: FLOOR - 62, vx: 380, vy: 0, life: 0.5, fn: (c, p, k) => {
-        if (p.x >= BX - 34 && !p.done) {
+      type: 'fn', x: x0, y: FLOOR - 62, vx: (x1 - x0) / 0.3, vy: 0, life: 0.6, fn: (c, p, k) => {
+        if (p.x >= x1 && !p.done) {
           p.done = true; p.life = p.t + 0.01;
-          G.P.spark(BX - 30, FLOOR - 70, 3, fx);
-          G.shake(5, 0.25); G.hitstop(5);
+          G.P.fx('elem', kind, BX - 44, kind === 'rock' ? FLOOR : FLOOR - 66, { life: 0.5 });
+          G.P.spark(BX - 34, FLOOR - 70, 2, fx);
+          G.shake(6, 0.3); G.hitstop(5);
           Sound.sfx.hit(2);
+          if (!S || S.phase !== 'fight') return;
           damage(dmg, BX - 20, FLOOR - 100, { big: true });
+          if (S.phase !== 'fight') return;
           S.banim = { f: 6, t: 0.4 };
           if (S.atk.st === 'windup') counter(true);
           return;
         }
-        drawProj(c, p.x, p.y, fighter().fx, k);
+        for (let i = 1; i < 4; i++) G.disc(c, p.x - i * 11, p.y + Math.sin(k * 30 + i) * 4, 5 - i, fx[i % 3]);
+        G.fxFrame(c, 'elem', kind, 0, p.x, kind === 'rock' ? FLOOR - 30 : p.y);
       },
     });
-    G.P.num(PX + 10, FLOOR - 140, pure ? '완벽한 문장 강타!' : '문장 강타!', { big: true, size: 12, color: pure ? 'gold' : 'white', vy: -14, g: 0, life: 1, pop: true });
-  }
-
-  function drawProj(c, x, y, kind, k) {
-    const fx = FX[kind];
-    x = Math.round(x); y = Math.round(y);
-    if (kind === 'wind') {
-      for (let i = 0; i < 3; i++) {
-        const r = 14 - i * 3;
-        for (let a = -1.2; a <= 1.2; a += 0.08) G.px(c, x - i * 6 + Math.cos(a) * r, y + Math.sin(a) * r * 1.4, fx[i], 2);
-      }
-    } else if (kind === 'ice') {
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2 + k * 8;
-        G.line(c, x, y, x + Math.cos(a) * 9, y + Math.sin(a) * 9, i % 2 ? fx[1] : fx[0]);
-      }
-      G.disc(c, x, y, 3, fx[0]);
-      for (let i = 1; i < 5; i++) G.px(c, x - i * 7, y + Math.sin(k * 20 + i) * 4, fx[2], 2);
-    } else if (kind === 'rock') {
-      for (let i = 0; i < 4; i++) {
-        const rx = x - i * 9, ry = FLOOR - 4 - ((i * 7) % 9);
-        G.disc(c, rx, ry, 5 - i, i % 2 ? fx[2] : fx[3]);
-        G.px(c, rx - 1, ry - 2, fx[0], 2);
-      }
-      G.ellipse(c, x, FLOOR - 1, 14, 3, fx[1]);
-    } else {
-      let px0 = x - 26, py0 = y;
-      for (let i = 1; i <= 6; i++) {
-        const nx = x - 26 + i * 5, ny = y + (i % 2 ? -6 : 6) * (1 - i / 7);
-        G.line(c, px0, py0, nx, ny, i % 2 ? fx[0] : fx[2], 2);
-        px0 = nx; py0 = ny;
-      }
-      G.disc(c, x + 4, y, 4, fx[1]);
-      G.disc(c, x + 4, y, 2, '#ffffff');
-    }
+    G.P.num(S.x, FLOOR - 138, pure ? '완벽한 문장 강타!' : '문장 강타!', { big: true, size: 12, color: pure ? 'gold' : 'white', vy: -14, g: 0, life: 1, pop: true });
   }
 
   function checkPhase() {
@@ -292,60 +334,82 @@ const Raid = (() => {
       G.flash(bossDef().fx[2], 0.4, 3);
       Sound.music.intensity = Math.min(2, want);
       S.banner = { t: 1.6, txt: want === 1 ? '보스가 화났다! 공격이 빨라져요' : '보스 폭주! 조금만 더!', col: 'red' };
+      say(want === 1 ? 'p1' : 'p2');
+      S.tx = PX;
+      G.P.fx(isOtar() ? 'fx_dark' : 'fx_red', 'shock', BX - 10, FLOOR + 2, { life: 0.6 });
     }
   }
 
+  const isOtar = () => S.boss === 'otar';
+  const bossFx = () => (isOtar() ? 'fx_dark' : 'fx_red');
+  /* 보스 공격 막기: 지금 칠 글자부터 몇 글자를 파랗게 표시한다. 틀리면 그 자리부터 다시 */
+  function aimGuard() {
+    const line = S.lines[S.li] || '', a = S.atk;
+    S.guard = 0;
+    a.from = S.st ? Math.min(S.st.prog, line.length) : 0;
+    let n = 0, i = a.from;
+    while (i < line.length && n < a.need) { if (line[i] !== ' ') n++; i++; }
+    a.to = i; a.left = n;
+    renderPanel();
+  }
+  /* 막으면 보스가 비틀거리고 그동안 약점 시간(피해 2배)이 된다 */
   function counter(bySpecial) {
     if (S.atk.st !== 'windup') return;
-    S.atk = { st: 'stagger', t: 0, next: 0 };
+    const dur = clamp(4.2 * (150 / clamp(S.paceKpm, 60, 300)), 3.4, 7);
+    S.atk = { st: 'stagger', t: 0, dur, next: 0 };
     S.guard = 0;
     S.counters++;
-    S.banim = { f: 6, t: 1.0 };
-    Sound.sfx.guard();
+    S.banim = { f: 6, t: dur };
+    Sound.sfx.guard(); Sound.sfx.perfect();
+    G.P.fx('fx_wind', 'heavy', S.x + 26, FLOOR - 62, { life: 0.4 });
+    G.P.fx(fxs(), 'heavy', BX - 50, FLOOR - 74, { life: 0.4 });
     G.flash('#ffffff', 0.5, 6);
     G.hitstop(6);
-    S.banner = { t: 1.2, txt: bySpecial ? '문장 강타로 공격 끊기!' : '막고 반격!', col: 'blue' };
-    damage(120 + S.enrage * 60, BX - 20, FLOOR - 110, { big: true });
+    S.tx = NEAR; S.anim = { f: F.UA, t: 0.16, then: { f: F.UB, t: 0.3 } };
+    S.banner = { t: 1.3, txt: bySpecial ? '문장 강타로 공격을 끊었다! 약점 시간!' : '막고 반격! 약점 시간!', col: 'blue' };
+    say('guard');
+    damage(120 + S.enrage * 60, BX - 20, FLOOR - 110, { big: true, color: 'blue' });
+    renderPanel();
   }
 
   function bossStrike() {
     S.atk = { st: 'strike', t: 0 };
-    S.banim = { f: 3, t: 0.5 };
+    S.banim = { f: 3, t: 0.6 };
     S.strikes++;
     Sound.sfx.boom();
-    const isOtar = S.boss === 'otar';
-    const col = bossDef().fx;
+    G.P.fx(bossFx(), 'shock', BX - 78, FLOOR + 2, { life: 0.5 });
+    G.shake(4, 0.25);
+    const col = bossDef().fx, rock = isOtar(), x1 = S.x + 16;
     G.P.add({
-      type: 'fn', x: BX - 50, y: isOtar ? FLOOR - 4 : FLOOR - 74, vx: -330, vy: isOtar ? 0 : 40, life: 0.7, fn: (c, p) => {
-        if (p.x <= PX + 18 && !p.done) {
+      type: 'fn', x: BX - 70, y: rock ? FLOOR : FLOOR - 74, vx: -330, vy: rock ? 0 : 26, life: 0.9, n: 0, fn: (c, p) => {
+        if (p.x <= x1 && !p.done) {
           p.done = true; p.life = p.t + 0.01;
           playerHit();
           return;
         }
-        if (isOtar) {
-          for (let i = 0; i < 5; i++) { const rx = p.x + i * 8, h = 10 - i * 2; c.fillStyle = col[3]; c.fillRect(Math.round(rx), FLOOR - h, 5, h); c.fillStyle = col[1]; c.fillRect(Math.round(rx), FLOOR - h, 5, 1); }
-          G.ellipse(c, p.x, FLOOR - 1, 12, 2, col[2]);
-        } else {
-          G.disc(c, p.x, p.y, 7, '#10060a'); G.disc(c, p.x - 2, p.y - 2, 3, col[2]);
-          for (let i = 1; i < 6; i++) G.px(c, p.x + i * 6, p.y - i * 1.5 + Math.sin(i + p.t * 30) * 2, i % 2 ? '#10060a' : col[3], 2);
+        if (rock) { if (p.t > p.n) { p.n = p.t + 0.07; G.P.fx('fx_dark', 'shock', p.x, FLOOR + 2, { life: 0.32 }); } } else {
+          G.disc(c, p.x, p.y, 8, '#10060a'); G.disc(c, p.x - 2, p.y - 2, 4, col[2]); G.disc(c, p.x - 3, p.y - 3, 1, '#fff');
+          for (let i = 1; i < 8; i++) G.px(c, p.x + i * 6, p.y - i * 1.5 + Math.sin(i + p.t * 30) * 3, i % 2 ? '#10060a' : col[3], 3);
         }
       },
     });
+    renderPanel();
   }
 
   function playerHit() {
-    if (S.phase !== 'fight') return;
-    if (S.atk.blocked) return;
+    if (!S || S.phase !== 'fight') return;
     const d = 10 + S.enrage * 3;
     S.php = Math.max(0, S.php - d);
-    S.anim = { f: F.HIT, t: 0.4 };
+    S.anim = { f: F.HIT, t: 0.45 };
+    S.tx = PX - 14;
     S.stats.miss();
     G.shake(7, 0.35);
     G.flash('#ff2040', 0.35, 4);
     G.hitstop(4);
     Sound.sfx.hit(2.5);
-    G.P.spark(PX + 6, FLOOR - 60, 2, ['#ffffff', '#ffd0c0', '#ff4a4a', '#8a0a1e']);
-    G.P.num(PX, FLOOR - 120, '-' + d, { big: true, size: 12, color: 'red', vy: -30, g: 40, life: 0.9 });
+    G.P.fx(bossFx(), 'heavy', S.x + 4, FLOOR - 58, { life: 0.4 });
+    G.P.num(S.x, FLOOR - 120, '-' + d, { big: true, size: 24, color: 'red', vy: -30, g: 40, life: 0.9, pop: true });
+    say('hit');
     if (S.php <= 0) playerDown();
   }
 
@@ -360,7 +424,9 @@ const Raid = (() => {
     G.shake(9, 1.0);
     S.banim = { f: 7, t: 99 };
     S.anim = { f: F.WIN, t: 99 };
-    for (let i = 0; i < 6; i++) Play.after(i * 0.16, () => { if (S) G.P.spark(BX - 20 + rand(-40, 40), FLOOR - 70 + rand(-50, 30), 3, bossDef().fx); });
+    S.tx = PX + 30; S.atk = { st: 'wait', t: 0, next: 999 };
+    say('down');
+    for (let i = 0; i < 7; i++) Play.after(i * 0.15, () => { if (S) { G.P.fx(i % 2 ? bossFx() : fxs(), 'heavy', BX - 10 + rand(-60, 40), FLOOR - 60 + rand(-50, 30), { life: 0.36 }); Sound.sfx.hit(1.2); } });
     Play.after(0.9, () => { if (S) Sound.sfx.fanfare(); });
   }
   function playerDown() {
@@ -371,6 +437,17 @@ const Raid = (() => {
     Sound.sfx.lose();
     S.anim = { f: F.DOWN, t: 99 };
     S.banim = { f: 5, t: 99 };
+    S.tx = PX; S.atk = { st: 'wait', t: 0, next: 999 };
+  }
+  /* 글을 끝까지 쳤는데 보스가 조금만 남았으면 마지막 일격으로 쓰러뜨린다 */
+  function lastBlow() {
+    if (!S || S.phase !== 'fight') return;
+    if (S.hp > S.maxHp * 0.15) { survived(); return; }
+    S.tx = NEAR; S.anim = { f: F.UA, t: 0.2, then: { f: F.UB, t: 0.6 } };
+    S.banner = { t: 1.2, txt: '글을 다 쳤다! 마지막 일격!', col: 'gold' };
+    G.P.fx('elem', fighter().fx, BX - 44, fighter().fx === 'rock' ? FLOOR : FLOOR - 66, { life: 0.5 });
+    Sound.sfx.special(); G.hitstop(6);
+    damage(S.hp, BX - 20, FLOOR - 100, { big: true });
   }
   function survived() {
     if (!S || S.phase !== 'fight') return;
@@ -380,6 +457,7 @@ const Raid = (() => {
     Sound.music.stop();
     Sound.sfx.fanfare();
     S.anim = { f: F.WIN, t: 99 };
+    S.tx = PX; S.atk = { st: 'wait', t: 0, next: 999 };
   }
 
   function results() {
@@ -388,13 +466,18 @@ const Raid = (() => {
     const prog = S.doneChars / S.totalChars;
     const hpLeft = S.php / 100;
     const score100 = win ? 55 + st.acc * 0.35 + hpLeft * 10 : prog * 50 + st.acc * 0.3;
+    /* 다음 판에 도움이 되는 한마디: 가장 아쉬운 것 하나만 */
+    const tip = !win && st.acc < 92 ? '틀리면 보스가 체력을 되찾아요. 조금 천천히, 정확하게 치면 훨씬 빨리 쓰러져요.'
+      : S.strikes > S.counters ? '보스가 기를 모을 때 파란 글자를 먼저 보세요. 막으면 4초쯤 피해가 2배가 돼요.'
+        : !win ? '금색 낱말을 안 틀리고 치면 급소 공격이 나가요. 다음에는 꼭 쓰러뜨려 봐요!' : null;
     Play.end({
       head: win ? 'BOSS DOWN!' : S.phase === 'lose' ? '쓰러졌다…' : '끝까지 버텼다!',
       sub: `${bossDef().name} · 「${TEXTS.long[S.text].title}」 · ${fighter().name}`,
       grade: gradeOf(score100),
       kpm: st.kpm, acc: st.acc, score: S.dmg, keys: st.keys,
       raidDmg: S.dmg,
-      extra: [['보스 피해', fmt(S.dmg), ''], ['글 진행', Math.round(prog * 100), '%'], ['막고 반격', S.counters, '번'], ['최고 콤보', st.maxCombo, '']],
+      extra: [['보스 피해', fmt(S.dmg), ''], ['글 진행', Math.round(prog * 100), '%'], ['막고 반격', S.counters, '번'], ['급소 공격', S.crits, '번']],
+      tip,
       ach: { win, lose: S.phase === 'lose', dmg: S.dmg, prog: Math.round(prog * 100), counters: S.counters, maxCombo: st.maxCombo, hp: Math.round(S.php), boss: S.boss || '', fighter: S.cls || S.fighter || '' },
     });
   }
@@ -411,13 +494,36 @@ const Raid = (() => {
       c.restore();
     }
   }
+  /* 떠다니는 빛가루: 도서관은 보랏빛, 궁궐은 불티 */
+  function drawMotes(c, t) {
+    const col = bossDef().fx;
+    for (let i = 0; i < 18; i++) {
+      const sp = 7 + (i * 5) % 9, y = 210 - ((t * sp + i * 37) % 190), x = (i * 71) % 400 + Math.sin(t * 0.8 + i) * 8;
+      c.globalAlpha = 0.25 + 0.45 * Math.abs(Math.sin(t * 1.7 + i * 1.3));
+      G.px(c, x, y, i % 3 ? col[1] : col[2], i % 4 ? 1 : 2);
+    }
+    c.globalAlpha = 1;
+  }
   function drawFighter(c) {
-    const sh = G.sheets[S.fighter];
+    const sh = G.sheets[S.fighter], x = Math.round(S.x), run = Math.abs(S.tx - S.x) > 12;
     let f = F.IDLE[Math.floor(S.t * 5) % 4];
+    if (run) f = F.WALK;
     if (S.anim && S.anim.t > 0) f = S.anim.f;
-    G.ellipse(c, PX, FLOOR, 24, 4, 'rgba(0,0,0,.45)');
+    /* 잔상 */
+    if (S.phase === 'fight') for (const q of S.trail) G.frame(c, sh, q.f, q.x, FLOOR, { sil: fighter().color, alpha: 0.3 * (1 - q.t / 0.16) });
+    if (S.stats.combo >= 50 && S.phase === 'fight') G.fxFrame(c, fxs(), 'aura', Math.floor(S.t * 10) % 4, x, FLOOR + 1, { comp: 'lighter', alpha: S.stats.combo >= 100 ? 0.95 : 0.55 });
+    G.ellipse(c, x, FLOOR, 24, 4, 'rgba(0,0,0,.45)');
     const dx = S.anim && S.anim.t > 0 && [F.PB, F.KB, F.SB].includes(S.anim.f) ? 6 : S.anim && S.anim.f === F.HIT && S.anim.t > 0 ? -6 : 0;
-    G.frame(c, sh, f, PX + dx, FLOOR);
+    G.frame(c, sh, f, x + dx, FLOOR);
+    /* 막는 중: 친 만큼 두꺼워지는 방패 */
+    if (S.atk.st === 'windup') {
+      const k = S.guard / Math.max(1, S.atk.left || S.atk.need), cx = x + 8, cy = FLOOR - 56;
+      for (let i = 0; i < 130; i++) {
+        const u = i / 129, a = 1.25 - u * 2.5, on = k > 0 && u <= k;
+        if (!on && i % 4 > 1) continue;
+        for (let r = 0; r < (on ? 4 : 1); r++) G.px(c, cx + Math.cos(a) * (38 + r), cy + Math.sin(a) * (50 + r), on ? (r === 0 ? '#1f8bff' : r === 3 ? '#ffffff' : '#5ee7ff') : '#8ac8ff');
+      }
+    }
   }
   function drawBoss(c) {
     const sh = bossSheet();
@@ -425,25 +531,51 @@ const Raid = (() => {
     if (S.atk.st === 'windup') f = 2;
     if (S.atk.st === 'stagger') f = 6;
     if (S.banim && S.banim.t > 0) f = S.banim.f;
+    const wind = S.atk.st === 'windup' ? clamp(S.atk.t / S.atk.dur, 0, 1) : 0;
     G.ellipse(c, BX, FLOOR, 58, 6, 'rgba(0,0,0,.5)');
-    const shake = S.banim && S.banim.t > 0 && S.banim.f === 4 ? Math.round(rand(-2, 2)) : 0;
-    G.frame(c, sh, f, BX + shake, FLOOR);
-    if (S.banim && S.banim.t > 0.04 && S.banim.f === 4) G.frame(c, sh, f, BX + shake, FLOOR, { sil: '#ffffff', alpha: 0.35 });
-    /* 기 모으기 경고 */
-    if (S.atk.st === 'windup') {
-      const k = clamp(S.atk.t / S.atk.dur, 0, 1);
-      const blink = Math.floor(S.t * (6 + k * 10)) % 2;
-      if (blink) G.big(c, '!', BX - 10, FLOOR - sh.ch + 6, { size: 24, color: 'red' });
-      G.bar(c, BX - 40, FLOOR + 6, 80, 4, k, ['#ffd0c0', '#ff4a4a', '#8a0a1e'], { bg: '#200a10' });
-      /* 막기 칸 */
-      const need = S.atk.need || 6, gx = PX - Math.round((need * 9) / 2);
-      for (let i = 0; i < need; i++) {
+    if (S.phase === 'fight' && (wind || S.enrage === 2)) for (const d of [-34, 34]) G.fxFrame(c, bossFx(), 'aura', (Math.floor(S.t * 10) + (d > 0 ? 2 : 0)) % 4, BX + d, FLOOR + 3, { alpha: wind ? 0.45 + wind * 0.55 : 0.5, flip: d > 0 });
+    const shake = (S.banim && S.banim.t > 0 && S.banim.f === 4) || wind > 0.6 ? Math.round(rand(-2, 2)) : 0;
+    /* 맞으면 뒤로 살짝 밀린다 */
+    G.frame(c, sh, f, BX + shake + (f === 4 ? 3 : 0), FLOOR);
+    if (S.banim && S.banim.t > 0.04 && S.banim.f === 4) G.frame(c, sh, f, BX + shake + 3, FLOOR, { sil: '#ffffff', alpha: 0.35 });
+    if (wind && Math.floor(S.t * (6 + wind * 12)) % 2) G.frame(c, sh, f, BX + shake, FLOOR, { sil: bossDef().fx[2], alpha: 0.22 });
+    if (S.atk.st === 'stagger' && S.phase === 'fight') {
+      if (Math.floor(S.t * 8) % 2) G.frame(c, sh, f, BX, FLOOR, { sil: '#ffe14a', alpha: 0.22 });
+      /* 머리 위 별 */
+      for (let i = 0; i < 4; i++) { const a = S.t * 5 + (i / 4) * Math.PI * 2; const x = BX - 26 + Math.cos(a) * 26, y = 74 + Math.sin(a) * 6; G.px(c, x - 1, y, '#ffe14a', 3); G.px(c, x, y - 1, '#ffffff'); G.px(c, x, y + 3, '#ffb000'); }
+    }
+  }
+  /* 화면 가운데 띠: 막기 안내 > 약점 시간 > 알림 */
+  function drawBand(c) {
+    const a = S.atk, y = 58, h = 28;
+    if (S.phase !== 'fight' && !(S.banner && S.banner.t > 0)) return;
+    if (a.st === 'windup' && S.phase === 'fight') {
+      const k = clamp(1 - a.t / a.dur, 0, 1), blink = Math.floor(S.t * (k < 0.35 ? 12 : 5)) % 2, n = a.left || a.need;
+      c.fillStyle = 'rgba(4,16,48,.86)'; c.fillRect(0, y, G.W, h);
+      c.fillStyle = blink ? '#5ee7ff' : '#1f8bff'; c.fillRect(0, y, G.W, 1); c.fillRect(0, y + h, G.W, 1);
+      G.big(c, '막아라!', 40, y + 12, { size: 12, color: blink ? 'blue' : 'white' });
+      G.text(c, '파란 글자를 안 틀리고 치기', 78, y + 12, { valign: 'm', color: '#e0fbff' });
+      const w = Math.min(15, Math.floor(130 / n)), gx = 392 - n * w;
+      for (let i = 0; i < n; i++) {
         const on = i < S.guard;
-        c.fillStyle = '#05040f'; c.fillRect(gx + i * 9, FLOOR + 5, 8, 7);
-        c.fillStyle = on ? '#5ee7ff' : '#2a2850'; c.fillRect(gx + 1 + i * 9, FLOOR + 6, 6, 5);
-        if (on) { c.fillStyle = '#e0fbff'; c.fillRect(gx + 1 + i * 9, FLOOR + 6, 6, 1); }
+        c.fillStyle = '#05040f'; c.fillRect(gx + i * w, y + 6, w - 1, 13);
+        c.fillStyle = on ? '#5ee7ff' : '#24305e'; c.fillRect(gx + 1 + i * w, y + 7, w - 3, 11);
+        if (on) { c.fillStyle = '#ffffff'; c.fillRect(gx + 1 + i * w, y + 7, w - 3, 2); }
       }
-      G.text(c, `틀리지 말고 ${need}글자!`, PX, FLOOR - 128, { align: 'c', valign: 'm', color: '#e0fbff', alpha: blink ? 1 : 0.7 });
+      G.bar(c, 8, y + 23, 384, 3, k, k < 0.35 ? ['#ffd0c0', '#ff4a4a', '#8a0a1e'] : ['#ffffff', '#ffe14a', '#e08a00'], { bg: '#0a1230' });
+      return;
+    }
+    if (a.st === 'stagger' && S.phase === 'fight' && a.t > 1.1) {
+      const k = clamp(1 - a.t / a.dur, 0, 1);
+      c.fillStyle = 'rgba(48,32,0,.82)'; c.fillRect(100, y, 200, h - 4);
+      G.big(c, '약점 시간! 피해 2배', 200, y + 10, { size: 12, color: Math.floor(S.t * 8) % 2 ? 'gold' : 'white' });
+      G.bar(c, 108, y + 19, 184, 3, k, ['#ffffff', '#ffe14a', '#e08a00'], { bg: '#2a1c00' });
+      return;
+    }
+    if (S.banner && S.banner.t > 0) {
+      const al = Math.min(1, S.banner.t * 3);
+      c.save(); c.globalAlpha = al * 0.86; c.fillStyle = { red: '#40081a', gold: '#3a2600' }[S.banner.col] || '#081a40'; c.fillRect(0, y + 2, G.W, 22); c.restore();
+      G.big(c, S.banner.txt, 200, y + 13, { size: 12, color: S.banner.col, alpha: al });
     }
   }
   function drawHud(c) {
@@ -451,59 +583,93 @@ const Raid = (() => {
     S.shownHp = lerp(S.shownHp, S.hp, 0.08);
     S.shownPhp = lerp(S.shownPhp, S.php, 0.1);
     /* 보스 체력 */
-    const bx = 112, bw = 280;
-    G.text(c, b.name, bx, 9, { valign: 'm', color: '#fff', bold: true });
-    G.bar(c, bx, 17, bw, 8, S.shownHp / S.maxHp, ['#ffffff', '#ffd0a0', '#c06030'], { bg: '#300a14' });
-    G.bar(c, bx, 17, bw, 8, S.hp / S.maxHp, [b.fx[1], b.fx[2], b.fx[3]], { bg: 'rgba(0,0,0,0)', frame: 'rgba(0,0,0,0)' });
+    const bx = 124, bw = 268;
+    c.fillStyle = 'rgba(6,4,18,.55)'; c.fillRect(0, 0, G.W, 42);
+    G.text(c, b.name, bx, 10, { valign: 'm', color: '#fff', bold: true });
+    G.bar(c, bx, 18, bw, 9, S.shownHp / S.maxHp, ['#ffffff', '#ffd0a0', '#c06030'], { bg: '#300a14' });
+    G.bar(c, bx, 18, bw, 9, S.hp / S.maxHp, [b.fx[1], b.fx[2], b.fx[3]], { bg: 'rgba(0,0,0,0)', frame: 'rgba(0,0,0,0)' });
     c.fillStyle = '#05040f';
-    c.fillRect(bx + Math.round(bw * 0.66), 16, 1, 10); c.fillRect(bx + Math.round(bw * 0.33), 16, 1, 10);
-    G.num(c, `${fmt(S.hp)} / ${fmt(S.maxHp)}`, bx + bw, 9, { align: 'r', valign: 'm', color: '#e0d8ff', font: 'Galmuri9', size: 10 });
-    /* 내 체력 */
-    c.fillStyle = '#05040f'; c.fillRect(6, 5, 34, 34);
-    c.fillStyle = fighter().color; c.fillRect(6, 38, 34, 1);
-    drawFace(c, S.fighter, 7, 6, 32);
-    G.text(c, fighter().name, 44, 9, { valign: 'm', color: '#fff' });
-    G.bar(c, 44, 17, 60, 6, S.shownPhp / 100, ['#e0ffd0', '#5ad65a', '#1a7a2a'], { bg: '#102010' });
-    G.num(c, fmt(S.dmg), 44, 31, { valign: 'm', color: '#fff7a8', font: 'Galmuri9', size: 10 });
-    if (S.stats.combo >= 5) G.text(c, `${S.stats.combo} COMBO`, 8, 50, { valign: 'm', color: '#ffe14a' });
-    if (S.banner && S.banner.t > 0) {
-      const a = Math.min(1, S.banner.t * 3);
-      c.save(); c.globalAlpha = a * 0.8; c.fillStyle = S.banner.col === 'red' ? '#40081a' : '#081a40'; c.fillRect(0, 60, G.W, 22); c.restore();
-      G.big(c, S.banner.txt, 200, 71, { size: 12, color: S.banner.col, alpha: a });
+    c.fillRect(bx + Math.round(bw * 0.66), 17, 1, 11); c.fillRect(bx + Math.round(bw * 0.33), 17, 1, 11);
+    G.num(c, `${fmt(S.hp)}`, bx + bw, 10, { align: 'r', valign: 'm', color: '#e0d8ff' });
+    if (S.say && S.say.t > 0) {
+      const txt = S.say.txt.slice(0, Math.floor(S.say.a * 26));
+      if (txt) G.text(c, '“' + txt + (txt.length === S.say.txt.length ? '”' : ''), bx, 36, { valign: 'm', color: b.fx[1], alpha: Math.min(1, S.say.t * 4) });
     }
+    /* 내 체력 */
+    c.fillStyle = '#05040f'; c.fillRect(5, 4, 34, 34);
+    c.fillStyle = fighter().color; c.fillRect(5, 38, 34, 2);
+    drawFace(c, S.fighter, 6, 5, 32);
+    G.text(c, fighter().name, 44, 10, { valign: 'm', color: '#fff' });
+    G.bar(c, 44, 18, 68, 7, S.shownPhp / 100, S.php <= 30 && Math.floor(S.t * 6) % 2 ? ['#ffd0c0', '#ff4a4a', '#8a0a1e'] : ['#e0ffd0', '#5ad65a', '#1a7a2a'], { bg: '#102010' });
+    G.text(c, '피해', 44, 34, { valign: 'm', color: '#c8c0e8' });
+    G.num(c, fmt(S.dmg), 70, 34, { valign: 'm', color: '#fff7a8' });
+    if (S.stats.combo >= 3 && S.atk.st !== 'windup') {
+      const hot = S.stats.combo >= 50, y = S.atk.st === 'stagger' || (S.banner && S.banner.t > 0) ? 100 : 62;
+      G.num(c, S.stats.combo, 8, y, { valign: 'm', size: 24, bold: true, ow: 2, color: hot ? '#ffe14a' : '#ffffff' });
+      G.text(c, `콤보 · 위력 +${Math.min(100, S.stats.combo)}%`, 8, y + 19, { valign: 'm', color: hot ? '#ffe14a' : '#d8d0f0' });
+    }
+    drawBand(c);
+  }
+  /* 끝난 뒤: 이번 판이 공동 보스에게 준 피해 */
+  function drawShare(c) {
+    const w = S.week, t = S.phaseT - 1.1;
+    if (!w || t <= 0) return;
+    const a = clamp(1 - w.dmg / w.max, 0, 1), b = clamp(1 - (w.dmg + S.dmg) / w.max, 0, 1), k = clamp((t - 0.3) / 0.8, 0, 1), now = lerp(a, b, k);
+    c.save(); c.globalAlpha = Math.min(1, t * 5);
+    c.fillStyle = 'rgba(6,4,18,.88)'; c.fillRect(70, 116, 260, 42);
+    c.fillStyle = bossDef().fx[2]; c.fillRect(70, 116, 260, 1); c.fillRect(70, 157, 260, 1);
+    G.text(c, '이번 주 공동 보스의 남은 체력', 80, 127, { valign: 'm', color: '#e6c8ff' });
+    G.num(c, (now * 100).toFixed(1) + '%', 320, 127, { align: 'r', valign: 'm', color: '#fff7a8' });
+    G.bar(c, 80, 138, 240, 6, a, ['#fff', '#ffd0a0', '#c06030'], { bg: '#200a20' });
+    G.bar(c, 80, 138, 240, 6, now, [bossDef().fx[1], bossDef().fx[2], bossDef().fx[3]], { bg: 'rgba(0,0,0,0)', frame: 'rgba(0,0,0,0)' });
+    G.text(c, b <= 0 ? '우리가 공동 보스를 쓰러뜨렸어요!' : `내가 ${fmt(S.dmg)}만큼 깎았어요!`, 200, 151, { align: 'c', valign: 'm', color: '#9dff6a' });
+    c.restore();
   }
 
   function drawSelect(c) {
     if (!S.boss) { c.fillStyle = '#0a0918'; c.fillRect(0, 0, G.W, G.H); G.text(c, '보스를 불러오는 중…', 200, 112, { align: 'c', valign: 'm' }); return; }
     drawBg(c);
-    c.fillStyle = 'rgba(6,4,18,.35)'; c.fillRect(0, 0, G.W, G.H);
-    const sh = bossSheet();
-    G.ellipse(c, BX, FLOOR, 58, 6, 'rgba(0,0,0,.5)');
-    G.frame(c, sh, Math.floor(S.t * 2) % 2, BX, FLOOR);
-    const fsh = G.sheets[S.fighter];
-    G.ellipse(c, PX, FLOOR, 24, 4, 'rgba(0,0,0,.45)');
-    G.frame(c, fsh, F.IDLE[Math.floor(S.t * 5) % 4], PX, FLOOR);
-    c.fillStyle = 'rgba(6,4,18,.7)'; c.fillRect(0, 0, G.W, 46);
-    G.big(c, '보스 레이드', 200, 14, { size: 24, color: 'purple' });
-    const w = S.week;
-    const left = Math.max(0, 1 - w.dmg / w.max);
-    G.text(c, `이번 주 공동 보스 · ${bossDef().name}`, 200, 33, { align: 'c', valign: 'm', color: '#e6c8ff' });
-    G.bar(c, 100, 41, 200, 3, left, ['#fff', bossDef().fx[2], bossDef().fx[3]], { bg: '#200a20' });
+    c.fillStyle = 'rgba(6,4,18,.3)'; c.fillRect(0, 0, G.W, G.H);
+    drawMotes(c, S.t);
+    const SF = 190, X = 156, f = fighter();
+    G.ellipse(c, BX + 8, SF, 58, 6, 'rgba(0,0,0,.5)');
+    for (const d of [-34, 34]) G.fxFrame(c, bossFx(), 'aura', (Math.floor(S.t * 9) + (d > 0 ? 2 : 0)) % 4, BX + 8 + d, SF + 3, { alpha: 0.5, flip: d > 0 });
+    G.frame(c, bossSheet(), Math.floor(S.t * 2) % 2, BX + 8, SF);
+    /* 고른 격투가가 몸을 푸는 모습 */
+    const seq = [F.IDLE[0], F.IDLE[1], F.IDLE[0], F.IDLE[3], F.PA, F.PB, F.KA, F.KB, F.IDLE[0], F.UA, F.UB, F.IDLE[1]];
+    G.ellipse(c, X, SF, 24, 4, 'rgba(0,0,0,.45)');
+    G.frame(c, G.sheets[S.fighter], seq[Math.floor(S.t * 4) % seq.length], X, SF);
+    /* 위쪽 띠 */
+    c.fillStyle = 'rgba(6,4,18,.72)'; c.fillRect(0, 0, G.W, 62);
+    G.big(c, '보스 레이드', 200, 20, { size: 24, color: 'purple' });
+    const w = S.week, left = Math.max(0, 1 - w.dmg / w.max);
+    G.text(c, `이번 주 공동 보스 ${bossDef().name}`, 36, 44, { valign: 'm', color: '#e6c8ff' });
+    G.text(c, left <= 0 ? '물리쳤어요!' : `남은 체력 ${left >= 0.1 ? Math.round(left * 100) : (left * 100).toFixed(1)}%`, 364, 44, { align: 'r', valign: 'm', color: '#fff7a8' });
+    G.bar(c, 36, 53, 328, 5, left, ['#fff', bossDef().fx[2], bossDef().fx[3]], { bg: '#200a20' });
+    /* 격투가 고르기 */
     const blink = Math.floor(S.t * 3) % 2;
-    G.text(c, '◀', PX - 46 - blink, FLOOR - 56, { align: 'c', valign: 'm', color: '#fff' });
-    G.text(c, '▶', PX + 46 + blink, FLOOR - 56, { align: 'c', valign: 'm', color: '#fff' });
-    S.hit.push({ x: PX - 60, y: FLOOR - 74, w: 28, h: 36, f: () => swap(-1) });
-    S.hit.push({ x: PX + 32, y: FLOOR - 74, w: 28, h: 36, f: () => swap(1) });
-    const f = fighter();
-    c.fillStyle = 'rgba(6,4,18,.75)'; c.fillRect(6, 54, 132, 50);
-    c.fillStyle = f.color; c.fillRect(6, 54, 2, 50);
-    G.text(c, `${f.name} · ${f.style}`, 12, 63, { valign: 'm', color: f.color, bold: true });
-    G.text(c, `공격력 ×${f.dmg.toFixed(2)}`, 12, 77, { valign: 'm', color: '#fff' });
-    G.text(c, `문장 강타: ${f.special}`, 12, 91, { valign: 'm', color: '#c8c0e8', font: 'Galmuri9', size: 10 });
-    c.fillStyle = 'rgba(6,4,18,.75)'; c.fillRect(G.W - 150, 54, 144, 34);
-    G.text(c, `「${TEXTS.long[S.text].title}」`, G.W - 12, 63, { align: 'r', valign: 'm', color: '#fff' });
-    G.text(c, `${TEXTS.long[S.text].t.length}자 · Enter로 시작`, G.W - 12, 78, { align: 'r', valign: 'm', color: '#e6c8ff' });
-    G.text(c, bossDef().desc, 200, 216, { align: 'c', valign: 'm', color: '#e0d8ff', font: 'Galmuri9', size: 10 });
+    for (const d of [-1, 1]) {
+      const x = X + d * (46 + blink);
+      c.fillStyle = 'rgba(6,4,18,.75)'; c.fillRect(x - 11, SF - 68, 22, 26);
+      G.text(c, d < 0 ? '◀' : '▶', x, SF - 53, { align: 'c', valign: 'm', color: '#fff7a8' });
+      S.hit.push({ x: x - 15, y: SF - 74, w: 30, h: 38, f: () => swap(d) });
+    }
+    S.hit.push({ x: X - 30, y: SF - 112, w: 60, h: 112, f: () => start() });
+    c.fillStyle = 'rgba(6,4,18,.8)'; c.fillRect(6, 70, 92, 86);
+    c.fillStyle = f.color; c.fillRect(6, 70, 2, 86);
+    G.text(c, f.name, 13, 81, { valign: 'm', color: f.color, bold: true });
+    G.text(c, f.style, 92, 81, { align: 'r', valign: 'm', color: '#fff' });
+    G.text(c, `공격력 ×${f.dmg.toFixed(2)}`, 13, 99, { valign: 'm', color: '#fff' });
+    G.text(c, '문장 강타', 13, 121, { valign: 'm', color: '#c8c0e8' });
+    G.text(c, f.special, 13, 139, { valign: 'm', color: '#ffe14a', size: G.textCanvas(f.special, {}).width > 84 ? 10 : 12, font: G.textCanvas(f.special, {}).width > 84 ? 'Galmuri9' : 'Galmuri11' });
+    /* 아래 띠: 고른 글 */
+    const x0 = TEXTS.long[S.text];
+    c.fillStyle = 'rgba(6,4,18,.86)'; c.fillRect(0, 195, G.W, 29);
+    c.fillStyle = bossDef().fx[2]; c.fillRect(0, 195, G.W, 1);
+    G.text(c, `「${x0.title}」`, 6, 210, { valign: 'm', color: '#fff' });
+    G.text(c, `${x0.t.length}자 · 약 ${minutes(x0)}분`, 12 + G.textCanvas(`「${x0.title}」`, {}).width, 210, { valign: 'm', color: '#c8c0e8' });
+    G.big(c, '레이드 시작  Enter', 330, 210, { size: 12, color: blink ? 'gold' : 'white' });
+    S.hit.push({ x: 260, y: 194, w: 140, h: 30, f: () => start() });
   }
   function swap(d) {
     const i = FIGHTER_IDS.indexOf(S.fighter);
@@ -521,7 +687,7 @@ const Raid = (() => {
     if (im) c.drawImage(im, Math.round((w - 448) / 2) - 10, oy);
     c.fillStyle = 'rgba(10,0,20,.15)'; c.fillRect(0, 0, w, h);
     const sh = G.sheets.otar, fs = G.sheets.hanbit;
-    const bx = w - 50, px = 30;
+    const bx = w - 46, px = Math.max(34, w - 156);
     const beat = Math.floor(t * 4);
     const hurt = beat !== pv.last;
     if (hurt) { pv.last = beat; pv.hits++; pv.nums.push({ x: bx - 30 + (pv.hits * 13) % 30, y: fl - 80, t: 0, n: 20 + (pv.hits * 37) % 60 }); }
@@ -529,23 +695,29 @@ const Raid = (() => {
     G.frame(c, sh, (t * 4) % 1 < 0.25 ? 4 : Math.floor(t * 2) % 2, bx, fl);
     G.ellipse(c, px, fl, 20, 3, 'rgba(0,0,0,.45)');
     G.frame(c, fs, [F.PB, F.KA, F.KB, F.PA][pv.hits % 4], px, fl);
+    G.fxFrame(c, 'fx_wind', pv.hits % 5 === 4 ? 'heavy' : 'light', Math.min(3, Math.floor(((t * 4) % 1) * 4.5)), bx - 56 + (pv.hits % 3) * 8, fl - 62 - (pv.hits % 4) * 7);
     pv.nums = pv.nums.filter((n) => n.t < 0.8);
     for (const n of pv.nums) {
       n.t += 1 / 60;
       G.text(c, n.n, n.x, n.y - n.t * 30, { align: 'c', valign: 'm', color: '#fff7a8', alpha: 1 - n.t / 0.8 });
     }
-    G.bar(c, 10, 8, w - 20, 5, 0.62 + Math.sin(t * 0.3) * 0.05, ['#e6c8ff', '#b06aff', '#6a2ad0'], { bg: '#200a20' });
+    G.bar(c, 26, 8, w - 36, 5, 0.62 + Math.sin(t * 0.3) * 0.05, ['#e6c8ff', '#b06aff', '#6a2ad0'], { bg: '#200a20' });
   }
 
   return {
     id: 'raid',
     preview,
     autoPause: true,
+    howto: ['글을 치면 <b>글자마다 보스를 때려요</b>', '<b>금색 낱말</b>을 안 틀리고 치면 급소 공격!', '보스가 기를 모으면 <b class="b">파란 글자</b>를 안 틀리고 쳐서 막아요', '막으면 <b>약점 시간</b>, 피해가 2배예요'],
+    playing() { return !!S && S.phase !== 'select'; },
+    stats() { return S ? S.stats : null; },
+    flyTo() { return S && S.phase === 'fight' ? (S.atk.st === 'windup' ? [S.x + 34, FLOOR - 62] : [BX - 54, FLOOR - 66]) : null; },
     init(o) {
       S = { phase: 'select', t: 0, fighter: 'hanbit', text: 0, hit: [], st: null, wrongT: 0, boss: null, week: null, anim: null, banim: null, atk: { st: 'wait' } };
       S.opts = o;
       if (o.retry && o.last) Object.assign(S, o.last);
       const cur = S;
+      Store.myBest('raid').then((b) => { if (S === cur) { S.best = b; if (S.phase === 'select') renderPanel(); } });
       loadBoss().then(() => { if (S === cur && o.retry && o.last && S.phase === 'select') start(); });
       Sound.music.play(SONGS.lobby, 0);
       renderPanel();
@@ -574,20 +746,28 @@ const Raid = (() => {
       if (S.anim && S.anim.t > 0) { S.anim.t -= dt; if (S.anim.t <= 0 && S.anim.then) S.anim = S.anim.then; }
       if (S.banim && S.banim.t > 0) S.banim.t -= dt;
       if (S.banner && S.banner.t > 0) S.banner.t -= dt;
+      if (S.say && S.say.t > 0) { S.say.t -= dt; S.say.a += dt; }
+      if (S.trail) {
+        /* 달려들고 물러나기 */
+        const d = S.tx - S.x, v = 420 * dt;
+        if (Math.abs(d) > v) { S.x += Math.sign(d) * v; S.trail.push({ x: Math.round(S.x), f: F.WALK, t: 0 }); } else S.x = S.tx;
+        for (const q of S.trail) q.t += dt;
+        S.trail = S.trail.filter((q) => q.t < 0.16);
+      }
       if (S.phase === 'select') return;
       S.phaseT += dt;
       if (S.phase === 'intro') {
         if (!S.rewrapped && S.phaseT > 0.1) {
           S.rewrapped = true;
           const b = lineBox();
-          if (`${Math.round(b.w)}/${b.px}` !== S.box) { layoutLines(); S.maxHp = Math.round(S.totalKeys * 15); S.hp = S.shownHp = S.maxHp; setLine(); Typer.lock(true); renderPanel(); G.fit(); }
+          if (`${Math.round(b.w)}/${b.px}` !== S.box) { layoutLines(); S.maxHp = Math.round(S.totalKeys * HP_PER_KEY); S.hp = S.shownHp = S.maxHp; setLine(); Typer.lock(true); renderPanel(); G.fit(); }
         }
         if (S.phaseT > 2.2) { S.phase = 'fight'; Typer.lock(false); Typer.focus(); Sound.sfx.go(); }
         return;
       }
       if (S.phase === 'win' || S.phase === 'lose' || S.phase === 'timeup') {
         if (S.phase === 'win' && Math.random() < 0.3) G.P.burst(BX + rand(-40, 30), FLOOR - rand(20, 120), { n: 4, cols: bossDef().fx, max: 120 });
-        if (S.phaseT > 3.2 && !S.done) { S.done = true; results(); }
+        if (S.phaseT > 3.8 && !S.done) { S.done = true; results(); }
         return;
       }
       /* 보스 공격 주기 */
@@ -598,15 +778,20 @@ const Raid = (() => {
       const live = S.li === 0 && a.st === 'wait' && a.t >= a.next ? liveKpm() : 0;
       const pace = clamp(live > 0 ? live : S.paceKpm, 45, 400), k = 150 / pace;
       if (a.st === 'wait' && a.t >= a.next) {
-        const dur = [3.4, 3.0, 2.6][S.enrage] * clamp(k, 0.6, 2.5);
-        /* 기를 모으는 동안 평소 빠르기의 75%로 칠 수 있는 글자 수 (이 글의 한 글자당 글쇠 수로 센다) */
-        const need = clamp(Math.floor((pace / 60) * dur / (S.kpg || 2.5) * 0.75), 2, 5);
-        S.atk = { st: 'windup', t: 0, dur, need };
-        S.guard = 0;
-        Sound.sfx.charge();
+        /* 평소 빠르기로 치면 slack배만큼 여유가 남는 글자 수와 시간. 화가 날수록 여유가 줄어든다 */
+        const per = (S.kpg || 2.5) / (pace / 60), slack = [1.75, 1.55, 1.4][S.enrage], base = [6.4, 6, 5.6][S.enrage];
+        const need = clamp(Math.round(base / (per * slack)), 3, 9), line = S.lines[S.li] || '';
+        const rest = [...line.slice(S.st ? S.st.prog : 0)].filter((x) => x !== ' ').length;
+        /* 줄이 거의 끝났으면 다음 줄에서 시작한다 */
+        if (rest >= Math.min(need, 4) || a.t > a.next + 6) {
+          S.atk = { st: 'windup', t: 0, dur: clamp(Math.min(need, Math.max(rest, 1)) * per * slack, 3, 14), need };
+          aimGuard();
+          Sound.sfx.charge(); Sound.sfx.roar();
+          S.tx = PX + 22;
+        }
       } else if (a.st === 'windup' && a.t >= a.dur) bossStrike();
-      else if (a.st === 'strike' && a.t >= 0.8) S.atk = { st: 'wait', t: 0, next: [14, 12, 10][S.enrage] * k + rand(-1, 1) };
-      else if (a.st === 'stagger' && a.t >= 1.2) S.atk = { st: 'wait', t: 0, next: [14, 12, 10][S.enrage] * k + rand(0, 2) };
+      else if (a.st === 'strike' && a.t >= 0.9) S.atk = { st: 'wait', t: 0, next: [11, 10, 8.5][S.enrage] * clamp(k, 0.7, 2) + rand(-1, 1) };
+      else if (a.st === 'stagger' && a.t >= a.dur) { S.atk = { st: 'wait', t: 0, next: [11, 10, 8.5][S.enrage] * clamp(k, 0.7, 2) + rand(0, 2) }; renderPanel(); }
       if (Math.floor(S.t * 2) !== S.lastPanel) {
         S.lastPanel = Math.floor(S.t * 2);
         const el = $('#rd-kpm');
@@ -617,18 +802,21 @@ const Raid = (() => {
       S.hit = [];
       if (S.phase === 'select') { drawSelect(c); return; }
       drawBg(c);
+      drawMotes(c, S.t);
       drawBoss(c);
       drawFighter(c);
       G.P.draw(c);
       drawHud(c);
       if (S.phase === 'intro') {
-        G.big(c, bossDef().name, 200, 86, { size: 24, color: 'purple' });
-        G.text(c, `「${TEXTS.long[S.text].title}」 ${S.lines.length}줄을 끝까지!`, 200, 110, { align: 'c', valign: 'm', color: '#fff' });
-        if (S.phaseT > 1.4) G.big(c, 'FIGHT!', 200, 140, { size: 24, color: 'red' });
+        c.fillStyle = 'rgba(6,4,18,.6)'; c.fillRect(0, 70, G.W, 56);
+        G.big(c, bossDef().name, 200, 88, { size: 24, color: 'purple' });
+        G.text(c, `「${TEXTS.long[S.text].title}」 ${S.lines.length}줄을 끝까지!`, 200, 112, { align: 'c', valign: 'm', color: '#fff' });
+        if (S.phaseT > 1.4) G.big(c, 'FIGHT!', 200, 146, { size: 24, color: 'red' });
       }
-      if (S.phase === 'win') G.big(c, 'BOSS DOWN!', 200, 90, { size: 36, color: 'gold', scale: 1 + Math.max(0, 0.4 - S.phaseT) });
-      if (S.phase === 'lose') G.big(c, 'K.O.', 200, 90, { size: 36, color: 'red' });
-      if (S.phase === 'timeup') G.big(c, '끝까지 버텼다!', 200, 90, { size: 24, color: 'blue' });
+      if (S.phase === 'win') G.big(c, 'BOSS DOWN!', 200, 84, { size: 36, color: 'gold', scale: 1 + Math.max(0, 0.4 - S.phaseT) });
+      if (S.phase === 'lose') G.big(c, 'K.O.', 200, 84, { size: 36, color: 'red' });
+      if (S.phase === 'timeup') G.big(c, '끝까지 버텼다!', 200, 84, { size: 24, color: 'blue' });
+      if (['win', 'lose', 'timeup'].includes(S.phase)) drawShare(c);
     },
     destroy() {
       G.cv.onclick = null;

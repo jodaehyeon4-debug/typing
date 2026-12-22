@@ -10,8 +10,10 @@ const MODES = {
 const TIERS = {
   runner: ['입문', '1단', '2단', '3단', '4단'],
   sing: ['입문', '쉬움', '보통', '어려움', '프로'],
-  fight: ['초급', '중급', '고급'],
+  fight: ['초급', '중급', '고급', '입문'],
 };
+/* 화면에 늘어놓는 차례 (번호는 순위표 이름에 쓰여 바꿀 수 없다) */
+const TIER_ORDER = { fight: [3, 0, 1, 2] };
 const boardId = (m, period, tier) => (tier == null || !TIERS[m] ? `${m}_${period}` : `${m}-${tier}_${period}`);
 const MIN_ACC = 80;
 /* 순위·칭호에 넣는 최소 분량(맞게 친 타수). 낱말 하나만 빨리 치고 끝내는 기록을 막는다 */
@@ -160,17 +162,15 @@ const Store = (() => {
     }
     const { db, doc, getDoc, setDoc, increment, serverTimestamp } = fb;
     if (out.counted) {
-      try {
-        for (const k of ids) {
-          const p = k.split('_')[1];
-          const ref = doc(db, 'boards', k, 'entries', user.pid);
-          const old = await getDoc(ref);
-          if (!old.exists() || r.kpm > (old.data().kpm || 0)) { await setDoc(ref, r); if (!k.includes('-')) out.newBest[p] = true; else out.newTier = true; }
-        }
-      } catch (e) {
-        console.warn('순위 저장 실패', e);
-        out.error = true;
-      }
+      const put = async (k) => {
+        const p = k.split('_')[1];
+        const ref = doc(db, 'boards', k, 'entries', user.pid);
+        const old = await getDoc(ref);
+        if (!old.exists() || r.kpm > (old.data().kpm || 0)) { await setDoc(ref, r); if (!k.includes('-')) out.newBest[p] = true; else out.newTier = true; }
+      };
+      /* 전체 순위를 먼저 쓴다. 난이도별 순위는 새 규칙을 게시하기 전이면 막히는데, 그래도 전체 순위는 남아야 한다 */
+      try { for (const k of ids.filter((x) => !x.includes('-'))) await put(k); } catch (e) { console.warn('순위 저장 실패', e); out.error = true; }
+      if (!out.error) try { for (const k of ids.filter((x) => x.includes('-'))) await put(k); } catch (e) { console.warn('난이도별 순위 저장 실패(firestore.rules를 새로 게시해야 할 수 있음)', e); }
     }
     /* 판 수·평균 정확도(칭호용)는 10초에 한 번만 쓸 수 있다. 막혀도 순위 기록에는 영향이 없으니 알리지 않는다 */
     try {
@@ -340,6 +340,7 @@ const Store = (() => {
       if (!a || a.pid !== me.pid) return [];
       a.tot = titleTally(a.tot, c);
       const got = [];
+      got.quest = questTally(a.tot, c);
       for (const T of TITLES) {
         if (a.ids.includes(T.id)) continue;
         let ok = false;

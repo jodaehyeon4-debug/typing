@@ -118,6 +118,16 @@ const Sound = (() => {
       tone({ type: 'triangle', f: rand(170, 230), f2: 90, dur: 0.018, vol: 0.06, release: 0.02 });
     },
     good(p = 0) { tone({ type: 'square', f: 880 * Math.pow(2, (p % 12) / 12), dur: 0.04, vol: 0.06, release: 0.06 }); },
+    /* 맞게 친 글자마다 한 음씩 올라간다 (배경음악과 어울리는 다섯 음 음계) */
+    letter(i = 0) { const S5 = [0, 3, 5, 7, 10]; tone({ type: 'triangle', f: 440 * Math.pow(2, (S5[i % 5] + 12 * Math.min(2, Math.floor(i / 5))) / 12), dur: 0.05, vol: 0.13, release: 0.09 }); },
+    orb(i = 0) { const S5 = [0, 3, 5, 7, 10]; tone({ type: 'square', f: 880 * Math.pow(2, (S5[i % 5] + 12 * Math.floor(i / 5)) / 12), dur: 0.03, vol: 0.045, release: 0.07 }); },
+    spring() { const t = T(); tone({ t, type: 'square', f: 260, f2: 1040, slide: 0.13, dur: 0.12, vol: 0.12, release: 0.06, filter: { f: 2600 } }); tone({ t, type: 'sine', f: 90, f2: 60, dur: 0.05, vol: 0.25 }); },
+    boost(g = 1) {
+      const t = T();
+      tone({ t, type: 'sawtooth', f: 180 + g * 60, f2: 700 + g * 260, slide: 0.28, dur: 0.3, vol: 0.11, release: 0.1, filter: { f: 900, f2: 5200, dur: 0.3, q: 4 } });
+      noise({ t, f: 500, f2: 5000, q: 1.2, dur: 0.42, vol: 0.18 });
+    },
+    brake() { tone({ type: 'sawtooth', f: 520, f2: 200, slide: 0.18, dur: 0.18, vol: 0.06, filter: { f: 1800 } }); },
     error() {
       tone({ type: 'square', f: 130, dur: 0.11, vol: 0.12, release: 0.04, filter: { f: 900 } });
       tone({ type: 'square', f: 123, dur: 0.11, vol: 0.1, release: 0.04, filter: { f: 900 } });
@@ -128,6 +138,12 @@ const Sound = (() => {
       tone({ t, type: 'sine', f: 160 + power * 20, f2: 42, dur: 0.12 + power * 0.06, vol: 0.45, release: 0.06 });
       tone({ t, type: 'square', f: 90, f2: 40, dur: 0.05, vol: 0.12, release: 0.03, filter: { f: 700 } });
       if (power >= 3) noise({ t: t + 0.02, ft: 'bandpass', f: 900, dur: 0.5, vol: 0.18, rev: 0.6 });
+    },
+    /* 가벼운 한 대: 이어질수록 조금씩 높아진다 */
+    jab(n = 0) {
+      const t = T(), k = Math.min(10, n);
+      noise({ t, ft: 'lowpass', f: 2600 + k * 240, f2: 500, dur: 0.07, vol: 0.2 });
+      tone({ t, type: 'sine', f: 185 + k * 12, f2: 70, dur: 0.07, vol: 0.28, release: 0.04 });
     },
     swing() { noise({ f: 500, f2: 2600, q: 2.2, dur: 0.13, vol: 0.16 }); },
     whoosh() { noise({ f: 300, f2: 3500, q: 1.5, dur: 0.32, vol: 0.2 }); },
@@ -293,32 +309,48 @@ const Sound = (() => {
     onStep(f) { this.listeners.push(f); return () => { this.listeners = this.listeners.filter((x) => x !== f); }; },
   };
 
-  /* 노래 모드: 친 음절마다 부르는 목소리 */
-  function voice(n, dur = 0.32, t) {
+  /* 노래 모드: 친 음절마다 부르는 목소리.
+     친 글자의 모음에 맞는 입 모양(포먼트)으로 부르고, ㅑ·ㅘ 같은 겹홀소리는 미끄러지듯 바뀐다. 첫소리는 짧은 바람·터짐 소리로 흉내 낸다 */
+  const VOWEL = { ㅏ: [860, 1400], ㅓ: [640, 1050], ㅗ: [460, 820], ㅜ: [370, 780], ㅡ: [390, 1450], ㅣ: [310, 2600], ㅐ: [620, 2050], ㅔ: [560, 2100] };
+  const GLIDE = { ㅑ: 'ㅣㅏ', ㅕ: 'ㅣㅓ', ㅛ: 'ㅣㅗ', ㅠ: 'ㅣㅜ', ㅒ: 'ㅣㅐ', ㅖ: 'ㅣㅔ', ㅘ: 'ㅗㅏ', ㅙ: 'ㅗㅐ', ㅚ: 'ㅜㅔ', ㅝ: 'ㅜㅓ', ㅞ: 'ㅜㅔ', ㅟ: 'ㅜㅣ', ㅢ: 'ㅡㅣ' };
+  const HISS = { ㅅ: 5200, ㅆ: 6000, ㅈ: 4200, ㅉ: 4600, ㅊ: 4400, ㅎ: 1800, ㅋ: 2400, ㅌ: 3600, ㅍ: 1400 };
+  const POP = { ㄱ: 1, ㄲ: 1, ㄷ: 1, ㄸ: 1, ㅂ: 1, ㅃ: 1 };
+  function voice(n, dur = 0.32, t, ch = '아', low = false) {
     if (!ensure()) return;
     t = t || T();
-    const f = freq(n);
-    const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.setValueAtTime(f * 0.985, t); osc.frequency.exponentialRampToValueAtTime(f, t + 0.05);
+    const jm = typeof Hangul !== 'undefined' && Hangul.isSyl(ch) ? Hangul.jamo(ch) : ['ㅇ', 'ㅏ'];
+    const g2 = GLIDE[jm[1]], v0 = VOWEL[g2 ? g2[0] : jm[1]] || VOWEL['ㅏ'], v1 = VOWEL[g2 ? g2[1] : jm[1]] || v0;
+    const nasal = 'ㄴㅁㅇ'.includes(jm[2] || '-') || 'ㄴㅁ'.includes(jm[0]);
+    const k = low ? 0.86 : 1.04;
+    const f = freq(n) / (low ? 2 : 1);
+    const on = HISS[jm[0]] ? 0.035 : 0;
+    if (HISS[jm[0]]) noise({ t, f: HISS[jm[0]], q: 1.6, dur: 0.07, vol: 0.05, bus: musicBus });
+    if (POP[jm[0]]) noise({ t, ft: 'lowpass', f: 1500, dur: 0.025, vol: 0.09, bus: musicBus });
+    const t1 = t + on;
+    const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.setValueAtTime(f * 0.97, t1); osc.frequency.exponentialRampToValueAtTime(f, t1 + 0.05);
     const osc2 = ctx.createOscillator(); osc2.type = 'square'; osc2.frequency.value = f; osc2.detune.value = 7;
-    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 5.8; lg.gain.value = f * 0.012; lfo.connect(lg); lg.connect(osc.frequency); lg.connect(osc2.frequency);
+    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 5.8; lg.gain.setValueAtTime(0, t1); lg.gain.linearRampToValueAtTime(f * 0.012, t1 + 0.16); lfo.connect(lg); lg.connect(osc.frequency); lg.connect(osc2.frequency);
     const mix = ctx.createGain(); mix.gain.value = 0.5;
     osc.connect(mix); osc2.connect(mix);
-    const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 780; f1.Q.value = 5;
-    const f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 1250; f2.Q.value = 6;
-    const f3 = ctx.createBiquadFilter(); f3.type = 'lowpass'; f3.frequency.value = 3200;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.5, t + 0.025);
-    g.gain.exponentialRampToValueAtTime(0.32, t + 0.12);
-    g.gain.setValueAtTime(0.32, t + dur);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.18);
-    mix.connect(f1); mix.connect(f2); mix.connect(f3);
-    const fg = ctx.createGain(); fg.gain.value = 0.9; f1.connect(fg); f2.connect(fg);
-    const lg2 = ctx.createGain(); lg2.gain.value = 0.18; f3.connect(lg2);
-    fg.connect(g); lg2.connect(g);
+    g.gain.setValueAtTime(0.0001, t1);
+    g.gain.exponentialRampToValueAtTime(0.5, t1 + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.32, t1 + 0.12);
+    g.gain.setValueAtTime(0.32, t1 + dur);
+    g.gain.exponentialRampToValueAtTime(0.0001, t1 + dur + 0.18);
+    const band = (a, b, q, gain) => {
+      const fl = ctx.createBiquadFilter(); fl.type = 'bandpass'; fl.Q.value = q;
+      fl.frequency.setValueAtTime(a * k, t1); if (a !== b) fl.frequency.exponentialRampToValueAtTime(b * k, t1 + 0.11);
+      const gg = ctx.createGain(); gg.gain.value = gain; mix.connect(fl); fl.connect(gg); gg.connect(g);
+    };
+    band(v0[0], v1[0], 5, 1.0);
+    band(v0[1], v1[1], 7, 0.85);
+    band(nasal ? 280 : 2900, nasal ? 280 : 2900, 4, nasal ? 0.5 : 0.22);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = nasal ? 1600 : 3000;
+    const lg2 = ctx.createGain(); lg2.gain.value = 0.15; mix.connect(lp); lp.connect(lg2); lg2.connect(g);
     g.connect(musicBus);
     const s = ctx.createGain(); s.gain.value = 0.35; g.connect(s); s.connect(revSend);
-    [osc, osc2, lfo].forEach((o) => { o.start(t); o.stop(t + dur + 0.25); });
+    [osc, osc2, lfo].forEach((o) => { o.start(t1); o.stop(t1 + dur + 0.25); });
   }
 
   /* 아나운서 (브라우저 음성 합성, 영어) */

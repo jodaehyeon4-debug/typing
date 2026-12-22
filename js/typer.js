@@ -143,6 +143,8 @@ const Typer = (() => {
     if (!active || !el || held) return;
     if (locked) { if (!composing && el.value) el.value = ''; return; }
     let v = el.value;
+    /* 앞 글을 끝내고 버릇처럼 한 번 더 누른 띄어쓰기는 새 글의 첫 칸으로 치지 않는다 */
+    if (!composing && /^\s/.test(v) && !/^\s/.test(target)) { v = v.replace(/^\s+/, ''); el.value = v; }
     if (!composing && v.length > target.length + (opts.maxExtra || 4)) {
       v = v.slice(0, target.length + (opts.maxExtra || 4));
       el.value = v;
@@ -180,6 +182,8 @@ const Typer = (() => {
   function trySubmit() {
     if (!active || locked || held) return;
     const raw = el.value;
+    /* 아직 아무것도 안 쳤으면 모르는 척한다(줄이 저절로 넘어간 뒤에 누른 Enter·Space) */
+    if (!raw.trim()) return;
     /* 긴 글은 줄 끝을 넘어 Space를 쳐도 다음 줄로 넘어간다 */
     const trim = (opts.keys || []).includes(' ') || (opts.allowErrors && raw.length > target.length);
     const v = trim ? raw.replace(/\s+$/, '') : raw;
@@ -283,6 +287,7 @@ const Typer = (() => {
     get locked() { return locked; },
     get held() { return held; },
     get target() { return target; },
+    get opts() { return opts; },
     get state() { return st; },
     get errors() { return errors; },
     get startedAt() { return startT; },
@@ -293,10 +298,11 @@ const Typer = (() => {
 })();
 
 /* 목표 글자와 입력 상태를 글자 칸 HTML로.
-   overlay: 틀린 칸·조합 중인 칸에 친 글자를 겹쳐 보여 준다(낱말용) */
+   overlay: 틀린 칸·조합 중인 칸에 친 글자를 겹쳐 보여 준다(낱말용)
+   mark(i): 그 칸에 덧붙일 클래스 이름 (금색 낱말·막기 글자처럼 눈에 띄어야 하는 자리) */
 /* 띄어쓰기 없이 길게 이어지면 이만큼마다 줄을 바꿀 수 있게 한다(칸 밖으로 넘치지 않게) */
 const WD_MAX = 12;
-function charsHTML(target, st, overlay = false) {
+function charsHTML(target, st, overlay = false, mark = null) {
   let out = '<span class="wd">';
   const chars = st ? st.chars : [];
   let run = 0;
@@ -306,7 +312,8 @@ function charsHTML(target, st, overlay = false) {
     let shown = c;
     if (overlay && st && (s === 'bad' || s === 'comp') && st.v[i] !== undefined) shown = st.v[i];
     const sp = c === ' ';
-    out += `<span class="ch ${s}${sp ? ' sp' : ''}">${sp && !(overlay && s === 'bad') ? '&nbsp;' : esc(shown)}</span>`;
+    const mk = mark ? mark(i) : '';
+    out += `<span class="ch ${s}${sp ? ' sp' : ''}${mk ? ' ' + mk : ''}">${sp && !(overlay && s === 'bad') ? '&nbsp;' : esc(shown)}</span>`;
     run = sp ? 0 : run + 1;
     if ((sp || run >= WD_MAX) && i < target.length - 1) { out += '</span><span class="wd">'; run = 0; }
   }

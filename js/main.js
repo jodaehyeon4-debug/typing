@@ -143,6 +143,19 @@ const App = (() => {
       if (act === 'logout') logout();
     });
     $('#raid-strip').addEventListener('click', () => startMode('raid'));
+    $('#qs-list').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) startMode(b.dataset.mode); });
+  }
+  /* 오늘의 도전 세 가지와 모은 도장 */
+  function drawQuests(tot) {
+    const now = questNow(tot);
+    $('#qs-list').innerHTML = now.map(({ q, v, done }) => {
+      const m = MODE_LIST.find((x) => x.id === q.m);
+      return `<button class="qs ${done ? 'ok' : ''}" ${m ? `data-mode="${m.id}"` : 'tabindex="-1"'} style="--c:${m ? m.color : '#ffe14a'}">
+        <span>${esc(q.t)}</span><i><u style="width:${Math.round((v / q.n) * 100)}%"></u></i><b>${done ? '완료 ✓' : `${fmt(v)}/${fmt(q.n)}`}</b></button>`;
+    }).join('');
+    const all = now.every((x) => x.done), n = (tot && tot.st) || 0;
+    $('#qs-stamp').innerHTML = all ? `<b>오늘 도장 받았어요!</b> 모두 ${n}개` : n ? `도장 <b>${n}</b>개` : '셋을 다 하면 도장!';
+    $('#quest-strip').classList.toggle('all', all);
   }
 
   function startMode(id) {
@@ -158,6 +171,7 @@ const App = (() => {
     const u = Store.user;
     $('#me-name').textContent = u ? u.name : '';
     $('#me-title').hidden = true;
+    drawQuests(null);
     startPreviews();
     if (Sound.ctx && Sound.ctx.state === 'running' && !Sound.music.playing) Sound.music.play(SONGS.lobby, 0);
     else if (!Sound.music.playing) {
@@ -176,12 +190,14 @@ const App = (() => {
     refreshRaid();
     Promise.all([Store.titlesCached(), Store.achLoad()]).then(([ts, a]) => {
       if (screen !== 'lobby' || Store.user !== u) return;
+      drawQuests(a && a.tot);
       const mine = ts.filter((t) => u && t.pid === u.pid);
       const el = $('#me-title');
       const parts = mine.map((t) => '👑 ' + t.title);
       const T = a && a.sel && TITLE_BY_ID[a.sel];
       if (T) parts.unshift('🏅 ' + T.name);
-      if (parts.length) { el.textContent = parts.join(' · '); el.hidden = false; }
+      /* 셋까지만 달고 나머지는 개수로 (이름이 밀려나지 않게) */
+      if (parts.length) { el.textContent = parts.slice(0, 3).join(' · ') + (parts.length > 3 ? ` 외 ${parts.length - 3}개` : ''); el.title = parts.join(' · '); el.hidden = false; }
       const n = a ? a.ids.length : 0;
       const b = $('[data-act="titles"]');
       if (b) b.textContent = `🏅 칭호 ${n}/${TITLES.length}`;
@@ -200,22 +216,28 @@ const App = (() => {
   }
 
   /* 로비 카드 움직이는 미리보기: 카드 폭에 맞춰 정수 배율(2배·3배)로 또렷하게 */
+  /* 카드 그림 크기: 글과 아래 도움말이 차지하는 높이를 재서, 창 안에 스크롤 없이 다 들어오게 한다 */
   function sizeCards() {
     if (!cards.length) return;
-    const grid = $('#mode-grid');
-    const top = grid.getBoundingClientRect().top;
-    const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
-    const rows = Math.ceil(cards.length / cols);
-    for (const k of cards) {
-      const cw = k.el.clientWidth;
-      const sc = cw >= 660 ? 3 : 2;
-      const w = Math.floor(cw / sc);
-      const availH = (window.innerHeight - top - 40) / rows - 150;
-      const h = clamp(Math.floor(availH / sc), 110, Math.round(w * 0.95));
-      const cv = k.c.canvas;
-      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; k.c.imageSmoothingEnabled = false; }
-      cv.style.width = w * sc + 'px';
-      cv.style.height = h * sc + 'px';
+    const grid = $('#mode-grid'), tip = $('.lobby-tip');
+    /* 처음 잴 때는 스크롤 막대가 폭을 먹고 있을 수 있어서 두 번 잰다 */
+    for (let pass = 0; pass < 2; pass++) {
+      const z = uiZoom(), gs = getComputedStyle(grid), top = grid.getBoundingClientRect().top / z;
+      const rows = Math.ceil(cards.length / gs.gridTemplateColumns.split(' ').length);
+      const text = Math.max(...cards.map((k) => k.el.offsetHeight - k.c.canvas.offsetHeight));
+      const foot = (tip ? tip.offsetHeight + 12 : 0) + 12;
+      const pad = parseFloat(gs.paddingTop) + parseFloat(gs.paddingBottom) + parseFloat(gs.rowGap || 0) * (rows - 1);
+      const availH = (window.innerHeight / z - top - foot - pad) / rows - text;
+      for (const k of cards) {
+        const cw = k.el.clientWidth;
+        const sc = cw >= 660 ? 3 : 2;
+        const w = Math.floor(cw / sc);
+        const h = clamp(Math.floor(availH / sc), 100, Math.round(w * 0.95));
+        const cv = k.c.canvas;
+        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; k.c.imageSmoothingEnabled = false; }
+        cv.style.width = w * sc + 'px';
+        cv.style.height = h * sc + 'px';
+      }
     }
   }
   window.addEventListener('resize', () => { if (screen === 'lobby') sizeCards(); });
@@ -272,7 +294,7 @@ const App = (() => {
     const tiers = TIERS[rankMode];
     const tier = tiers ? (rankTier[rankMode] === undefined ? null : rankTier[rankMode]) : null;
     $('#rank-tier-tabs').innerHTML = tiers
-      ? [`<button class="tab ${tier == null ? 'on' : ''}" data-t="">모든 난이도</button>`, ...tiers.map((n, i) => `<button class="tab ${tier === i ? 'on' : ''}" data-t="${i}">${n}</button>`)].join('')
+      ? [`<button class="tab ${tier == null ? 'on' : ''}" data-t="">모든 난이도</button>`, ...(TIER_ORDER[rankMode] || tiers.map((n, i) => i)).map((i) => `<button class="tab ${tier === i ? 'on' : ''}" data-t="${i}">${tiers[i]}</button>`)].join('')
       : '<span class="tier-none">보스 레이드는 난이도 없이 한 순위표예요</span>';
     const list = $('#rank-list');
     list.innerHTML = '<li class="empty">불러오는 중…</li>';
@@ -338,6 +360,7 @@ const App = (() => {
       <label class="tog"><input type="checkbox" data-k="flash" ${s.flash ? 'checked' : ''}> 번쩍이는 효과</label>
       <label class="tog"><input type="checkbox" data-k="voice" ${s.voice ? 'checked' : ''}> 격투 아나운서 목소리</label>
       <label class="tog"><input type="checkbox" data-k="big" ${s.big ? 'checked' : ''}> 타자 글씨 크게</label>
+      <label class="tog"><input type="checkbox" data-k="kbd" ${s.kbd !== false ? 'checked' : ''}> 글쇠 도우미 (다음에 누를 글쇠와 손가락을 알려 줘요)</label>
       <p class="set-help">번쩍임이 불편하면 '번쩍이는 효과'를 끄세요. 설정은 이 컴퓨터에 저장돼요.</p>
       <div class="modal-btns"><button class="btn btn-hot" data-close>닫기 <kbd>Esc</kbd></button></div>`, (card) => {
       card.oninput = (e) => {
@@ -347,6 +370,7 @@ const App = (() => {
         Settings.set(k, v);
         Sound.applyVolume();
         if (k === 'sfx') Sound.sfx.click();
+        if (k === 'kbd') Coach.layout();
       };
     });
   }

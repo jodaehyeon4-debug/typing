@@ -48,6 +48,8 @@ function weekKey(d = new Date()) {
   const wk = Math.ceil(((t - y0) / 86400000 + 1) / 7);
   return `w${t.getUTCFullYear()}-${String(wk).padStart(2, '0')}`;
 }
+/* 한국 시각으로 오늘 (YYYYMMDD) */
+function dayKey(d = new Date()) { const k = kstDate(d); return `${k.getUTCFullYear()}${String(k.getUTCMonth() + 1).padStart(2, '0')}${String(k.getUTCDate()).padStart(2, '0')}`; }
 function prevWeekKey() { return weekKey(new Date(Date.now() - 7 * 86400000)); }
 function monthKey(d = new Date()) { const k = kstDate(d); return `m${k.getUTCFullYear()}-${String(k.getUTCMonth() + 1).padStart(2, '0')}`; }
 
@@ -90,3 +92,15 @@ const Settings = {
   get(k) { return this.d[k]; },
   set(k, v) { this.d[k] = v; LS.set('settings', this.d); document.body.classList.toggle('big-text', !!this.d.big); },
 };
+
+/* 교실 TV·큰 모니터에서는 글씨와 칸을 통째로 키운다. 크롬북 창(1366×657)을 1로 본다.
+   스타일은 --z, 무대와 옆자리 도우미는 uiZoom()으로 같은 값을 쓴다 */
+function uiZoom() {
+  const m = Math.min(window.innerWidth / 1366, window.innerHeight / 657);
+  return m >= 1.3 ? Math.min(2.5, Math.floor(m * 20) / 20) : 1;
+}
+{
+  const set = () => document.documentElement.style.setProperty('--z', uiZoom());
+  set();
+  window.addEventListener('resize', set);
+}

@@ -1,4 +1,4 @@
-/* 모아 모으는 칭호 50개. 한 번 얻으면 계속 가지고, 하나를 골라 이름 옆에 달 수 있다.
+/* 모으는 칭호. 한 번 얻으면 계속 가지고, 하나를 골라 이름 옆에 달 수 있다.
    c: 이번 판(mode, tier, kpm, acc, keys, a=모드별 기록, ok=순위 조건 충족) · t: 지금까지 쌓인 기록 */
 'use strict';
 const bits = (n) => { let k = 0; while (n) { k += n & 1; n >>= 1; } return k; };
@@ -21,6 +21,9 @@ const TITLES = [
   { id: 'd3', name: '사흘 연속', desc: '3일 연속 한 판 이상', r: 1, ok: (c, t) => t.streak >= 3, prog: (t) => [t.streak, 3] },
   { id: 'd7', name: '일주일 개근', desc: '7일 연속 한 판 이상', r: 3, ok: (c, t) => t.streak >= 7, prog: (t) => [t.streak, 7] },
   { id: 'd10', name: '열흘의 노력', desc: '서로 다른 날 10일 동안 하기', r: 2, ok: (c, t) => t.days >= 10, prog: (t) => [t.days, 10] },
+  { id: 'st1', name: '오늘의 도전자', desc: '오늘의 도전 세 가지를 하루에 모두 마치기', r: 1, ok: (c, t) => t.st >= 1, prog: (t) => [t.st, 1] },
+  { id: 'st5', name: '도장 수집가', desc: '오늘의 도전 도장 5개 모으기', r: 2, ok: (c, t) => t.st >= 5, prog: (t) => [t.st, 5] },
+  { id: 'st20', name: '도전 챔피언', desc: '오늘의 도전 도장 20개 모으기', r: 3, ok: (c, t) => t.st >= 20, prog: (t) => [t.st, 20] },
   { id: 'c50', name: '콤보 50', desc: '한 판 최고 콤보 50', r: 2, ok: (c) => (c.a.maxCombo || 0) >= 50 },
   { id: 'c100', name: '콤보 100', desc: '한 판 최고 콤보 100', r: 3, ok: (c) => (c.a.maxCombo || 0) >= 100 },
   /* 낱말 러너 */
@@ -64,15 +67,14 @@ const TITLE_RANK = ['', '동', '은', '금'];
 
 /* 이번 판으로 쌓인 기록을 고친다 */
 function titleTally(t, c) {
-  t = Object.assign({ plays: 0, keys: 0, m: {}, day: '', streak: 0, days: 0, coins: 0, raidWins: 0, raidDmg: 0, bosses: 0, songs: 0, fWins: 0, fighters: 0 }, t || {});
+  t = Object.assign({ plays: 0, keys: 0, m: {}, day: '', streak: 0, days: 0, coins: 0, raidWins: 0, raidDmg: 0, bosses: 0, songs: 0, fWins: 0, fighters: 0, st: 0 }, t || {});
   t.m = Object.assign({}, t.m);
   t.plays++;
   t.keys += Math.max(0, Math.round(((c.keys || 0) * (c.acc || 0)) / 100));
   t.m[c.mode] = (t.m[c.mode] || 0) + 1;
-  const k = kstDate(new Date()), today = `${k.getUTCFullYear()}${String(k.getUTCMonth() + 1).padStart(2, '0')}${String(k.getUTCDate()).padStart(2, '0')}`;
+  const today = dayKey();
   if (t.day !== today) {
-    const y = kstDate(new Date(Date.now() - 86400000));
-    const yest = `${y.getUTCFullYear()}${String(y.getUTCMonth() + 1).padStart(2, '0')}${String(y.getUTCDate()).padStart(2, '0')}`;
+    const yest = dayKey(new Date(Date.now() - 86400000));
     t.streak = t.day === yest ? t.streak + 1 : 1;
     t.days++;
     t.day = today;

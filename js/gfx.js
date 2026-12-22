@@ -45,7 +45,8 @@ const G = (() => {
     const panel = $('#type-panel');
     if (!box || !cv) return;
     const vw = document.documentElement.clientWidth || window.innerWidth, vh = window.innerHeight;
-    const panelH = panel && panel.offsetHeight ? panel.offsetHeight + 22 : 200;
+    const z = uiZoom();
+    const panelH = panel && panel.offsetHeight ? panel.offsetHeight * z + 22 : 200 * z;
     const availW = vw - 16, availH = vh - panelH - 16;
     let s = Math.min(availW / W, availH / H);
     const si = Math.floor(s);
@@ -60,11 +61,12 @@ const G = (() => {
     box.style.width = w + 'px';
     box.style.height = hh + 'px';
     document.documentElement.style.setProperty('--s', s);
-    if (!fromPanel) document.documentElement.style.setProperty('--fs', s >= 2.9 ? 3 : 2);
+    if (!fromPanel) document.documentElement.style.setProperty('--fs', s >= 2.9 && z === 1 ? 3 : 2);
     document.documentElement.style.setProperty('--stage-w', w + 'px');
     const hud = $('#stage-hud');
     if (hud) hud.style.transform = `scale(${s})`;
     present();
+    window.dispatchEvent(new Event('stagefit')); /* 옆자리 도우미가 자리를 다시 잡는다 */
   }
 
   function load(list, onProgress) {
@@ -238,6 +240,25 @@ const G = (() => {
     for (let i = 0; i < parts.length; i++) { c.drawImage(parts[i], cx, Math.round(Y)); cx += adv[i]; }
     c.restore();
   }
+  /* 글자마다 색이 다른 낱말: list = [[글자, 색], …]. 무대 위 말풍선에서 친 만큼 색을 바꿔 보여 준다 */
+  function lettersWidth(list, o = {}) {
+    let w = 0;
+    for (const [ch] of list) { const t = textCanvas(ch, Object.assign({}, o, { color: '#fff' })); w += t.width - 2 - 2 * (t.ox - 1); }
+    return w;
+  }
+  function letters(c, list, x, y, o = {}) {
+    const total = lettersWidth(list, o);
+    let cx = Math.round(o.align === 'c' ? x - total / 2 : o.align === 'r' ? x - total : x);
+    const pos = [];
+    for (const [ch, col] of list) {
+      const t = textCanvas(ch, Object.assign({}, o, { color: col }));
+      const adv = t.width - 2 - 2 * (t.ox - 1);
+      c.drawImage(t, cx - t.ox + 1, Math.round(y - t.height / 2));
+      pos.push([cx, adv]);
+      cx += adv;
+    }
+    return pos;
+  }
   /* 오락실 큰 글씨 */
   const BIG = {
     gold: ['#fff7c2', '#ffe14a', '#ffb000', '#ff7a00'],
@@ -304,6 +325,26 @@ const G = (() => {
     if (o.ticks) { c.fillStyle = 'rgba(0,0,0,.35)'; for (let i = o.ticks; i < w; i += o.ticks) c.fillRect(x + i, y, 1, h); }
   }
 
+  /* ===== 이펙트 시트 =====
+     elem: 원소 폭발(128칸, 줄 = 바람·얼음·바위·번개)
+     fx_*: 색마다 한 장(125칸, 줄 = 작은 불꽃·큰 불꽃·기운·땅울림) */
+  const FXROW = { light: 0, heavy: 1, aura: 2, shock: 3, wind: 0, ice: 1, rock: 2, elec: 3 };
+  /* 칸 안에서 기준이 되는 높이: 폭발은 가운데, 기운·땅울림·바위는 땅에 닿는 줄 */
+  const FXBASE = { aura: 118, shock: 113, rock: 112 };
+  function fxFrame(c, sheet, row, f, x, y, o = {}) {
+    const im = img[sheet];
+    if (!im) return;
+    const n = sheet === 'elem' ? 128 : 125;
+    const by = FXBASE[row] == null ? n >> 1 : FXBASE[row];
+    const X = Math.round(x), Y = Math.round(y) - by;
+    c.save();
+    if (o.alpha != null) c.globalAlpha = o.alpha;
+    if (o.comp) c.globalCompositeOperation = o.comp;
+    if (o.flip) { c.translate(X, 0); c.scale(-1, 1); c.drawImage(im, f * n, FXROW[row] * n, n, n, -(n >> 1), Y, n, n); }
+    else c.drawImage(im, f * n, FXROW[row] * n, n, n, X - (n >> 1), Y, n, n);
+    c.restore();
+  }
+
   /* ===== 파티클 ===== */
   const parts = [];
   const P = {
@@ -322,6 +363,8 @@ const G = (() => {
       P.add({ x, y, type: 'ringx', life: 0.22 + power * 0.05, r: 4, r2: 16 + power * 8, col: cols ? cols[1] : '#ffe14a' });
       P.burst(x, y, { n: 8 + power * 6, cols, max: 160 + power * 70 });
     },
+    /* 이펙트 시트 한 줄을 네 장 차례로 */
+    fx(sheet, row, x, y, o = {}) { P.add({ x, y, type: 'spr', sheet, row, life: o.life || 0.3, flip: o.flip, comp: o.comp, alpha: o.alpha, vx: o.vx || 0, vy: o.vy || 0 }); },
     num(x, y, str, o = {}) { P.add({ x, y, type: 'text', str: String(str), vy: o.vy || -40, g: o.g == null ? 60 : o.g, life: o.life || 0.9, o }); },
     clear() { parts.length = 0; },
     update(dt) {
@@ -359,7 +402,8 @@ const G = (() => {
           const sc = p.o.pop ? (k < 0.12 ? lerp(1.8, 1, k / 0.12) : 1) : 1;
           if (p.o.big) big(c, p.str, p.x, p.y, Object.assign({}, o, { scale: sc }));
           else text(c, p.str, p.x, p.y, Object.assign({}, o, { scale: sc }));
-        } else if (p.type === 'fn') p.fn(c, p, k);
+        } else if (p.type === 'spr') fxFrame(c, p.sheet, p.row, Math.min(3, Math.floor(k * 4)), p.x, p.y, p);
+        else if (p.type === 'fn') p.fn(c, p, k);
       }
     },
     get list() { return parts; },
@@ -383,6 +427,12 @@ const G = (() => {
   function drawFlash(c) {
     if (fx.flash > 0.01) { c.save(); c.globalAlpha = Math.min(1, fx.flash); c.fillStyle = fx.flashColor; c.fillRect(0, 0, W, H); c.restore(); }
   }
+  /* 양끝이 이어지는 그림을 그대로 이어 붙인다 */
+  function tileX(c, im, offX, y = 0) {
+    if (!im) return;
+    const w = im.width;
+    for (let x = -Math.round(((offX % w) + w) % w); x < W; x += w) c.drawImage(im, x, y);
+  }
   /* 배경을 좌우 뒤집어 이어 붙여 끝없이 흐르게 */
   function tileMirror(c, im, offX, y = 0, h) {
     if (!im) return;
@@ -398,8 +448,8 @@ const G = (() => {
   }
 
   return {
-    W, H, init, fit, present, load, img, sheets, defSheet, frame, silhouette, text, textCanvas, num, big, BIG,
-    px, line, ring, disc, ellipse, bar, P, shake, flash, hitstop, slowmo, stepFx, shakeOffset, drawFlash, fx, tileMirror,
+    W, H, init, fit, present, load, img, sheets, defSheet, frame, silhouette, text, textCanvas, num, letters, lettersWidth, big, BIG, fxFrame,
+    px, line, ring, disc, ellipse, bar, P, shake, flash, hitstop, slowmo, stepFx, shakeOffset, drawFlash, fx, tileMirror, tileX,
     get ctx() { return ctx; }, get cv() { return cv; },
   };
 })();

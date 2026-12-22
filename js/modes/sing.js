@@ -1,10 +1,34 @@
-/* 노래 무대: 짧은 글을 칠 때마다 가수가 한 음절씩 노래한다. 박자에 맞춰 칠수록 관객이 달아오른다 */
+/* 노래 무대: 짧은 글을 칠 때마다 가수가 한 음절씩 노래하고 춤춘다. 박자에 맞춰 칠수록 관객이 달아오른다
+   위쪽 노래 막대의 하얀 줄(안내 줄)은 느린 학생은 기다려 주고, 빠른 학생은 따라간다
+   15콤보에 백댄서가 나오고, 30콤보부터 피버(점수 2배) */
 'use strict';
 const Sing = (() => {
-  const FLOOR = 191;
+  const FLOOR = 171;
   const SX = 200;
-  const LANE = { x: 40, y: 8, w: 320, h: 40 };
+  const LANE = { x: 12, y: 5, w: 376, h: 54 };
+  const DANCER_AT = 15, FEVER_AT = 30;
   let S = null;
+
+  /* 춤 동작 번호: 0~7은 노래 시트(haram), 8~15는 춤 시트(haram_b)
+     0·1 서기, 2 노래, 3 높은음, 4·5 포즈, 6 점프, 7 인사 / 8 왼발 스텝, 9 오른발 스텝, 10 두 손 마이크, 11 윙크 브이, 12 턴, 13 마이크 내밀기, 14 머리 위 박수, 15 힘찬 고음 */
+  const STEP = { pop: [8, 0, 9, 1, 8, 0, 9, 14], ballad: [0, 8, 0, 1, 9, 1, 10, 10], hiphop: [8, 1, 9, 0, 8, 1, 13, 13], gugak: [0, 10, 1, 10, 8, 0, 9, 1] };
+  const SINGP = { pop: [2, 8, 2, 9], ballad: [2, 10, 2, 10], hiphop: [8, 2, 9, 2], gugak: [10, 2, 10, 2] };
+  const ENDP = [11, 13, 14, 5, 15, 4];
+  /* 고른 빠르기로 3분 안팎에 끝나게 소절 수를 맞춘다 (느린 학생이 지치지 않게, 적어도 두 소절) */
+  const SONG_MIN = 3.1, lineCache = {};
+  function songLines() {
+    const key = S.song + '/' + S.level;
+    if (!lineCache[key]) {
+      const all = SING_SONGS[S.song].lines, max = SING_LEVELS[S.level].kpm * SONG_MIN;
+      let n = 0, sum = 0;
+      while (n < all.length && (n < 2 || sum + Hangul.keysOf(all[n]) <= max)) sum += Hangul.keysOf(all[n++]);
+      lineCache[key] = all.slice(0, n);
+    }
+    return lineCache[key];
+  }
+  const songMin = () => songLines().reduce((a, l) => a + Hangul.keysOf(l), 0) / SING_LEVELS[S.level].kpm;
+  function pose(c, id, f, x, y, o) { G.frame(c, G.sheets[f < 8 ? id : id + '_b'], f % 8, x, y, o); }
+  function setPose(f, t, next) { S.pose = { f, t, next }; }
 
   /* ---------- 고르기 ---------- */
   function renderPanel() {
@@ -14,7 +38,7 @@ const Sing = (() => {
       p.innerHTML = `<div class="sg-pick">
         <div class="sg-songs">${SING_SONGS.map((s, i) => `<button class="sg-song ${i === S.song ? 'on' : ''}" data-song="${i}" style="--sc:${s.color}">
           <span class="sg-sub">${esc(s.sub)} · ${{ pop: '팝', ballad: '발라드', hiphop: '랩', gugak: '국악' }[s.style]}</span><span class="sg-title">${esc(s.title)}</span></button>`).join('')}</div>
-        <div class="sg-levels">${SING_LEVELS.map((l, i) => `<button class="sg-lv ${i === S.level ? 'on' : ''}" data-lv="${i}"><kbd>${i + 1}</kbd> ${l.name}<small>${l.kpm}타</small></button>`).join('')}</div>
+        <div class="sg-levels">${SING_LEVELS.map((l, i) => `<button class="sg-lv ${i === S.level ? 'on' : ''}" data-lv="${i}"><kbd>${i + 1}</kbd> ${l.name}<small>${l.kpm}타</small>${i === recommended() ? '<em>추천</em>' : ''}</button>`).join('')}</div>
       </div>
       <div class="tp-hint"><kbd>↑</kbd><kbd>↓</kbd> 노래 · <kbd>←</kbd><kbd>→</kbd> 가수 · <kbd>1</kbd>~<kbd>${SING_LEVELS.length}</kbd> 빠르기 · <kbd>Enter</kbd> 무대 시작 · <kbd>Esc</kbd> 나가기</div>`;
       p.onclick = (e) => {
@@ -28,14 +52,19 @@ const Sing = (() => {
     }
     p.onclick = () => Typer.focus();
     const song = SING_SONGS[S.song];
-    const line = song.lines[S.li];
-    const next = song.lines[S.li + 1];
+    const lines = songLines(), line = lines[S.li], next = lines[S.li + 1];
     p.innerHTML = `<div class="sg-play" style="--sc:${song.color}">
       <div class="sg-line ${S.wrongT > 0 ? 'shake' : ''}">${line ? charsHTML(line, S.st) : ''}</div>
       <div class="sg-typed">${line ? typedHTML(line, S.st) : ''}</div>
-      <div class="sg-next"><span class="sg-count">${Math.min(S.li + 1, song.lines.length)}<small>/${song.lines.length}</small></span>${next ? '다음 ▸ ' + esc(next) : '마지막 소절이에요!'}</div>
+      <div class="sg-next"><span class="sg-count">${Math.min(S.li + 1, lines.length)}<small>/${lines.length}</small></span>${next ? '다음 ▸ ' + esc(next) : '마지막 소절이에요!'}</div>
     </div>
-    <div class="tp-hint">노랫말을 끝까지 치면 다음 소절로 넘어가요 · 위쪽 음표 막대의 하얀 줄과 함께 치면 PERFECT · <kbd>Esc</kbd> 멈춤</div>`;
+    <div class="tp-hint">노랫말을 끝까지 치면 다음 소절로 넘어가요 · 노래 막대의 하얀 줄과 함께 치면 PERFECT · <kbd>Esc</kbd> 멈춤</div>`;
+  }
+  /* 내 최고 기록에 맞는 빠르기 */
+  function recommended() {
+    let r = 0;
+    if (S.best) SING_LEVELS.forEach((l, i) => { if (S.best * 0.85 >= l.kpm) r = i; });
+    return r;
   }
 
   function start() {
@@ -50,7 +79,7 @@ const Sing = (() => {
     S.crowd = 50; S.crowdMax = 50;
     S.counts = { PERFECT: 0, GREAT: 0, FAST: 0, GOOD: 0, LATE: 0 };
     S.syl = 0;
-    S.fever = false;
+    S.fever = false; S.dancers = 0; S.dancerOn = false; S.pose = null; S.led = [];
     S.backing = Melody.backing(song);
     Sound.music.play({ bpm: S.backing.bpm, tracks: S.backing.tracks }, 0);
     S.unsub = Sound.music.onStep((st, at) => onStep(st, at));
@@ -58,6 +87,7 @@ const Sing = (() => {
     Typer.lock(true);
     renderPanel();
     G.fit();
+    Coach.refresh();
   }
 
   function onStep(st, at) {
@@ -67,7 +97,7 @@ const Sing = (() => {
 
   function setLine() {
     const song = SING_SONGS[S.song];
-    const line = song.lines[S.li];
+    const line = songLines()[S.li];
     if (!line) return;
     const notes = Melody.line(song, line, S.li);
     S.notes = notes;
@@ -79,6 +109,12 @@ const Sing = (() => {
     let acc = 0;
     for (const ch of line) { acc += Hangul.keysOf(ch); S.cum.push(acc); }
     S.totalKeys = acc;
+    /* 노래 막대에서 글자마다 차지하는 자리: 음절은 한 칸, 띄어쓰기·문장 부호는 반 칸 */
+    const wt = [...line].map((ch) => (Hangul.isSyl(ch) ? 1 : 0.45));
+    const sum = wt.reduce((a, b) => a + b, 0), cw = Math.min(15, (LANE.w - 12) / sum);
+    let lx = LANE.x + (LANE.w - cw * sum) / 2;
+    S.cell = wt.map((w) => { const q = [lx, w * cw]; lx += w * cw; return q; });
+    S.lo = Math.min(...notes) - 1; S.hi = Math.max(...notes) + 1;
     S.dur = acc / (SING_LEVELS[S.level].kpm / 60);
     S.wipeStart = S.t + 60 / song.bpm;
     S.lit = new Array(line.length).fill(0);
@@ -94,7 +130,7 @@ const Sing = (() => {
         S.fever = false;
         crowd(-3);
         if (S.notes.length) Sound.voice(S.notes[0] - 1, 0.12);
-        S.pose = { f: 0, t: 0.2 };
+        setPose(0, 0.2);
       },
       complete(res) { lineDone(res); },
     }));
@@ -104,15 +140,25 @@ const Sing = (() => {
   function crowd(d) { S.crowd = clamp(S.crowd + d, 0, 100); S.crowdMax = Math.max(S.crowdMax, S.crowd); }
 
   /* 안내 줄은 학생이 칠 다음 글자보다 1.5초 넘게 앞서 가지 않고 기다린다.
-     느린 학생도 안내 줄을 따라 칠 수 있고, 줄이 멀리 달아나 모두 LATE가 되지 않는다 */
-  const LEAD_MAX = 1.5;
+     반대로 학생이 1.1초 넘게 앞서면 안내 줄이 따라온다. 느려도 빨라도 노래와 함께 칠 수 있다 */
+  const LEAD_MAX = 1.5, AHEAD_MAX = 1.1;
   function catchUp() {
     if (!S.st || !S.totalKeys || S.t < S.wipeStart) return;
     const p = S.st.prog;
     if (p >= S.cum.length) return;
     const due = S.wipeStart + S.dur * (S.cum[p] / S.totalKeys);
     if (S.t - due > LEAD_MAX) S.wipeStart += S.t - due - LEAD_MAX;
+    else if (due - S.t > AHEAD_MAX) S.wipeStart -= (due - S.t - AHEAD_MAX) * 0.2;
   }
+  /* 안내 줄이 지금 노래 막대의 어디에 있는지 */
+  function guideX() {
+    const k = clamp((S.t - S.wipeStart) / S.dur, 0, 1) * S.totalKeys;
+    let i = 0;
+    while (i < S.cum.length - 1 && S.cum[i] < k) i++;
+    const a = i ? S.cum[i - 1] : 0, [x, w] = S.cell[i];
+    return x + w * clamp((k - a) / Math.max(1, S.cum[i] - a), 0, 1);
+  }
+  const barY = (si) => LANE.y + LANE.h - 9 - Math.round(((S.notes[si] - S.lo) / Math.max(1, S.hi - S.lo)) * (LANE.h - 26));
 
   function chordAt(t) {
     const m = Sound.music;
@@ -126,7 +172,7 @@ const Sing = (() => {
     const te = S.wipeStart + S.dur * (S.cum[i] / S.totalKeys);
     const diff = S.t - te;
     let r;
-    if (diff < -1.2) r = 'FAST';
+    if (diff < -1.6) r = 'FAST';
     else if (diff <= 0.45) r = 'PERFECT';
     else if (diff <= 1.0) r = 'GREAT';
     else if (diff <= 2.0) r = 'GOOD';
@@ -137,25 +183,41 @@ const Sing = (() => {
     S.counts[r]++;
     S.lineRates.push(r);
     if (r === 'LATE') { S.stats.miss(); crowd(-1); } else S.stats.hit();
-    crowd(r === 'PERFECT' ? 2 : r === 'GREAT' || r === 'FAST' ? 1 : 0);
-    if (!S.fever && S.stats.combo >= 30) { S.fever = true; Sound.sfx.cheer(1.2, 0.2); G.flash('#fff', 0.4, 4); G.P.num(SX, 70, 'FEVER!', { big: true, size: 24, color: 'pink', vy: -10, g: 0, life: 1.4, pop: true }); }
+    crowd(r === 'PERFECT' || r === 'FAST' ? 2 : r === 'GREAT' ? 1 : 0);
+    if (!S.dancerOn && S.stats.combo >= DANCER_AT) {
+      S.dancerOn = true; Sound.sfx.whoosh(); Sound.sfx.cheer(0.9, 0.14);
+      G.P.num(SX, 78, '백댄서 등장!', { big: true, size: 12, color: 'blue', vy: -8, g: 0, life: 1.4, pop: true });
+    }
+    if (!S.fever && S.stats.combo >= FEVER_AT) {
+      S.fever = true; Sound.sfx.cheer(1.2, 0.2); G.flash('#fff', 0.4, 4); pyro();
+      G.P.num(SX, 78, 'FEVER! 점수 2배', { big: true, size: 24, color: 'pink', vy: -10, g: 0, life: 1.4, pop: true });
+    }
     Sound.music.intensity = S.fever ? 2 : S.crowd >= 70 ? 1 : 0;
-    const pts = { PERFECT: 100, GREAT: 70, FAST: 70, GOOD: 40, LATE: 10 }[r];
-    S.stats.score += Math.round(pts * (S.fever ? 2 : 1) * (1 + Math.min(1, S.stats.combo / 50)));
+    const pts = { PERFECT: 100, GREAT: 70, FAST: 90, GOOD: 40, LATE: 10 }[r];
+    S.stats.score += Math.round(pts * (S.fever ? 2 : 1) * (1 + Math.min(1, S.stats.combo / 50)) * (1 + S.level * 0.25));
     /* 노래: 다음 16분음표에 맞춰, 지금 화음에 어울리게 */
     const m = Sound.music;
     const t = m.playing ? m.nextGrid(1) : Sound.now();
     let note = S.notes[si];
     note = Melody.fit(note, chordAt(t));
     const dur = Math.min(0.5, (m.stepDur || 0.15) * 3);
-    Sound.voice(note, dur, t);
+    Sound.voice(note, dur, t, ch, S.singer === 'doyun');
+    const song = SING_SONGS[S.song];
     const high = note >= S.notes.reduce((a, b) => Math.max(a, b), 0) - 1;
-    S.pose = { f: high ? 3 : 2, t: high ? 0.35 : 0.22 };
-    /* 음표가 마이크에서 날아오른다 */
-    const nx = SX + 14, ny = FLOOR - 78;
-    G.P.add({ type: 'fn', x: nx, y: ny, vx: rand(10, 40), vy: rand(-50, -30), life: 1.2, col: SING_SONGS[S.song].color, fn: drawNote });
-    if (r === 'PERFECT') G.P.burst(nx, ny, { n: 4, cols: ['#fff', SING_SONGS[S.song].color], max: 60 });
+    setPose(high ? (S.syl % 2 ? 15 : 3) : SINGP[song.style][S.syl % 4], high ? 0.42 : 0.3);
+    /* 음표가 마이크에서 노래 막대의 제자리로 날아가 꽂힌다 */
+    const [bx, bw] = S.cell[i], nx = SX + 10, ny = FLOOR - 76, tx = bx + bw / 2, ty = barY(si) + 2;
+    G.P.add({ type: 'fn', x: nx, y: ny, life: 0.34, col: song.color, fn(c, p, k) { drawNote(c, { x: lerp(nx, tx, k) + Math.sin(k * Math.PI) * 14, y: lerp(ny, ty, k * k), col: song.color }, 0); } });
+    Play.after(0.32, () => { if (S) G.P.burst(tx, ty, { n: r === 'PERFECT' ? 6 : 3, cols: ['#fff', song.color], max: 60, life: 0.3 }); });
+    /* 무대 전광판에 친 음절이 크게 뜬다 (왼쪽·오른쪽 번갈아) */
+    S.led.push({ ch, t: 0, side: S.syl % 2 ? 1 : -1, r });
+    if (S.led.length > 4) S.led.shift();
     S.pop = { r, t: 0.5 };
+  }
+  /* 무대 양옆 불기둥 */
+  function pyro() {
+    for (const x of [58, 342]) { G.P.fx('elem', 'rock', x, FLOOR - 2, { life: 0.5 }); G.P.fx('fx_rock', 'light', x, FLOOR - 40, { life: 0.35 }); }
+    Sound.noise({ ft: 'lowpass', f: 1800, f2: 200, dur: 0.5, vol: 0.2, rev: 0.4 });
   }
 
   function drawNote(c, p, k) {
@@ -173,15 +235,16 @@ const Sing = (() => {
 
   function lineDone(res) {
     S.stats.add(res);
-    const song = SING_SONGS[S.song];
     const perfect = S.lineErr === 0 && S.lineRates.every((r) => r === 'PERFECT' || r === 'GREAT' || r === 'FAST');
     const word = S.lineErr === 0 ? (perfect ? 'BRAVO!' : 'NICE!') : S.lineErr <= 2 ? 'GOOD' : '힘내요!';
     G.P.num(SX, 96, word, { big: true, size: 24, color: perfect ? 'gold' : S.lineErr === 0 ? 'pink' : 'white', vy: -14, g: 0, life: 1.1, pop: true });
     if (S.lineErr === 0) { Sound.sfx.cheer(perfect ? 1.4 : 0.9, perfect ? 0.2 : 0.13); crowd(perfect ? 6 : 3); }
-    S.pose = { f: S.li % 2 ? 5 : 4, t: 0.8 };
+    if (perfect) pyro();
+    /* 한 바퀴 돌고 포즈 */
+    setPose(12, 0.17, { f: ENDP[S.li % ENDP.length], t: 0.9 });
     for (let i = 0; i < (perfect ? 30 : 12); i++) confetti();
     S.li++;
-    if (S.li >= song.lines.length) { outro(); return; }
+    if (S.li >= songLines().length) { outro(); return; }
     setLine();
     renderPanel();
   }
@@ -198,7 +261,8 @@ const Sing = (() => {
     Sound.music.stop();
     Sound.sfx.fanfare();
     Sound.sfx.cheer(2.4, 0.22);
-    S.pose = { f: 7, t: 99 };
+    setPose(11, 1.3, { f: 7, t: 99 });
+    pyro(); Play.after(0.7, pyro);
     G.flash('#fff', 0.5, 3);
   }
 
@@ -206,7 +270,8 @@ const Sing = (() => {
     const st = S.stats;
     const n = Math.max(1, S.syl);
     const timing = ((S.counts.PERFECT + (S.counts.GREAT + S.counts.FAST) * 0.85 + S.counts.GOOD * 0.5 + S.counts.LATE * 0.2) / n) * 100;
-    if (S.counts.FAST > n * 0.6) S.tip = '노래보다 훨씬 빨라요! 다음엔 한 단계 높은 빠르기로 도전해 보세요.';
+    const up = SING_LEVELS[S.level + 1];
+    if (up && st.kpm >= up.kpm * 0.9 && st.acc >= 90) S.tip = `손이 노래보다 빨라요! 다음에는 '${up.name}'(${up.kpm}타) 빠르기로 도전해 봐요.`;
     else if (S.level > 0 && S.counts.GOOD + S.counts.LATE > n * 0.6) S.tip = '노래가 조금 빨랐어요. 한 단계 낮은 빠르기로 하면 PERFECT가 늘어나요.';
     const score100 = st.acc * 0.5 + timing * 0.5;
     const song = SING_SONGS[S.song];
@@ -223,21 +288,43 @@ const Sing = (() => {
   }
 
   /* ---------- 그리기 ---------- */
-  function drawStage(c, t, w, h, oy = 0) {
+  /* 무대: 전광판(막대·친 음절), 조명 */
+  function drawStage(c, t, oy = 0) {
     const im = G.img.concert;
-    if (im) c.drawImage(im, Math.round(-24 + Math.sin(t * 0.2) * 8), oy);
-    const col = S && S.phase !== 'select' ? SING_SONGS[S.song].color : '#ff6fae';
+    const ox = Math.round(-24 + Math.sin(t * 0.2) * 8);
+    if (im) c.drawImage(im, ox, oy);
+    const playing = S && S.phase !== 'select';
+    const col = playing ? SING_SONGS[S.song].color : '#ff6fae';
     const beat = Sound.music.playing ? Sound.music.beat() : { phase: (t * 2) % 1, n: Math.floor(t * 2) };
     const pulse = Math.max(0, 1 - beat.phase * 3);
+    /* 전광판 (그림 속 큰 화면 자리) */
+    const lx = ox + 134, ly = oy + 58, lw = 183, lh = 55;
+    c.fillStyle = 'rgba(10,6,34,.62)'; c.fillRect(lx, ly, lw, lh);
+    for (let i = 0; i < 23; i++) {
+      const sd = ((i * 37 + 13) % 23) / 23;
+      const h = Math.round(5 + (12 + 26 * sd) * (0.35 + 0.65 * pulse) + Math.sin(t * 6 + i) * 3);
+      c.globalAlpha = 0.5; c.fillStyle = i % 2 ? col : '#8a5cff'; c.fillRect(lx + 1 + i * 8, ly + lh - h, 6, h);
+      c.globalAlpha = 1; c.fillStyle = '#ffffff'; c.fillRect(lx + 1 + i * 8, ly + lh - h, 6, 1);
+    }
+    if (S && S.led) for (const q of S.led) {
+      if (q.t > 0.8) continue;
+      c.save(); c.globalAlpha = q.t < 0.5 ? 1 : 1 - (q.t - 0.5) / 0.3;
+      G.big(c, q.ch, lx + lw / 2 + q.side * 50, ly + 27, { size: 36, color: q.r === 'PERFECT' ? 'gold' : q.r === 'LATE' ? 'white' : 'pink', scale: q.t < 0.1 ? 1.5 - q.t * 5 : 1, alpha: c.globalAlpha });
+      c.restore();
+    }
+    /* 전광판 격자 */
+    c.fillStyle = 'rgba(6,4,20,.28)';
+    for (let y = ly; y < ly + lh; y += 3) c.fillRect(lx, y, lw, 1);
     /* 조명 */
     c.save();
     c.globalCompositeOperation = 'lighter';
-    const hot = S ? S.crowd / 100 : 0.5;
+    const hot = S ? S.crowd / 100 : 0.5, fast = S && S.fever ? 2.2 : 1;
     const lights = [
-      { x: 70, a: Math.sin(t * 0.9) * 0.5 + 0.3, col },
-      { x: 330, a: Math.sin(t * 0.8 + 2) * 0.5 - 0.3, col: '#6ad7ff' },
-      { x: 200, a: Math.sin(t * 1.3) * 0.15, col: '#ffffff' },
+      { x: 70, a: Math.sin(t * 0.9 * fast) * 0.5 + 0.3, col },
+      { x: 330, a: Math.sin(t * 0.8 * fast + 2) * 0.5 - 0.3, col: '#6ad7ff' },
+      { x: 200, a: Math.sin(t * 1.3 * fast) * 0.15, col: '#ffffff' },
     ];
+    if (S && S.fever) lights.push({ x: 130, a: Math.sin(t * 2.6) * 0.6, col: '#ffe14a' }, { x: 270, a: Math.sin(t * 2.4 + 1) * 0.6, col: '#b06aff' });
     for (const L of lights) {
       const tx = L.x + Math.sin(L.a) * 160, ty = FLOOR + oy;
       c.globalAlpha = (0.07 + pulse * 0.05) * (0.6 + hot * 0.6);
@@ -251,14 +338,25 @@ const Sing = (() => {
     c.restore();
     return pulse;
   }
-  function drawCrowd(c, t, pulse, oy = 0) {
+  function drawCrowd(c, t, pulse) {
     const hot = S ? S.crowd / 100 : 0.6;
     const col = S && S.phase !== 'select' ? SING_SONGS[S.song].color : '#ff6fae';
-    const n = 28;
-    for (let i = 0; i < n; i++) {
+    /* 응원 판 */
+    if (hot > 0.55 && S && S.phase !== 'select') {
+      const nm = SINGERS[S.singer].name;
+      for (const [x, ph, txt] of [[66, 0, nm + '♥'], [334, 1.4, '최고!'], [120, 2.6, '앙코르']]) {
+        if (txt === '앙코르' && hot < 0.85) continue;
+        const y = 200 - Math.round(Math.abs(Math.sin(t * 3.4 + ph)) * 6 * hot);
+        const w = G.textCanvas(txt, { size: 12 }).width + 6;
+        c.fillStyle = '#10101a'; c.fillRect(x - 1, y + 7, 3, 16); c.fillRect(Math.round(x - w / 2) - 1, y - 9, w + 2, 18);
+        c.fillStyle = ph ? '#fff7c2' : '#ffd0e8'; c.fillRect(Math.round(x - w / 2), y - 8, w, 16);
+        G.text(c, txt, x, y + 1, { align: 'c', valign: 'm', color: ph ? '#a83200' : '#c8104a', outline: null });
+      }
+    }
+    for (let i = 0; i < 28; i++) {
       const x = 8 + i * 14 + ((i * 37) % 7);
       const lift = hot > 0.25 ? Math.round(Math.max(0, Math.sin(t * 6 + i * 0.7)) * 4 * hot + pulse * 3 * hot) : 0;
-      const y = 216 + oy - lift - ((i * 13) % 5);
+      const y = 217 - lift - ((i * 13) % 5);
       if (i % 3 === 0 || hot > 0.6) {
         const lc = i % 4 === 0 ? '#ffffff' : i % 2 ? col : '#ffe14a';
         const sway = Math.round(Math.sin(t * 4 + i) * 2 * hot);
@@ -268,98 +366,123 @@ const Sing = (() => {
       }
     }
   }
-  function drawSinger(c, t) {
-    const id = S.singer;
-    const sh = G.sheets[id];
-    let f = Math.floor(t * (Sound.music.playing ? SING_SONGS[S.song].bpm / 60 : 2)) % 2;
+  function drawSinger(c, t, pulse) {
+    const song = SING_SONGS[S.song], id = S.singer;
+    const b = Sound.music.playing ? Sound.music.beat() : { n: Math.floor(t * 2), phase: 0 };
+    let f = STEP[song.style][((b.n % 8) + 8) % 8];
     if (S.pose && S.pose.t > 0) f = S.pose.f;
-    else if (S.fever) f = Math.floor(t * 2) % 4 === 0 ? 6 : f;
-    const bob = f === 6 ? -6 : 0;
-    /* 바닥 그림자와 발 조명 */
-    G.ellipse(c, SX, FLOOR, 22, 3, 'rgba(0,0,0,.45)');
-    G.frame(c, sh, f, SX, FLOOR + bob);
+    else if (S.fever && b.n % 8 === 7) f = 6;
+    const bob = f === 6 ? -7 : -Math.round(pulse * (song.style === 'ballad' ? 1 : 2));
+    /* 발을 내딛는 쪽으로 조금씩 움직인다 */
+    S.sx = lerp(S.sx || 0, f === 8 ? 9 : f === 9 ? -9 : 0, 0.1);
+    const sx = SX + Math.round(S.sx);
+    /* 백댄서: 다른 가수가 조명을 등지고 한 박 늦게 따라 춘다 */
+    if (S.dancers > 0.02) {
+      const other = Object.keys(SINGERS).find((x) => x !== id);
+      S.hist = S.hist || []; const df = S.hist[0] == null ? f : S.hist[0];
+      for (const d of [-1, 1]) {
+        const x = sx + d * Math.round(98 + (1 - S.dancers) * 150), y = FLOOR - 6;
+        G.ellipse(c, x, y, 18, 2, 'rgba(0,0,0,.4)');
+        for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1]]) pose(c, other, df, x + ox, y + bob + oy, { sil: song.color, flip: d > 0, alpha: 0.9 });
+        pose(c, other, df, x, y + bob, { flip: d > 0 });
+        pose(c, other, df, x, y + bob, { sil: '#1c1140', flip: d > 0, alpha: 0.42 });
+      }
+    }
+    if (S.fever) G.fxFrame(c, 'fx_red', 'aura', Math.floor(t * 10) % 4, sx, FLOOR + 1, { comp: 'lighter', alpha: 0.8 });
+    G.ellipse(c, sx, FLOOR, 24, 3, 'rgba(0,0,0,.45)');
+    pose(c, id, f, sx, FLOOR + bob);
+    if (b.n !== S.lastBeat) { S.lastBeat = b.n; S.hist = [S.lastF == null ? f : S.lastF]; }
+    S.lastF = f;
   }
   function drawLane(c) {
     const song = SING_SONGS[S.song];
-    const line = song.lines[S.li];
+    const line = songLines()[S.li];
     if (!line || S.phase === 'outro') return;
     const L = LANE;
-    c.fillStyle = 'rgba(6,4,18,.72)';
-    c.fillRect(L.x - 4, L.y - 3, L.w + 8, L.h + 6);
-    c.fillStyle = song.color;
-    c.fillRect(L.x - 4, L.y - 3, L.w + 8, 1);
-    c.fillRect(L.x - 4, L.y + L.h + 2, L.w + 8, 1);
-    const n = line.length;
-    const lo = Math.min(...S.notes) - 1, hi = Math.max(...S.notes) + 1;
-    const xOf = (i) => L.x + Math.round(((i === 0 ? 0 : S.cum[i - 1]) / S.totalKeys) * L.w);
-    for (let i = 0; i < n; i++) {
+    c.fillStyle = 'rgba(8,5,26,.84)'; c.fillRect(L.x - 6, L.y - 3, L.w + 12, L.h + 6);
+    c.fillStyle = song.color; c.fillRect(L.x - 6, L.y - 3, L.w + 12, 1); c.fillRect(L.x - 6, L.y + L.h + 2, L.w + 12, 1);
+    c.fillStyle = 'rgba(255,255,255,.07)'; for (let i = 0; i < 4; i++) c.fillRect(L.x - 5, L.y + 13 + i * 11, L.w + 10, 1);
+    const p = S.st ? S.st.prog : 0, gx = Math.round(guideX()), started = S.t >= S.wipeStart;
+    /* 안내 줄이 지나간 자리는 은은하게 */
+    if (started) { c.fillStyle = 'rgba(255,255,255,.06)'; c.fillRect(L.x - 5, L.y - 2, gx - L.x + 5, L.h + 4); }
+    for (let i = 0; i < line.length; i++) {
       const si = S.sylOf[i];
       if (si < 0) continue;
-      const x0 = xOf(i), x1 = Math.max(x0 + 3, xOf(i + 1) - 1);
-      const y = L.y + L.h - 5 - Math.round(((S.notes[si] - lo) / Math.max(1, hi - lo)) * (L.h - 10));
-      const lit = S.lit[i];
-      const cur = S.st && S.st.prog === i;
-      c.fillStyle = '#05040f';
-      c.fillRect(x0 - 1, y - 1, x1 - x0 + 2, 5);
-      c.fillStyle = lit ? song.color : cur ? (Math.floor(S.t * 8) % 2 ? '#ffffff' : '#8a86b8') : '#3a3670';
-      c.fillRect(x0, y, x1 - x0, 3);
-      if (lit) { c.fillStyle = '#ffffff'; c.fillRect(x0, y, x1 - x0, 1); }
+      const [x, w] = S.cell[i], x0 = Math.round(x), x1 = Math.max(x0 + 4, Math.round(x + w) - 1), y = barY(si);
+      const lit = S.lit[i], cur = p === i, bad = S.st && S.st.chars[i] === 'bad';
+      c.fillStyle = '#05040f'; c.fillRect(x0 - 1, y - 1, x1 - x0 + 2, 7);
+      c.fillStyle = bad ? '#ff4a6a' : lit ? song.color : cur ? (Math.floor(S.t * 8) % 2 ? '#ffffff' : '#b8b4e8') : '#4a4488';
+      c.fillRect(x0, y, x1 - x0, 5);
+      c.fillStyle = lit ? '#ffffff' : 'rgba(255,255,255,.25)'; c.fillRect(x0, y, x1 - x0, 1);
+      G.text(c, line[i], (x0 + x1) / 2 + 1, y - 7, { align: 'c', valign: 'm', font: 'Galmuri9', size: 10, color: bad ? '#ff8aa0' : lit ? song.color : cur ? '#ffffff' : '#b0acd8', outline: '#05040f' });
     }
-    const k = clamp((S.t - S.wipeStart) / S.dur, 0, 1);
-    const wx = L.x + Math.round(k * L.w);
-    c.fillStyle = 'rgba(255,255,255,.85)';
-    c.fillRect(wx, L.y - 2, 1, L.h + 4);
-    if (S.t < S.wipeStart) G.text(c, '준비…', L.x + L.w / 2, L.y + L.h / 2, { align: 'c', valign: 'm', color: '#fff', alpha: 0.8 });
+    if (started) {
+      c.fillStyle = '#ffffff'; c.fillRect(gx, L.y - 2, 1, L.h + 4);
+      c.globalAlpha = 0.35; c.fillRect(gx - 1, L.y - 2, 3, L.h + 4); c.globalAlpha = 1;
+      c.fillRect(gx - 2, L.y - 3, 5, 2); c.fillRect(gx - 1, L.y - 1, 3, 1);
+    } else G.text(c, '준비…', L.x + L.w / 2, L.y + 9, { align: 'c', valign: 'm', color: '#fff7a8' });
   }
   function drawHud(c) {
     const song = SING_SONGS[S.song];
-    /* 관객 열기 */
-    G.text(c, '관객 열기', 8, 62, { color: '#ffd0e8', size: 12 });
-    G.bar(c, 8, 76, 64, 6, S.crowd / 100, ['#ffd0e8', song.color, '#8a1050'], { bg: '#20102a' });
-    if (S.fever) G.text(c, 'FEVER x2', 8, 92, { color: '#ffe14a', bold: true });
-    G.text(c, fmt(S.stats.score), G.W - 8, 62, { align: 'r', color: '#fff7a8' });
-    if (S.stats.combo >= 2) G.text(c, `${S.stats.combo} COMBO`, G.W - 8, 78, { align: 'r', color: song.color });
+    G.text(c, '관객 열기', 8, 68, { color: '#ffffff' });
+    G.bar(c, 9, 83, 74, 7, S.crowd / 100, ['#ffd0e8', song.color, '#8a1050'], { bg: '#20102a', frame: '#05040f' });
+    if (S.fever) G.text(c, 'FEVER ×2', 8, 94, { color: Math.floor(S.t * 8) % 2 ? '#ffe14a' : '#ffffff', bold: true });
+    else if (S.stats.combo > 0) {
+      const at = S.stats.combo < DANCER_AT ? DANCER_AT : FEVER_AT;
+      G.text(c, at === DANCER_AT ? `백댄서까지 ${at - S.stats.combo}` : `피버까지 ${at - S.stats.combo}`, 8, 94, { color: '#d8c8ff' });
+    }
+    G.num(c, fmt(S.stats.score), G.W - 8, 68, { align: 'r', color: '#fff7a8' });
+    if (S.stats.combo >= 2) {
+      G.num(c, S.stats.combo, G.W - 34, 99, { align: 'r', valign: 'm', size: 24, bold: true, ow: 2, color: S.fever ? '#ffe14a' : song.color });
+      G.text(c, '콤보', G.W - 8, 103, { align: 'r', valign: 'm', color: '#ffffff' });
+    }
     if (S.pop && S.pop.t > 0) {
       const colr = { PERFECT: 'gold', GREAT: 'pink', FAST: 'green', GOOD: 'blue', LATE: 'white' }[S.pop.r];
-      const word = { LATE: '늦어요', FAST: '빨라요' }[S.pop.r] || S.pop.r;
-      G.big(c, word, SX + 70, FLOOR - 92 - Math.round((0.5 - S.pop.t) * 16), { size: 12, color: colr, alpha: Math.min(1, S.pop.t * 4) });
+      const word = { LATE: '조금 늦어요', FAST: '앞서 나가요!' }[S.pop.r] || S.pop.r;
+      const k = 0.5 - S.pop.t;
+      G.big(c, word, SX + 84, FLOOR - 40 - Math.round(k * 16), { size: 12, color: colr, alpha: Math.min(1, S.pop.t * 4), scale: k < 0.08 ? 1.6 - k * 7 : 1 });
     }
   }
   function drawSelect(c) {
-    const pulse = drawStage(c, S.t, G.W, G.H);
+    const pulse = drawStage(c, S.t);
     const id = S.singer;
-    G.ellipse(c, SX, FLOOR, 22, 3, 'rgba(0,0,0,.45)');
-    G.frame(c, G.sheets[id], Math.floor(S.t * 2) % 2 === 0 ? 0 : 1, SX, FLOOR);
+    /* 박자에 맞춰 여러 춤 동작을 보여 준다 */
+    const show = [8, 0, 9, 1, 8, 2, 9, 12, 11, 11, 13, 13, 8, 0, 9, 1, 10, 10, 2, 2, 14, 0, 14, 12, 15, 15, 5, 5];
+    const f = show[Math.floor(S.t * 2.4) % show.length];
+    G.ellipse(c, SX, FLOOR, 24, 3, 'rgba(0,0,0,.45)');
+    pose(c, id, f, SX, FLOOR - Math.round(pulse * 2));
     drawCrowd(c, S.t, pulse);
-    c.fillStyle = 'rgba(6,4,18,.55)'; c.fillRect(0, 0, G.W, 44);
-    G.big(c, '노래 무대', 200, 16, { size: 24, color: 'pink' });
-    G.text(c, '짧은 글을 치는 대로 가수가 노래해요', 200, 35, { align: 'c', valign: 'm', color: '#ffd0e8' });
+    c.fillStyle = 'rgba(6,4,18,.66)'; c.fillRect(0, 0, G.W, 52);
+    G.big(c, '노래 무대', 200, 22, { size: 24, color: 'pink' });
+    G.text(c, '짧은 글을 치는 대로 가수가 노래하고 춤춰요', 200, 43, { align: 'c', valign: 'm', color: '#ffd0e8' });
     const s = SINGERS[id];
     const blink = Math.floor(S.t * 3) % 2;
-    G.text(c, '◀', SX - 64 - (blink ? 1 : 0), FLOOR - 52, { align: 'c', valign: 'm', color: '#fff' });
-    G.text(c, '▶', SX + 64 + (blink ? 1 : 0), FLOOR - 52, { align: 'c', valign: 'm', color: '#fff' });
-    S.hit.push({ x: SX - 80, y: FLOOR - 70, w: 30, h: 36, f: () => swap(-1) });
-    S.hit.push({ x: SX + 50, y: FLOOR - 70, w: 30, h: 36, f: () => swap(1) });
+    for (const d of [-1, 1]) {
+      const x = SX + d * (70 + blink);
+      c.fillStyle = 'rgba(6,4,18,.75)'; c.fillRect(x - 12, FLOOR - 66, 24, 26);
+      G.text(c, d < 0 ? '◀' : '▶', x, FLOOR - 51, { align: 'c', valign: 'm', color: '#fff7a8' });
+      S.hit.push({ x: x - 16, y: FLOOR - 72, w: 32, h: 38, f: () => swap(d) });
+    }
     S.hit.push({ x: SX - 40, y: FLOOR - 110, w: 80, h: 110, f: () => start() });
-    /* 이름·소개 상자는 글 폭에 맞춘다 (긴 소개가 상자 밖으로 나가지 않게) */
-    const nameO = { align: 'c', valign: 'm', color: s.color, bold: true };
-    const descO = { align: 'c', valign: 'm', color: '#e8e0ff', font: 'Galmuri9', size: 10 };
-    const dw = clamp(Math.max(G.textCanvas(s.name, nameO).width, G.textCanvas(s.desc, descO).width) + 14, 140, G.W - 12);
-    c.fillStyle = 'rgba(6,4,18,.7)'; c.fillRect(Math.round(SX - dw / 2), FLOOR + 3, Math.round(dw), 22);
-    G.text(c, s.name, SX, FLOOR + 10, nameO);
-    G.text(c, s.desc, SX, FLOOR + 20, descO);
-    const song = SING_SONGS[S.song];
-    const lvTxt = `${SING_LEVELS[S.level].name} · ${SING_LEVELS[S.level].kpm}타`;
-    /* 노래 제목 상자는 가수에 닿지 않는 데까지 넓히고, 그래도 길면 작은 글씨로 */
-    const maxW = SX - 48;
-    const titleO = { valign: 'm', color: '#fff' };
-    if (G.textCanvas(song.title, titleO).width + 12 > maxW) Object.assign(titleO, { font: 'Galmuri9', size: 10 });
-    const bw = Math.min(maxW, Math.max(G.textCanvas(song.title, titleO).width, G.textCanvas(lvTxt, { valign: 'm', color: song.color }).width) + 12);
-    c.fillStyle = 'rgba(6,4,18,.7)'; c.fillRect(8, 52, bw, 40);
-    c.fillStyle = song.color; c.fillRect(8, 52, 2, 40);
-    G.text(c, song.title, 14, 62, titleO);
-    G.text(c, lvTxt, 14, 78, { valign: 'm', color: song.color });
-    if (S.best != null) G.text(c, `내 최고 ${S.best}타`, G.W - 8, 62, { align: 'r', valign: 'm', color: '#ffd0e8' });
+    /* 이름·소개 */
+    const descO = { align: 'c', valign: 'm', color: '#e8e0ff' };
+    const dw = clamp(G.textCanvas(s.desc, descO).width + 16, 140, G.W - 12);
+    c.fillStyle = 'rgba(6,4,18,.82)'; c.fillRect(Math.round(SX - dw / 2), FLOOR + 6, Math.round(dw), 38);
+    c.fillStyle = s.color; c.fillRect(Math.round(SX - dw / 2), FLOOR + 6, Math.round(dw), 1);
+    G.text(c, s.name, SX, FLOOR + 18, { align: 'c', valign: 'm', color: s.color, bold: true });
+    G.text(c, s.desc, SX, FLOOR + 34, descO);
+    /* 고른 노래 */
+    const song = SING_SONGS[S.song], lv = SING_LEVELS[S.level];
+    const w = Math.max(G.textCanvas(song.title, {}).width, 96) + 10;
+    c.fillStyle = 'rgba(6,4,18,.8)'; c.fillRect(8, 60, w, 56);
+    c.fillStyle = song.color; c.fillRect(8, 60, 2, 56);
+    G.text(c, song.title, 15, 72, { valign: 'm', color: '#fff' });
+    G.text(c, `${lv.name} · ${lv.kpm}타`, 15, 89, { valign: 'm', color: song.color });
+    G.text(c, `소절 ${songLines().length}개 · 약 ${Math.max(1, Math.round(songMin()))}분`, 15, 106, { valign: 'm', color: '#c8c0e8' });
+    c.fillStyle = 'rgba(6,4,18,.8)'; c.fillRect(G.W - 98, 60, 90, 38);
+    c.fillStyle = '#ffe14a'; c.fillRect(G.W - 10, 60, 2, 38);
+    G.text(c, '내 최고', G.W - 16, 72, { align: 'r', valign: 'm', color: '#c8c0e8' });
+    G.text(c, S.best ? `${S.best}타` : '아직 없어요', G.W - 16, 89, { align: 'r', valign: 'm', color: '#ffe14a' });
   }
   function swap(d) {
     const ids = Object.keys(SINGERS);
@@ -370,7 +493,7 @@ const Sing = (() => {
   /* 로비 카드 미리보기 */
   function preview(c, t, w, h) {
     const im = G.img.concert;
-    const oy = Math.max(h - 224, -(FLOOR - 118));
+    const oy = Math.max(h - 224, -(FLOOR - 116));
     if (im) c.drawImage(im, Math.round((w - 448) / 2), oy);
     const beat = (t * 2) % 1, pulse = Math.max(0, 1 - beat * 3);
     c.save(); c.globalCompositeOperation = 'lighter';
@@ -381,10 +504,10 @@ const Sing = (() => {
       c.beginPath(); c.moveTo(lx - 2, oy + 22); c.lineTo(lx + 2, oy + 22); c.lineTo(tx + 22, oy + FLOOR); c.lineTo(tx - 22, oy + FLOOR); c.closePath(); c.fill();
     }
     c.restore();
-    const sh = G.sheets.haram;
-    const f = Math.floor(t * 4) % 8 < 2 ? 2 : Math.floor(t * 4) % 8 === 4 ? 3 : Math.floor(t * 2) % 2;
-    G.ellipse(c, cx, oy + FLOOR, 20, 3, 'rgba(0,0,0,.45)');
-    G.frame(c, sh, f, cx, oy + FLOOR);
+    const SEQ = [8, 2, 9, 2, 8, 3, 9, 12, 11, 11, 13, 13, 8, 2, 9, 15, 14, 10, 14, 12, 5, 5];
+    const f = SEQ[Math.floor(t * 2.6) % SEQ.length], who = Math.floor(t * 2.6 / SEQ.length) % 2 ? 'doyun' : 'haram';
+    G.ellipse(c, cx, oy + FLOOR, 22, 3, 'rgba(0,0,0,.45)');
+    pose(c, who, f, cx, oy + FLOOR - Math.round(pulse * 2));
     for (let i = 0; i < 4; i++) {
       const k = ((t * 0.7 + i * 0.25) % 1);
       const x = cx + 16 + k * 40 + Math.sin(k * 8 + i) * 4, y = oy + FLOOR - 80 - k * 50;
@@ -402,11 +525,15 @@ const Sing = (() => {
     id: 'sing',
     preview,
     autoPause: true,
+    howto: ['노랫말을 치는 대로 가수가 <b>노래하고 춤춰요</b>', '노래 막대의 <b>하얀 줄</b>과 함께 치면 PERFECT!', `안 틀리고 ${DANCER_AT}콤보면 <b>백댄서</b>가 나와요`, `${FEVER_AT}콤보면 <b>피버</b>! 점수가 2배예요`],
+    playing() { return !!S && S.phase !== 'select'; },
+    stats() { return S ? S.stats : null; },
+    flyTo() { return S && S.phase === 'sing' ? [SX + 8, FLOOR - 74] : null; },
     init(o) {
-      S = { phase: 'select', t: 0, singer: 'haram', song: 0, level: clamp(Settings.get('singLv') ?? 1, 0, SING_LEVELS.length - 1), hit: [], st: null, wrongT: 0, li: 0, crowd: 60, best: null };
+      S = { phase: 'select', t: 0, singer: 'haram', song: 0, level: clamp(Settings.get('singLv') ?? 0, 0, SING_LEVELS.length - 1), hit: [], st: null, wrongT: 0, li: 0, crowd: 60, best: null };
       S.opts = o;
       if (o.retry && o.last) { Object.assign(S, o.last); Play.after(0, () => { if (S && S.phase === 'select') start(); }); }
-      Store.myBest('sing').then((b) => { if (S) S.best = b; });
+      Store.myBest('sing').then((b) => { if (!S) return; S.best = b; if (Settings.get('singLv') == null) S.level = recommended(); if (S.phase === 'select') renderPanel(); });
       Sound.music.play(SONGS.lobby, 0);
       renderPanel();
       G.cv.onclick = (e) => {
@@ -433,7 +560,9 @@ const Sing = (() => {
     update(dt) {
       S.t += dt;
       if (S.wrongT > 0) { S.wrongT -= dt; if (S.wrongT <= 0) renderPanel(); }
-      if (S.pose && S.pose.t > 0) S.pose.t -= dt;
+      if (S.pose && S.pose.t > 0) { S.pose.t -= dt; if (S.pose.t <= 0 && S.pose.next) S.pose = S.pose.next; }
+      if (S.led) for (const q of S.led) q.t += dt;
+      if (S.dancerOn && S.dancers < 1) S.dancers = Math.min(1, S.dancers + dt * 1.6);
       if (S.pop && S.pop.t > 0) S.pop.t -= dt;
       if (S.phase === 'select') return;
       S.phaseT += dt;
@@ -451,18 +580,18 @@ const Sing = (() => {
     render(c) {
       S.hit = [];
       if (S.phase === 'select') { drawSelect(c); return; }
-      const pulse = drawStage(c, S.t, G.W, G.H);
-      drawSinger(c, S.t);
+      const pulse = drawStage(c, S.t);
+      drawSinger(c, S.t, pulse);
       G.P.draw(c);
       drawCrowd(c, S.t, pulse);
       drawLane(c);
       drawHud(c);
       if (S.phase === 'intro') {
         const song = SING_SONGS[S.song];
-        G.big(c, song.title, 200, 92, { size: 24, color: 'pink' });
-        G.text(c, `노래 ${SINGERS[S.singer].name} · ${SING_LEVELS[S.level].name}`, 200, 116, { align: 'c', valign: 'm', color: '#fff' });
+        G.big(c, song.title, 200, 88, { size: 24, color: 'pink' });
+        G.text(c, `노래 ${SINGERS[S.singer].name} · ${SING_LEVELS[S.level].name}`, 200, 112, { align: 'c', valign: 'm', color: '#fff' });
       }
-      if (S.phase === 'outro') G.big(c, 'THANK YOU!', 200, 100, { size: 24, color: 'gold' });
+      if (S.phase === 'outro') G.big(c, 'THANK YOU!', 200, 40, { size: 24, color: 'gold' });
     },
     destroy() {
       if (S && S.unsub) S.unsub();
