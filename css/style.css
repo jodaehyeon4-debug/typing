@@ -276,6 +276,7 @@ body.big-text .ft-line, body.big-text .ft-typed { font-size: calc(12px * var(--f
   background: linear-gradient(#fff7c2 0 30%, #ffe14a 30% 60%, #ff9a00 60%); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(2px 0 0 #2a0a14) drop-shadow(-2px 0 0 #2a0a14) drop-shadow(0 2px 0 #2a0a14) drop-shadow(0 -2px 0 #2a0a14);
 }
+.res-head.lose { background: linear-gradient(#eef8ff 0 30%, #8fd2ff 30% 60%, #4a86e8 60%); -webkit-background-clip: text; background-clip: text; }
 .res-sub { color: var(--dim); margin: 2px 0 12px; }
 .res-main { display: flex; align-items: center; gap: 26px; justify-content: center; }
 .res-grade {
@@ -297,7 +298,9 @@ body.big-text .ft-line, body.big-text .ft-typed { font-size: calc(12px * var(--f
 .res-tip { margin-top: 12px; color: var(--green); font-size: 15px; }
 .res-save { margin: 14px 0 12px; min-height: 24px; color: var(--dim); }
 .res-save.new { color: var(--gold); font-family: 'Galmuri11'; font-size: 24px; animation: pulse 1s ease-in-out infinite; }
-.res-btns { display: flex; gap: 14px; justify-content: center; }
+.res-btns { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
+.btn-alt { background: #17603c; --b: #3fe08a; color: #eafff2; }
+.btn-alt:hover { background: #1f7a4d; }
 
 /* ===== 순위표 ===== */
 #scr-rank { flex-direction: column; padding: 14px 24px; gap: 10px; }

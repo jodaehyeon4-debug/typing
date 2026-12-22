@@ -351,8 +351,13 @@ const Runner = (() => {
     if (!clear) tip = S.speed > 0 ? `${SPEEDS[S.speed - 1].name} 속도로 낮추면 끝까지 달리기 쉬워요. 미리 쳐 둘수록 안전해요!` : '장애물이 멀리 있을 때 미리 쳐 두면 부딪히지 않아요!';
     else if (next && st.kpm >= next.kpm * 0.9 && acc >= 92) tip = `손이 아주 빨라졌어요. 이제 ${next.name}(${next.kpm}타)에 도전해 봐요!`;
     else if (S.coins < S.coinMax) tip = '별 코인은 그 낱말을 한 번도 틀리지 않고 쳐야 먹을 수 있어요.';
+    const faster = clear && next && st.kpm >= next.kpm * 0.9 && acc >= 92, course = LEVELS[S.level + 1];
+    const alt = !clear ? (S.speed > 0 ? { key: 'ArrowDown', label: `${SPEEDS[S.speed - 1].name}으로 낮추기`, last: { speed: S.speed - 1 } } : null)
+      : faster ? { key: 'ArrowUp', label: `${next.name}에 도전`, last: { speed: S.speed + 1 } }
+        : course ? { key: 'ArrowRight', label: `다음 코스 「${course.name}」`, last: { level: S.level + 1 } } : null;
     Play.end({
       head: clear ? 'LEVEL COMPLETE!' : 'GAME OVER',
+      lose: !clear, alt,
       sub: `${LEVELS[S.level].name} · ${SPEEDS[S.speed].name} (${SPEEDS[S.speed].kpm}타)`,
       grade: clear ? gradeOf(score) : 'D',
       kpm: st.kpm, acc, keys: st.keys,

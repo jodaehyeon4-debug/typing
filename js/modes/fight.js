@@ -8,12 +8,14 @@ const Fight = (() => {
   const CUT = 1.5;      /* 초필살기 컷신 길이 */
   const CHARGE = 0.9;   /* 기 모으기 길이 */
   const ROUND_T = 90;
-  /* 순위표가 번호로 묶이므로 '입문'은 뒤에 붙이고, 화면에는 쉬운 차례(LV_ORDER)로 보여 준다 */
+  /* 순위표가 번호로 묶이므로 '입문'은 뒤에 붙이고, 화면에는 쉬운 차례(LV_ORDER)로 보여 준다
+     atk: 내 공격이 먹히는 정도. 천천히 치는 학생의 대결이 너무 길어지지 않게 쉬운 상대일수록 크다
+     need: 상대가 초필살기에서 풀려나기 전에 글을 다 치려면 필요한 빠르기(타/분). 센 상대일수록 빨리 풀려난다 */
   const CPU_LV = [
-    { name: '초급', interval: [6.0, 7.6], windup: 1.7, dmg: 7.5, guard: 0.05, powRate: 3.5, words: 1 },
-    { name: '중급', interval: [4.6, 6.0], windup: 1.3, dmg: 9, guard: 0.12, powRate: 5, words: 2 },
-    { name: '고급', interval: [3.4, 4.6], windup: 1.05, dmg: 11, guard: 0.2, powRate: 7, words: 3 },
-    { name: '입문', interval: [9.0, 11.5], windup: 2.8, dmg: 4.5, guard: 0, powRate: 2, words: 0 },
+    { name: '초급', interval: [3.8, 5.0], windup: 1.7, dmg: 16, atk: 1.12, guard: 0.05, powRate: 3.5, words: 1, need: 60 },
+    { name: '중급', interval: [2.8, 3.8], windup: 1.3, dmg: 18, atk: 1, guard: 0.12, powRate: 5, words: 2, need: 95 },
+    { name: '고급', interval: [2.0, 2.8], windup: 1.05, dmg: 22, atk: 1, guard: 0.2, powRate: 7, words: 3, need: 150 },
+    { name: '입문', interval: [6.6, 8.4], windup: 2.8, dmg: 10, atk: 1.35, guard: 0, powRate: 2, words: 0, need: 0 },
   ];
   const LV_ORDER = [3, 0, 1, 2], LV_NEED = { 3: 0, 0: 70, 1: 130, 2: 210 };
   /* 내 최고 기록에 맞는 상대 */
@@ -23,27 +25,29 @@ const Fight = (() => {
     return r;
   }
   let S = null;
-  /* 앞서면 상대가 조금 매서워지고 뒤지면 느슨해져서, 마지막 판까지 팽팽하다 */
-  const lead = () => clamp(S.p1.wins - S.cpu.wins, -1, 1);
-  const cpuGap = () => rand(...S.lv.interval) * (1 - 0.14 * lead()) * (S.rage ? 0.78 : 1);
-  const cpuDmg = () => S.lv.dmg * (1 + 0.12 * lead());
+  /* 체력과 이긴 판으로 본 형세(-1 밀림 ~ 1 앞섬). 내가 앞서면 상대가 매서워지고 밀리면 느슨해져서, 마지막까지 팽팽하다 */
+  const lead = () => clamp((S.p1.wins - S.cpu.wins) * 0.4 + (S.p1.hp - S.cpu.hp) / 100, -1, 1);
+  const cpuGap = () => rand(...S.lv.interval) * (1 - 0.25 * lead()) * (S.rage ? 0.8 : 1);
+  const cpuDmg = () => S.lv.dmg * (1 + 0.2 * lead());
+  const might = () => def(S.p1).dmg * S.lv.atk;
 
   /* ---------- 글 고르기 ---------- */
   function superTexts() {
-    const out = [];
+    const out = TEXTS.finish.slice();
     for (const x of TEXTS.long) {
       for (const s of splitSentences(x.t)) if (s.length >= 10 && s.length <= 34) out.push(s);
     }
     return out;
   }
-  /* 초필살기 글: 이 학생 빠르기로 20초 남짓에 칠 수 있는 길이에서 고른다 (느린 학생은 짧은 글) */
+  /* 초필살기 글: 이 학생 빠르기로 17초쯤에 칠 수 있는 길이에서 고른다 (느린 학생은 짧은 글).
+     한 대결에서 같은 글은 되도록 다시 내지 않는다 */
   function pickSuper() {
-    const pace = S.stats.live() || 60;
-    const budget = (pace / 60) * 22;
-    const fit = S.supers.filter((t) => { const k = Hangul.keysOf(t); return k >= budget * 0.6 && k <= budget * 1.3; });
-    if (fit.length) return pick(fit);
-    const byGap = S.supers.slice().sort((a, b) => Math.abs(Hangul.keysOf(a) - budget) - Math.abs(Hangul.keysOf(b) - budget));
-    return pick(byGap.slice(0, 6));
+    const budget = Math.max(20, ((S.stats.live() || 60) / 60) * 17);
+    const far = (t) => Math.abs(Hangul.keysOf(t) - budget);
+    const left = S.supers.filter((t) => !S.usedSupers.includes(t)).sort((a, b) => far(a) - far(b));
+    const t = pick(left.slice(0, 7));
+    S.usedSupers.push(t);
+    return t;
   }
   /* 낱말은 미리 줄을 세워 다음 낱말을 보여 준다. 자주 틀린 글자가 든 낱말을 사이사이에 끼운다 */
   function nextWord() {
@@ -115,14 +119,14 @@ const Fight = (() => {
       const clean = res.errors === 0;
       if (clean) { S.chain++; S.stats.hit(); }
       const rush = 1 + Math.min(10, S.stats.combo) * 0.04;
-      p1Attack('word', (2 + res.keys * 0.45) * f.dmg * (clean ? rush : 0.5), res.keys);
+      p1Attack('word', (2 + res.keys * 0.45) * might() * (clean ? rush : 0.5), res.keys);
       S.p1.pow = Math.min(100, S.p1.pow + res.keys * 1.5 * f.pow);
       if (S.chain >= f.chain) { S.chain = 0; setTarget('special'); S.banner = { t: 1.2, txt: '필살기 찬스!', sub: f.special }; Sound.sfx.charge(); return; }
       setTarget('word');
     } else if (S.kind === 'special') {
       const acc = res.okChars / Math.max(1, res.chars);
       const ok = acc >= 0.7;
-      p1Attack(ok ? 'special' : 'word', ok ? (10 + res.keys * 0.55) * f.dmg * acc : 4, res.keys, acc);
+      p1Attack(ok ? 'special' : 'word', ok ? (10 + res.keys * 0.55) * might() * acc : 4, res.keys, acc);
       S.p1.pow = Math.min(100, S.p1.pow + 25 * f.pow);
       if (ok) S.specialsN++;
       setTarget('word');
@@ -137,7 +141,7 @@ const Fight = (() => {
     const f = def(S.p1), p = S.cpu, n = S.jabs++;
     S.near = 1.1;
     setAnim(S.p1, [{ f: n % 3 === 2 ? F.KB : F.PB, t: 0.11 }]);
-    const d = 0.15 * Hangul.keysOf(ch) * f.dmg;
+    const d = 0.15 * Hangul.keysOf(ch) * might();
     p.hp = Math.max(0.5, p.hp - d);
     S.dmgDone += d;
     p.flash = 0.05;
@@ -162,6 +166,7 @@ const Fight = (() => {
     S.p1.pow = 0;
     S.kind = 'super';
     S.superN++;
+    S.superT = 0; S.superMax = 1; S.superK = 0; S.superStage = 0;
     S.freeze = true;
     S.cpuAtk = null;
     S.cpu.anim = null;
@@ -178,9 +183,13 @@ const Fight = (() => {
     setTarget('super');
     S.superT = 0;
     S.superHits = 0;
-    /* 아직 빠르기를 모르면 분당 60타로 보고, 평소 빠르기의 75%로도 끝낼 수 있게 시간을 준다 */
-    const kps = (S.stats.live() || 60) / 60;
-    S.superMax = clamp(Hangul.keysOf(S.target) / Math.max(0.5, kps * 0.75), 10, 90);
+    S.superK = 0;
+    S.superStage = 0;
+    /* 입문·초급은 이 학생 평소 빠르기보다 느려도 끝낼 수 있게, 중급·고급은 그 실력에 맞는 빠르기라야 끝낼 수 있게 시간을 준다.
+       아직 빠르기를 모르면 분당 60타로 본다 */
+    const own = S.stats.live() || 60, lv = S.lv.need;
+    const need = lv === 0 ? own * 0.6 : lv <= 60 ? Math.min(own * 0.75, lv) : lv;
+    S.superMax = clamp(Hangul.keysOf(S.target) / (Math.max(25, need) / 60), 10, 60);
     Typer.lock(false);
     Typer.focus();
   }
@@ -190,18 +199,44 @@ const Fight = (() => {
     S.hits++;
     S.superHits = (S.superHits || 0) + 1;
     S.stats.hit();
-    const d = 0.5 * Hangul.keysOf(ch) * f.dmg;
+    const d = 0.5 * Hangul.keysOf(ch) * might();
     const p = S.cpu;
     p.hp = Math.max(0.5, p.hp - d);
     p.flash = 0.08;
     setAnim(S.p1, [{ f: [F.PB, F.KA, F.KB, F.SB][S.hits % 4], t: 0.12 }, { f: F.UA, t: 99 }]);
-    setAnim(p, [{ f: F.HIT, t: 0.15 }, { f: F.HIT, t: 99 }]);
+    /* 맞고 나면 이를 악물고 버틴다. 글이 3분의 2를 넘어가면 더는 자세를 잡지 못한다 */
+    setAnim(p, [{ f: S.superStage >= 2 ? F.HEAVY : F.HIT, t: 0.22 }, { f: S.superStage >= 2 ? F.HIT : F.IDLE[0], t: 99 }]);
     const hx = p.x - 24 + rand(-8, 8), hy = FLOOR - 60 + rand(-24, 16);
+    bolt(S.p1.x + 26, FLOOR - 62, hx, hy, FX[f.fx]);
     G.P.fx('fx_' + f.fx, S.hits % 5 === 0 ? 'heavy' : 'light', hx, hy, { life: S.hits % 5 === 0 ? 0.34 : 0.2, flip: S.hits % 2 === 0 });
     if (S.hits % 5 === 0) { G.P.add({ x: p.x - 20, y: FLOOR - 60, type: 'ringx', life: 0.3, r: 6, r2: 40, col: FX[f.fx][2] }); G.hitstop(2); }
     Sound.sfx.hit(0.8);
     G.shake(3, 0.1);
     S.dmgDone += d;
+  }
+  /* 손끝에서 상대에게 꽂히는 기 한 줄기 */
+  function bolt(x0, y0, x1, y1, col) {
+    const w = 2 + S.superStage;
+    G.P.add({ x: x0, y: y0, type: 'fn', life: 0.13, fn: (c, p, k) => {
+      const a = lerp(0, 1, Math.min(1, k * 1.6)), b = clamp(k * 2 - 0.9, 0, 1), n = 12;
+      for (let i = 0; i <= n; i++) {
+        const u = lerp(b, a, i / n), x = Math.round(lerp(x0, x1, u)), y = Math.round(lerp(y0, y1, u) - Math.sin(u * Math.PI) * 7);
+        const h = Math.max(1, Math.round(w * (0.5 + i / n)));
+        c.fillStyle = col[2]; c.fillRect(x - 5, y - h, 10, h * 2);
+        c.fillStyle = i > n - 4 ? '#ffffff' : col[1]; c.fillRect(x - 4, y - Math.ceil(h / 2), 9, h);
+      }
+    } });
+  }
+  /* 글의 3분의 1, 3분의 2를 넘을 때마다 기가 한 단계 솟는다 */
+  function superStage(n) {
+    const f = def(S.p1), col = FX[f.fx], x = S.p1.x, y = FLOOR - 56;
+    S.superStage = n;
+    G.flash(f.color, 0.35, 5);
+    G.shake(5 + n * 2, 0.3);
+    for (let i = 0; i <= n; i++) G.P.add({ x, y, type: 'ringx', life: 0.4 + i * 0.12, r: 10, r2: 70 + i * 40, col: col[i % 2 ? 1 : 2] });
+    G.P.burst(x, FLOOR - 4, { n: 16 + n * 8, cols: ['#ffffff', col[1], col[2]], max: 200, g: 260, dir: -Math.PI / 2, spread: 1.1, type: 'px', drag: 1 });
+    G.P.num(x, FLOOR - 122, n === 1 ? '기가 솟는다!' : '조금만 더!', { big: true, size: 12, color: n === 1 ? 'gold' : 'red', vy: -12, g: 0, life: 0.9, pop: true });
+    Sound.sfx.surge(n);
   }
   function superFinish(completed, res) {
     const f = def(S.p1);
@@ -221,11 +256,12 @@ const Fight = (() => {
         S.cpuNext = S.cpuClock + 2.5;
         return;
       }
+      S.superCut++;
       mult = ratio * 0.7;
       label = `${f.super} ${Math.round(ratio * 100)}%`;
     }
     S.freeze = true;
-    S.ougi = { ph: 'rush', t: 0, dmg: 26 * f.dmg * mult, label, full: completed, n: 0 };
+    S.ougi = { ph: 'rush', t: 0, dmg: 26 * might() * mult, label, full: completed, n: 0 };
     Sound.sfx.special();
   }
 
@@ -524,7 +560,7 @@ const Fight = (() => {
       S.banner = { t: 1.0, txt: f.special, sub: f.name, cpu: true };
       G.P.add({
         type: 'fn', x: c.x - 40, y: FLOOR - 62, vx: -360, vy: 0, life: 0.9, fn: (cx, q) => {
-          if (q.x <= S.p1.x + 30 && !q.done) { q.done = true; q.life = q.t + 0.01; blast(f.fx, S.p1.x + 20, FLOOR - 62); hurt(S.p1, cpuDmg() * 2.1, { heavy: true }); return; }
+          if (q.x <= S.p1.x + 30 && !q.done) { q.done = true; q.life = q.t + 0.01; blast(f.fx, S.p1.x + 20, FLOOR - 62); hurt(S.p1, cpuDmg() * 1.8, { heavy: true }); return; }
           drawShot(cx, q, f.fx, -1, false);
         },
       });
@@ -626,12 +662,15 @@ const Fight = (() => {
     const win = S.matchWin;
     const score100 = (win ? 50 : 20) + st.acc * 0.35 + Math.min(15, S.counters * 3);
     const at = LV_ORDER.indexOf(S.lvI), up = LV_ORDER[at + 1], down = LV_ORDER[at - 1];
-    const tip = !win && down != null ? `상대 실력을 '${CPU_LV[down].name}'으로 바꾸면 기술을 익힐 시간이 넉넉해져요.`
+    const tip = !win && down != null ? `상대 실력을 '${CPU_LV[down].name}'으로 바꾸면 ${S.superCut ? '초필살기 글을 끝까지 칠' : '기술을 익힐'} 시간이 넉넉해져요.`
       : S.counters === 0 ? '상대 머리 위에 !가 뜰 때 낱말을 끝내 보세요. 카운터가 터지면 피해가 1.5배예요.'
         : S.superN === 0 ? 'POW가 다 차면 ↑ 키를 눌러 긴 글 초필살기를 써 보세요. 가장 센 한 방이에요.'
           : win && up != null && st.kpm * 0.95 >= LV_NEED[up] ? `잘했어요! 다음에는 '${CPU_LV[up].name}' 상대에게 도전해 봐요.` : null;
+    const alt = !win && down != null ? { key: 'ArrowDown', label: `${CPU_LV[down].name} 상대와 대결`, last: { lvI: down } }
+      : win && up != null && st.kpm * 0.95 >= LV_NEED[up] ? { key: 'ArrowUp', label: `${CPU_LV[up].name} 상대에게 도전`, last: { lvI: up } } : null;
     Play.end({
       head: win ? 'YOU WIN!' : 'YOU LOSE',
+      lose: !win, alt,
       sub: `${def(S.p1).name} vs ${def(S.cpu).name} · ${S.lv.name} · ${S.p1.wins} : ${S.cpu.wins}${S.streak >= 2 ? ` · ${S.streak}연승!` : ''}`,
       grade: gradeOf(score100),
       kpm: st.kpm, acc: st.acc, keys: st.keys, score: Math.round(S.dmgDone * 10) + (win ? 5000 : 0),
@@ -673,7 +712,7 @@ const Fight = (() => {
         <div class="ft-line ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(S.target, S.st)}</div>
         <div class="ft-typed">${typedHTML(S.target, S.st)}</div>
       </div>
-      <div class="tp-hint">${kind === 'special' ? '다 치면 저절로 발동 · 하나도 안 틀리면 최대 위력 · 모으는 동안은 맞아도 절반만 아파요' : '한 글자마다 한 대! 다 치면 마지막 일격이 나가요'} · <kbd>Esc</kbd> 멈춤</div>`;
+      <div class="tp-hint">${kind === 'special' ? '다 치면 저절로 발동 · 하나도 안 틀리면 최대 위력 · 모으는 동안은 맞아도 절반만 아파요' : '한 글자마다 한 대! 상대가 풀려나기 전에 다 치면 마지막 일격이 가장 세요'} · <kbd>Esc</kbd> 멈춤</div>`;
       return;
     }
     const last = S.chain >= f.chain - 1;
@@ -869,7 +908,25 @@ const Fight = (() => {
     if (dark > 0) { c.fillStyle = `rgba(4,2,12,${dark.toFixed(2)})`; c.fillRect(-60, -60, G.W + 120, G.H + 120); }
     if (!dark) drawAmbient(c);
     if (o && o.ph === 'charge') drawPillar(c, S.p1.x, clamp(o.t / CHARGE, 0, 1), FX[def(S.p1).fx]);
-    else if (S.kind === 'super' && !S.cut) drawPillar(c, S.p1.x, 0.25 + 0.05 * Math.sin(S.t * 12), FX[def(S.p1).fx]);
+    else if (S.kind === 'super' && !S.cut) {
+      drawPillar(c, S.p1.x, 0.2 + 0.5 * (S.superK || 0) + 0.05 * Math.sin(S.t * 12), FX[def(S.p1).fx]);
+      drawRise(c, S.superK || 0);
+    }
+  }
+  /* 기에 밀려 떠오르는 바닥 돌조각: 칠수록 많아지고 빨라진다 */
+  function drawRise(c, k) {
+    const col = FX[def(S.p1).fx], n = Math.round(6 + k * 26);
+    for (let i = 0; i < n; i++) {
+      const h = 90 + (i * 29) % 70, y = (S.t * (26 + (i * 17) % 34) * (0.7 + k) + i * 47) % h;
+      const x = Math.round(S.p1.x + ((i * 61) % 170) - 85 + Math.sin(S.t * 3 + i) * 2), s = 3 + (i % 3);
+      const Y = Math.round(FLOOR + 2 - y);
+      c.globalAlpha = clamp(1.4 - y / h, 0, 1);
+      c.fillStyle = '#15101f'; c.fillRect(x - 1, Y - 1, s + 2, s + 2);
+      c.fillStyle = i % 2 ? '#8d7a80' : '#6f667c'; c.fillRect(x, Y, s, s);
+      c.fillStyle = col[1]; c.fillRect(x, Y, s, 1);
+      c.fillStyle = '#ffffff'; c.fillRect(x, Y, 1, 1);
+    }
+    c.globalAlpha = 1;
   }
   /* 무대마다 흩날리는 것: 한옥 꽃잎, 장터 불티, 옥상 나뭇잎 */
   function drawAmbient(c) {
@@ -898,10 +955,17 @@ const Fight = (() => {
       const f = p.anim ? p.f : gatherP ? F.SA : cock ? F.PA : F.IDLE[Math.floor(S.t * 5 + p.side * 2) % 4];
       const flip = p.side === 1;
       if (gatherP) G.fxFrame(c, 'fx_' + def(p).fx, 'aura', Math.floor(S.t * 10) % 4, p.x + p.dx, FLOOR + 1, { alpha: 0.35 + S.chargeV * 0.65 });
-      if (p === S.p1 && S.kind === 'super' && !S.cut && !S.ougi) G.fxFrame(c, 'fx_' + def(p).fx, 'aura', Math.floor(S.t * 12) % 4, p.x + p.dx, FLOOR + 1, {});
+      if (p === S.p1 && S.kind === 'super' && !S.cut && !S.ougi) {
+        const fr = Math.floor(S.t * 12);
+        if (S.superStage >= 1) G.fxFrame(c, 'fx_' + def(p).fx, 'aura', (fr + 2) % 4, p.x + p.dx - 9, FLOOR + 1, { alpha: 0.55, flip: true });
+        if (S.superStage >= 2) G.fxFrame(c, 'fx_' + def(p).fx, 'aura', (fr + 1) % 4, p.x + p.dx + 9, FLOOR + 1, { alpha: 0.55 });
+        G.fxFrame(c, 'fx_' + def(p).fx, 'aura', fr % 4, p.x + p.dx, FLOOR + 1, {});
+      }
       if (p === S.cpu && S.rage && S.phase === 'fight') G.fxFrame(c, 'fx_red', 'aura', Math.floor(S.t * 10) % 4, p.x + p.dx, FLOOR + 1, { flip: true, alpha: 0.55 });
       if (p === S.cpu && S.cpuAtk && S.cpuAtk.st === 'windup' && S.cpuAtk.special) G.fxFrame(c, 'fx_' + def(p).fx, 'aura', Math.floor(S.t * 12) % 4, p.x + p.dx, FLOOR + 1, { flip: true, alpha: 0.9 });
-      const x = p.x + p.dx;
+      /* 초필살기에 묶인 상대는 부들부들 버틴다 */
+      const held = p === S.cpu && S.kind === 'super' && !S.cut && !S.ougi && S.phase === 'fight';
+      const x = p.x + p.dx + (held ? (Math.floor(S.t * 22) % 2 ? 1 : -1) * (S.superStage >= 2 ? 2 : 1) : 0);
       if (p === S.p1 && ((S.kind === 'super' && !S.cut) || (S.ougi && S.ougi.ph !== 'title') || S.hold > 0)) {
         const fl = Math.floor(S.t * 20) % 2;
         G.frame(c, sh, f, x - 1, FLOOR - 1 - fl, { flip, sil: def(p).color, alpha: 0.85 });
@@ -970,7 +1034,8 @@ const Fight = (() => {
     }
     if (S.kind === 'super' && !S.cut) {
       const k = clamp(1 - S.superT / S.superMax, 0, 1);
-      G.bar(c, 120, 42, 160, 5, k, ['#fff', '#ffe14a', '#ff8a1f'], { bg: '#201008' });
+      const hurry = k < 0.3 && Math.floor(S.t * 8) % 2;
+      G.bar(c, 120, 42, 160, 5, k, hurry ? ['#fff', '#ff6a4a', '#c01a1a'] : ['#fff', '#ffe14a', '#ff8a1f'], { bg: '#201008' });
     }
   }
   function drawCut(c) {
@@ -1156,8 +1221,17 @@ const Fight = (() => {
       if (S.phase === 'roundEnd') { if (S.phaseT > 2.4) afterRound(); return; }
       if (S.phase === 'match') { if (S.phaseT > 4.2 && !S.done) { S.done = true; results(); } return; }
       if (S.phase !== 'fight') return;
-      if (S.kind === 'super' && !S.cut) {
+      /* 글 치는 시간은 기 모으기(S.ougi)와 컷신이 끝난 뒤부터 센다 */
+      if (S.kind === 'super' && !S.cut && !S.ougi) {
         S.superT += dt;
+        S.superK = lerp(S.superK, prog(), 0.14);
+        const sg = Math.min(2, Math.floor(prog() * 3));
+        if (sg > S.superStage) superStage(sg);
+        /* 둘레의 기가 빨려 들어온다. 칠수록 거세진다 */
+        if (Math.random() < 0.25 + S.superK * 0.75) {
+          const a = rand(0, Math.PI * 2), r = rand(60, 100), col = FX[def(S.p1).fx];
+          G.P.add({ x: S.p1.x + Math.cos(a) * r, y: FLOOR - 56 + Math.sin(a) * r * 0.8, vx: -Math.cos(a) * r * 2.4, vy: -Math.sin(a) * r * 1.9, life: 0.38, col: pick([col[0], col[1], col[2]]), s: 1 + (S.superK > 0.5) });
+        }
         if (S.superT >= S.superMax) { superFinish(false); return; }
         if (Math.floor(S.superT * 10) !== S.lastSp) {
           S.lastSp = Math.floor(S.superT * 10);
@@ -1231,6 +1305,8 @@ const Fight = (() => {
     S.queue = [];
     S.specialTexts = TEXTS.proverbs.filter((x) => x.length <= 22);
     S.supers = superTexts();
+    S.usedSupers = [];
+    S.superCut = 0;
     S.stats = new Stats();
     S.round = 0;
     S.counters = 0; S.specialsN = 0; S.superN = 0; S.dmgDone = 0;

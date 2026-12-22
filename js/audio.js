@@ -170,6 +170,13 @@ const Sound = (() => {
       tone({ t, type: 'sawtooth', f: 110, f2: 880, slide: 0.45, dur: 0.45, vol: 0.12, filter: { f: 400, f2: 5000, dur: 0.45, q: 6 } });
       noise({ t, f: 600, f2: 6000, q: 3, dur: 0.45, vol: 0.08 });
     },
+    /* 초필살기 글을 치는 동안 기가 한 단계씩 솟을 때 */
+    surge(n = 1) {
+      const t = T(), base = 57 + n * 5;
+      tone({ t, type: 'sawtooth', f: 90 * n, f2: 700 + n * 400, slide: 0.35, dur: 0.38, vol: 0.12, filter: { f: 500, f2: 6000, dur: 0.35, q: 5 } });
+      [0, 7, 12, 16].forEach((s, i) => tone({ t: t + 0.05 + i * 0.05, type: 'square', f: freq(base + s), dur: 0.09, vol: 0.07, release: 0.14, rev: 0.4 }));
+      noise({ t, f: 400, f2: 7000, q: 2, dur: 0.4, vol: 0.1 });
+    },
     special() {
       const t = T();
       noise({ t, ft: 'bandpass', f: 1200, f2: 300, q: 0.8, dur: 0.6, vol: 0.3, rev: 0.5 });

@@ -23,6 +23,9 @@ const Play = (() => {
   let last = 0, acc = 0, raf = 0;
   const STEP = 1 / 60;
   let lastOpts = null, lastMode = null;
+  /* 결과 화면의 세 번째 단추: { key, label, last } — 한 단계 낮추기·올리기·다음 글처럼 도움말을 바로 따라 할 수 있게 */
+  let alt = null;
+  const ARROW = { ArrowUp: '↑', ArrowDown: '↓', ArrowRight: '→' };
   /* 게임 시간 타이머: 멈춤·멈칫·느린 화면을 따르고, 모드를 나가면 모두 사라진다 */
   let timers = [];
   function after(sec, fn) { timers.push({ t: sec, fn }); }
@@ -141,7 +144,14 @@ const Play = (() => {
     }
   }
   /* 멈춘 채로 다시 시작·나가기: 멈춤을 풀면 옛 판의 입력이 한 번 더 판정되므로, 풀지 않고 stop()에서 입력기를 통째로 비운다 */
-  function retry() { const m = lastMode, o = lastOpts; paused = false; if (Sound.ctx) Sound.ctx.resume(); start(m, Object.assign({}, o, { retry: true })); }
+  /* change: 고른 것 가운데 바꿔서 다시 할 것 (상대 실력·빠르기·글) */
+  function retry(change) {
+    const o = Object.assign({}, lastOpts, { retry: true });
+    if (change && o.last) o.last = Object.assign({}, o.last, change);
+    paused = false;
+    if (Sound.ctx) Sound.ctx.resume();
+    start(lastMode, o);
+  }
   function quit() { paused = false; if (Sound.ctx) Sound.ctx.resume(); stop(); App.lobby(); }
 
   /* 내 최고 기록과 견주는 막대 */
@@ -159,6 +169,7 @@ const Play = (() => {
     if (ended || !mode) return;
     ended = true;
     endT = performance.now();
+    alt = r.alt || null;
     /* 저장하는 동안 나가거나 다시 시작해도 이 판의 모드로 저장·순위를 본다 */
     const mid = mode.id;
     Typer.stop();
@@ -167,7 +178,7 @@ const Play = (() => {
     const miss = Coach.gameMiss();
     Coach.saveWeak();
     ov.innerHTML = `<div class="res-card" data-mode="${mid}">
-      <div class="res-head">${esc(r.head || '결과')}</div>
+      <div class="res-head${r.lose ? ' lose' : ''}">${esc(r.head || '결과')}</div>
       <div class="res-sub">${esc(r.sub || '')}</div>
       <div class="res-main">
         <div class="res-grade g-${(r.grade || 'C').toLowerCase()}">${esc(r.grade || 'C')}</div>
@@ -183,13 +194,14 @@ const Play = (() => {
       <div class="res-save" id="res-save">기록 저장 중…</div>
       <div class="res-btns">
         <button class="btn btn-hot" data-r="retry">다시 하기 <kbd>Enter</kbd></button>
+        ${alt ? `<button class="btn btn-alt" data-r="alt">${esc(alt.label)} <kbd>${ARROW[alt.key]}</kbd></button>` : ''}
         <button class="btn btn-ghost" data-r="quit">모드 고르기 <kbd>Esc</kbd></button>
       </div></div>`;
     ov.hidden = false;
     ov.onclick = (e) => {
       const b = e.target.closest('[data-r]');
       if (!b) return;
-      if (b.dataset.r === 'retry') retry(); else quit();
+      if (b.dataset.r === 'retry') retry(); else if (b.dataset.r === 'alt') retry(alt.last); else quit();
     };
     $$('.count', ov).forEach((el) => {
       const to = +el.dataset.to;
@@ -251,6 +263,7 @@ const Play = (() => {
       /* 마지막 글자를 치던 손이 Enter를 눌러 결과를 건너뛰지 않도록 잠깐 기다린다 */
       if (performance.now() - endT < 1500) { e.preventDefault(); return; }
       if (e.key === 'Enter') { e.preventDefault(); retry(); }
+      else if (alt && e.key === alt.key) { e.preventDefault(); retry(alt.last); }
       else if (e.key === 'Escape') { e.preventDefault(); quit(); }
       return;
     }

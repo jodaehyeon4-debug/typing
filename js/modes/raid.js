@@ -470,8 +470,11 @@ const Raid = (() => {
     const tip = !win && st.acc < 92 ? '틀리면 보스가 체력을 되찾아요. 조금 천천히, 정확하게 치면 훨씬 빨리 쓰러져요.'
       : S.strikes > S.counters ? '보스가 기를 모을 때 파란 글자를 먼저 보세요. 막으면 4초쯤 피해가 2배가 돼요.'
         : !win ? '금색 낱말을 안 틀리고 치면 급소 공격이 나가요. 다음에는 꼭 쓰러뜨려 봐요!' : null;
+    const nextText = (S.text + 1) % TEXTS.long.length;
     Play.end({
       head: win ? 'BOSS DOWN!' : S.phase === 'lose' ? '쓰러졌다…' : '끝까지 버텼다!',
+      lose: S.phase === 'lose',
+      alt: { key: 'ArrowRight', label: `다음 글 「${TEXTS.long[nextText].title}」`, last: { text: nextText } },
       sub: `${bossDef().name} · 「${TEXTS.long[S.text].title}」 · ${fighter().name}`,
       grade: gradeOf(score100),
       kpm: st.kpm, acc: st.acc, score: S.dmg, keys: st.keys,

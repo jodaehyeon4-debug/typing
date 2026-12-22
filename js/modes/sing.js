@@ -71,6 +71,7 @@ const Sing = (() => {
     Sound.ensure();
     Sound.sfx.select();
     if (S.opts) S.opts.last = { singer: S.singer, song: S.song, level: S.level };
+    Settings.set('singLv', S.level);
     const song = SING_SONGS[S.song];
     S.phase = 'intro';
     S.phaseT = 0;
@@ -271,8 +272,15 @@ const Sing = (() => {
     const n = Math.max(1, S.syl);
     const timing = ((S.counts.PERFECT + (S.counts.GREAT + S.counts.FAST) * 0.85 + S.counts.GOOD * 0.5 + S.counts.LATE * 0.2) / n) * 100;
     const up = SING_LEVELS[S.level + 1];
-    if (up && st.kpm >= up.kpm * 0.9 && st.acc >= 90) S.tip = `손이 노래보다 빨라요! 다음에는 '${up.name}'(${up.kpm}타) 빠르기로 도전해 봐요.`;
-    else if (S.level > 0 && S.counts.GOOD + S.counts.LATE > n * 0.6) S.tip = '노래가 조금 빨랐어요. 한 단계 낮은 빠르기로 하면 PERFECT가 늘어나요.';
+    const nextSong = (S.song + 1) % SING_SONGS.length;
+    let alt = { key: 'ArrowRight', label: `다음 노래 「${SING_SONGS[nextSong].title}」`, last: { song: nextSong } };
+    if (up && st.kpm >= up.kpm * 0.9 && st.acc >= 90) {
+      S.tip = `손이 노래보다 빨라요! 다음에는 '${up.name}'(${up.kpm}타) 빠르기로 도전해 봐요.`;
+      alt = { key: 'ArrowUp', label: `${up.name} 빠르기로`, last: { level: S.level + 1 } };
+    } else if (S.level > 0 && S.counts.GOOD + S.counts.LATE > n * 0.6) {
+      S.tip = '노래가 조금 빨랐어요. 한 단계 낮은 빠르기로 하면 PERFECT가 늘어나요.';
+      alt = { key: 'ArrowDown', label: `${SING_LEVELS[S.level - 1].name} 빠르기로`, last: { level: S.level - 1 } };
+    }
     const score100 = st.acc * 0.5 + timing * 0.5;
     const song = SING_SONGS[S.song];
     Play.end({
@@ -281,7 +289,7 @@ const Sing = (() => {
       grade: gradeOf(score100),
       kpm: st.kpm, acc: st.acc, score: st.score, keys: st.keys,
       extra: [['PERFECT', S.counts.PERFECT, '번'], ['최고 콤보', st.maxCombo, ''], ['관객 열기', Math.round(S.crowdMax), '%'], ['점수', fmt(st.score), '']],
-      tip: S.tip,
+      tip: S.tip, alt,
       tier: S.level,
       ach: { perfects: S.counts.PERFECT, syl: n, maxCombo: st.maxCombo, crowd: Math.round(S.crowdMax), score100, song: S.song, singer: S.singer, lv: S.level },
     });
