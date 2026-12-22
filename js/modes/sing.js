@@ -31,6 +31,19 @@ const Sing = (() => {
   function setPose(f, t, next) { S.pose = { f, t, next }; }
 
   /* ---------- 고르기 ---------- */
+  /* 이 노래의 소절이 모두 한 줄에 들어가는 글씨 크기. 두 줄로 꺾이면 칸이 커져서 치는 도중에 무대가 줄었다 늘었다 한다 */
+  let pxFor = { key: '', px: 24 };
+  function linePx() {
+    const p = $('#type-panel'), cs = getComputedStyle(p), base = 12 * (parseFloat(cs.getPropertyValue('--fs')) || 2);
+    const w = p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4, top = base + (Settings.get('big') ? 12 : 0);
+    const key = [S.song, S.level, w, top].join();
+    if (pxFor.key !== key) {
+      let px = top;
+      while (px > 16 && !songLines().every((l) => lineWidth(l, px) + l.length <= w)) px--;
+      pxFor = { key, px };
+    }
+    return pxFor.px;
+  }
   function renderPanel() {
     const p = $('#type-panel');
     if (!S) return;
@@ -53,9 +66,10 @@ const Sing = (() => {
     p.onclick = () => Typer.focus();
     const song = SING_SONGS[S.song];
     const lines = songLines(), line = lines[S.li], next = lines[S.li + 1];
+    const px = linePx();
     p.innerHTML = `<div class="sg-play" style="--sc:${song.color}">
-      <div class="sg-line ${S.wrongT > 0 ? 'shake' : ''}">${line ? charsHTML(line, S.st) : ''}</div>
-      <div class="sg-typed">${line ? typedHTML(line, S.st) : ''}</div>
+      <div class="sg-line ${S.wrongT > 0 ? 'shake' : ''}" style="font-size:${px}px">${line ? charsHTML(line, S.st) : '&nbsp;'}</div>
+      <div class="sg-typed" style="font-size:${px}px">${line ? typedHTML(line, S.st) : ''}</div>
       <div class="sg-next"><span class="sg-count">${Math.min(S.li + 1, lines.length)}<small>/${lines.length}</small></span>${next ? '다음 ▸ ' + esc(next) : '마지막 소절이에요!'}</div>
     </div>
     <div class="tp-hint">노랫말을 끝까지 치면 다음 소절로 넘어가요 · 노래 막대의 하얀 줄과 함께 치면 PERFECT · <kbd>Esc</kbd> 멈춤</div>`;

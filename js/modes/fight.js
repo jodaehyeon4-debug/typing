@@ -44,7 +44,11 @@ const Fight = (() => {
   function pickSuper() {
     const budget = Math.max(20, ((S.stats.live() || 60) / 60) * 17);
     const far = (t) => Math.abs(Hangul.keysOf(t) - budget);
-    const left = S.supers.filter((t) => !S.usedSupers.includes(t)).sort((a, b) => far(a) - far(b));
+    /* 두 줄이 되면 칸이 커지면서 무대가 줄어든다. 창과 글씨 크기에 맞춰 한 줄에 들어가는 글만 고른다 */
+    const p = $('#type-panel'), cs = getComputedStyle(p), w = p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
+    const px = 12 * (parseFloat(getComputedStyle(p).getPropertyValue('--fs')) || 2) + (Settings.get('big') ? 12 : 0);
+    const fresh = S.supers.filter((t) => !S.usedSupers.includes(t)), one = fresh.filter((t) => lineWidth(t, px) <= w);
+    const left = (one.length > 5 ? one : fresh).sort((a, b) => far(a) - far(b));
     const t = pick(left.slice(0, 7));
     S.usedSupers.push(t);
     return t;

@@ -297,6 +297,16 @@ const Typer = (() => {
   };
 })();
 
+/* 줄 글씨(Galmuri11)로 한 줄의 실제 폭을 잰다. 띄어쓰기 칸은 화면에서 최소 0.5em이다 */
+let lineCtx = null;
+function lineWidth(str, px) {
+  if (!lineCtx) lineCtx = document.createElement('canvas').getContext('2d');
+  lineCtx.font = `${px}px Galmuri11`;
+  const spaces = (str.match(/ /g) || []).length;
+  const spW = Math.max(lineCtx.measureText('\u00a0').width, px * 0.5);
+  return lineCtx.measureText(str.replace(/ /g, '')).width + spaces * spW;
+}
+
 /* 목표 글자와 입력 상태를 글자 칸 HTML로.
    overlay: 틀린 칸·조합 중인 칸에 친 글자를 겹쳐 보여 준다(낱말용)
    mark(i): 그 칸에 덧붙일 클래스 이름 (금색 낱말·막기 글자처럼 눈에 띄어야 하는 자리) */

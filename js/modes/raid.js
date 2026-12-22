@@ -6,6 +6,9 @@ const Raid = (() => {
   const FLOOR = 204;
   const PX = 96, BX = 296, NEAR = 182; /* 물러난 자리, 보스 자리, 달려들어 때리는 자리 */
   const HP_PER_KEY = 21;
+  const LONGEST = 4;       /* 천천히 치는 학생도 이쯤(분)이면 보스를 쓰러뜨리게 */
+  const DMG_PER_KEY = 38;  /* 콤보·급소·문장 강타까지 더해 한 타에 들어가는 보통 피해 */
+  const WAIT = [8.5, 7.2, 6], SLACK = [1.3, 1.18, 1.1];   /* 화가 난 정도마다: 다음 공격까지 쉬는 시간, 막을 때 남는 여유 */
   let S = null;
 
   /* 한 줄에 쓸 수 있는 폭(px)과 글씨 크기: 타자 칸 너비와 글씨 크기에 맞춰 (큰 글씨면 줄이 짧아진다) */
@@ -20,21 +23,12 @@ const Raid = (() => {
     const inner = p.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
     return { w: inner - 110, px };
   }
-  /* 줄 글씨(Galmuri11)로 실제 폭을 잰다. 띄어쓰기 칸은 화면에서 최소 0.5em이다 */
-  let mctx = null;
-  function textW(str, px) {
-    if (!mctx) mctx = document.createElement('canvas').getContext('2d');
-    mctx.font = `${px}px Galmuri11`;
-    const spaces = (str.match(/ /g) || []).length;
-    const spW = Math.max(mctx.measureText('\u00a0').width, px * 0.5);
-    return mctx.measureText(str.replace(/ /g, '')).width + spaces * spW;
-  }
   /* 글을 줄로 나누고 줄에 딸린 값을 다시 센다 */
   function layoutLines() {
     const b = lineBox();
     S.box = `${Math.round(b.w)}/${b.px}`;
     const avail = b.w * 0.96;
-    S.lines = wrap(TEXTS.long[S.text].t, (line, k) => line.length <= 32 * k && textW(line, b.px) <= avail * k);
+    S.lines = wrap(TEXTS.long[S.text].t, (line, k) => line.length <= 32 * k && lineWidth(line, b.px) <= avail * k);
     S.totalChars = S.lines.reduce((a, l) => a + l.length, 0);
     S.totalKeys = S.lines.reduce((a, l) => a + Hangul.keysOf(l), 0);
     /* 띄어쓰기를 뺀 한 글자에 드는 글쇠 수 (보스 공격 막기 글자 수를 정할 때 쓴다) */
@@ -63,7 +57,10 @@ const Raid = (() => {
   }
 
   /* 내 빠르기로 이 글을 치는 데 걸리는 시간(분) */
-  const minutes = (x) => Math.max(1, Math.round(Hangul.keysOf(x.t) / Math.max(60, (S.best || 110) * 0.85)));
+  const minutes = (x) => {
+    const keys = Hangul.keysOf(x.t), kpm = Math.max(30, (S.best || 110) * 0.9);
+    return Math.max(1, Math.round(Math.min(keys, hpFor(kpm, keys) / 34) / kpm));
+  };
 
   /* ---------- 패널 ---------- */
   /* 금색 낱말과 지금 막아야 할 글자 */
@@ -95,12 +92,13 @@ const Raid = (() => {
     const pct = Math.floor((S.doneChars / S.totalChars) * 100);
     const rows = [];
     const big = !!Settings.get('big');
-    if (i > 0 && !big) rows.push(`<div class="rd-line done">${esc(L[i - 1])}</div>`);
+    /* 줄 수를 늘 같게 두어(없으면 빈 줄) 판 도중에 무대 크기가 바뀌지 않게 한다. 둘째 다음 줄은 작게 보여 준다:
+       칸이 171px을 넘지 않아야 크롬북 창에서 무대가 딱 2배(또렷한 도트)로 나온다 */
     if (L[i] != null) {
       rows.push(`<div class="rd-line cur ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(L[i], S.st, false, mark)}</div>`);
       rows.push(`<div class="rd-typed">${typedHTML(L[i], S.st)}</div>`);
-    }
-    for (let k = i + 1; k < Math.min(L.length, i + (big ? 2 : 3)); k++) rows.push(`<div class="rd-line next">${esc(L[k])}</div>`);
+    } else rows.push('<div class="rd-line cur">\u00a0</div>', '<div class="rd-typed"></div>');
+    for (let k = i + 1; k < i + (big ? 2 : 3); k++) rows.push(`<div class="rd-line next">${esc(L[k] || '\u00a0')}</div>`);
     const mode = S.phase === 'fight' ? (S.atk.st === 'windup' ? 'guard' : S.atk.st === 'stagger' ? 'weak' : '') : '';
     p.innerHTML = `<div class="rd-play ${mode}">
       <div class="rd-side"><div class="rd-pct">${pct}<small>%</small></div><div class="rd-l">${Math.min(i + 1, L.length)} / ${L.length}줄</div><div class="rd-l" id="rd-kpm">${liveKpm()}타</div></div>
@@ -138,8 +136,7 @@ const Raid = (() => {
     S.phaseT = 0;
     S.stats = new Stats();
     S.x = PX; S.tx = PX; S.trail = []; S.crits = 0; S.gold = null; S.say = null; S.numT = 0;
-    S.maxHp = Math.round(S.totalKeys * HP_PER_KEY);
-    S.hp = S.maxHp; S.shownHp = S.hp;
+    fillHp();
     S.php = 100; S.shownPhp = 100;
     S.dmg = 0;
     S.enrage = 0;
@@ -157,6 +154,12 @@ const Raid = (() => {
     G.fit();
     Coach.refresh();
     say('start');
+  }
+  /* 보스 체력: 글 길이만큼. 천천히 치는 학생은 LONGEST분쯤에 끝나게 줄인다. 기록이 없는 학생은 첫 줄을 쳐 본 뒤에 맞춘다 */
+  const hpFor = (kpm, keys = S.totalKeys) => Math.round(Math.min(keys * HP_PER_KEY, Math.max(4500, kpm * LONGEST * DMG_PER_KEY)));
+  function fillHp() {
+    S.fitHp = !S.best;
+    S.hp = S.shownHp = S.maxHp = hpFor(S.best ? S.best * 0.9 : 999);
   }
   /* 보스의 한마디 (체력 막대 아래) */
   function say(k) {
@@ -281,6 +284,11 @@ const Raid = (() => {
     if (res.time > 0) {
       const kpm = clamp(res.keys / (res.time / 60000), 30, 600);
       S.paceKpm = S.li === 0 ? kpm : S.paceKpm * 0.4 + kpm * 0.6;
+      if (S.fitHp) {
+        S.fitHp = false;
+        const k = hpFor(kpm) / S.maxHp;
+        S.maxHp = Math.round(S.maxHp * k); S.hp = Math.round(S.hp * k); S.shownHp *= k;
+      }
     }
     if (S.phase === 'fight' && S.hp > 0) {
       const lineKeys = res.keys;
@@ -398,7 +406,7 @@ const Raid = (() => {
 
   function playerHit() {
     if (!S || S.phase !== 'fight') return;
-    const d = 10 + S.enrage * 3;
+    const d = 18 + S.enrage * 6;
     S.php = Math.max(0, S.php - d);
     S.anim = { f: F.HIT, t: 0.45 };
     S.tx = PX - 14;
@@ -763,7 +771,7 @@ const Raid = (() => {
         if (!S.rewrapped && S.phaseT > 0.1) {
           S.rewrapped = true;
           const b = lineBox();
-          if (`${Math.round(b.w)}/${b.px}` !== S.box) { layoutLines(); S.maxHp = Math.round(S.totalKeys * HP_PER_KEY); S.hp = S.shownHp = S.maxHp; setLine(); Typer.lock(true); renderPanel(); G.fit(); }
+          if (`${Math.round(b.w)}/${b.px}` !== S.box) { layoutLines(); fillHp(); setLine(); Typer.lock(true); renderPanel(); G.fit(); }
         }
         if (S.phaseT > 2.2) { S.phase = 'fight'; Typer.lock(false); Typer.focus(); Sound.sfx.go(); }
         return;
@@ -779,22 +787,22 @@ const Raid = (() => {
       /* 느리게 치는 학생에게는 공격을 드물고 길게, 막기 글자 수도 그만큼 적게.
          첫 줄을 마치기 전에는 지금 줄의 빠르기를 쓴다 */
       const live = S.li === 0 && a.st === 'wait' && a.t >= a.next ? liveKpm() : 0;
-      const pace = clamp(live > 0 ? live : S.paceKpm, 45, 400), k = 150 / pace;
+      const pace = clamp(live > 0 ? live : S.paceKpm, 28, 400), k = 150 / pace;
       if (a.st === 'wait' && a.t >= a.next) {
         /* 평소 빠르기로 치면 slack배만큼 여유가 남는 글자 수와 시간. 화가 날수록 여유가 줄어든다 */
-        const per = (S.kpg || 2.5) / (pace / 60), slack = [1.75, 1.55, 1.4][S.enrage], base = [6.4, 6, 5.6][S.enrage];
-        const need = clamp(Math.round(base / (per * slack)), 3, 9), line = S.lines[S.li] || '';
+        const per = (S.kpg || 2.5) / (pace / 60), slack = SLACK[S.enrage], base = [7.2, 7, 6.6][S.enrage];
+        const need = clamp(Math.round(base / (per * slack)), 3, 11), line = S.lines[S.li] || '';
         const rest = [...line.slice(S.st ? S.st.prog : 0)].filter((x) => x !== ' ').length;
         /* 줄이 거의 끝났으면 다음 줄에서 시작한다 */
         if (rest >= Math.min(need, 4) || a.t > a.next + 6) {
-          S.atk = { st: 'windup', t: 0, dur: clamp(Math.min(need, Math.max(rest, 1)) * per * slack, 3, 14), need };
+          S.atk = { st: 'windup', t: 0, dur: clamp(Math.min(need, Math.max(rest, 1)) * per * slack, 3, 18), need };
           aimGuard();
           Sound.sfx.charge(); Sound.sfx.roar();
           S.tx = PX + 22;
         }
       } else if (a.st === 'windup' && a.t >= a.dur) bossStrike();
-      else if (a.st === 'strike' && a.t >= 0.9) S.atk = { st: 'wait', t: 0, next: [11, 10, 8.5][S.enrage] * clamp(k, 0.7, 2) + rand(-1, 1) };
-      else if (a.st === 'stagger' && a.t >= a.dur) { S.atk = { st: 'wait', t: 0, next: [11, 10, 8.5][S.enrage] * clamp(k, 0.7, 2) + rand(0, 2) }; renderPanel(); }
+      else if (a.st === 'strike' && a.t >= 0.9) S.atk = { st: 'wait', t: 0, next: WAIT[S.enrage] * clamp(k, 0.7, 2) + rand(-1, 1) };
+      else if (a.st === 'stagger' && a.t >= a.dur) { S.atk = { st: 'wait', t: 0, next: WAIT[S.enrage] * clamp(k, 0.7, 2) + rand(0, 2) }; renderPanel(); }
       if (Math.floor(S.t * 2) !== S.lastPanel) {
         S.lastPanel = Math.floor(S.t * 2);
         const el = $('#rd-kpm');
