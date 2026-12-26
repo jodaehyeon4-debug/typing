@@ -34,7 +34,7 @@ const Coach = (() => {
         <div class="kh"><b id="kh-key"></b><span id="kh-f">글을 치기 시작하면 다음 글쇠를 알려 줘요</span></div>
       </div>`;
     R.innerHTML = `<div class="sd-box sd-top"><h4 id="sd-top-h">이번 주 TOP 5</h4><ol id="sd-top"></ol><p id="sd-gap"></p></div>
-      <div class="sd-box sd-spd"><h4>속도계</h4><canvas id="sd-g" width="120" height="66"></canvas>
+      <div class="sd-box sd-spd"><h4>속도계<small id="sd-best"></small></h4><canvas id="sd-g" width="112" height="92"></canvas>
         <div class="sg-row"><span>정확도<b id="sd-acc">—</b></span><span>틀린 글자<b id="sd-err">0</b></span></div></div>`;
     root.append(L, R);
     $$('.k', L).forEach((el) => { els[el.dataset.c] = el; });
@@ -55,7 +55,7 @@ const Coach = (() => {
     /* 큰 화면에서는 옆자리 칸도 함께 키운다(자리가 되는 만큼) */
     const z = clamp(Math.floor((gap - 6) / W * 20) / 20, 1, uiZoom()), cw = W * z;
     const x = Math.round(Math.max(4, Math.min(gap - cw - 12, (gap - cw) / 2)));
-    for (const [el, s] of [[L, 'left'], [R, 'right']]) { el.style.zoom = z; el.style[s] = x / z + 'px'; el.style.top = w.top / z + 'px'; el.style.height = w.height / z + 'px'; }
+    for (const [el, s] of [[L, 'left'], [R, 'right']]) { el.style.zoom = z; el.style[s] = x / z + 'px'; el.style.top = (w.top - 8) / z + 'px'; el.style.height = (w.height + 8) / z + 'px'; /* 화면 틀이 위로 8px 나와 있다 */ }
     L.classList.toggle('no-kbd', Settings.get('kbd') === false);
   }
 
@@ -91,7 +91,7 @@ const Coach = (() => {
     if (!k) return null;
     const shift = !!SHIFT[q];
     const name = q === '⌫' ? '지우고 다시' : q === '↵' ? 'Enter로 넘기기' : q === ' ' && n >= t.length ? 'Space로 넘기기' : NAMED[q] || '';
-    return { ch: q === '⌫' ? '←' : q === '↵' ? '↵' : q === ' ' ? '␣' : q, code: k[1], shift, f: k[2], text: (name ? name + ' · ' : '') + (shift ? `${k[2] < 4 ? '오른쪽' : '왼쪽'} Shift + ` : '') + FINGER[k[2]] };
+    return { ch: q === '⌫' ? '←' : q === '↵' ? 'Enter' : q === ' ' ? 'Space' : q, code: k[1], shift, f: k[2], text: (name ? name + ' · ' : '') + (shift ? `${k[2] < 4 ? '오른쪽' : '왼쪽'} Shift + ` : '') + FINGER[k[2]] };
   }
   const seq = (c) => (Hangul.isHangul(c) ? Hangul.keySeq(c) : [c]);
   function showKey(k) {
@@ -105,7 +105,7 @@ const Coach = (() => {
     if (els[k.code]) hot.push(els[k.code]);
     if (k.shift) hot.push(els[k.f < 4 && k.code ? 'ShiftRight' : 'ShiftLeft']);
     for (const el of hot) el.classList.add('on');
-    kh.textContent = k.ch; kh.className = 'f' + k.f;
+    kh.textContent = k.ch; kh.className = `f${k.f}${k.ch.length > 1 ? ' wd' : ''}`;
     kf.textContent = k.text;
   }
 
@@ -121,25 +121,40 @@ const Coach = (() => {
     }
     return { kpm: st.live(ek, et), acc: st.chars > 0 ? st.acc : null, errors: st.errors + (Typer.active ? Typer.errors : 0) };
   }
+  const DIAL = { cx: 56, cy: 45, from: 150, sweep: 240 };
+  let dialFace = null;
+  /* 눈금판은 최고 눈금이 바뀔 때만 다시 그린다 */
+  function face(max, mark) {
+    const key = max + '/' + mark;
+    if (dialFace && dialFace.key === key) return dialFace;
+    const f = document.createElement('canvas'), { cx, cy, from, sweep } = DIAL; f.width = 112; f.height = 92; f.key = key;
+    const c = f.getContext('2d'), at = (v) => ((from + sweep * v) * Math.PI) / 180;
+    G.disc(c, cx, cy, 45, '#0c0a0f'); G.disc(c, cx, cy, 44, '#6b6475'); G.disc(c, cx - 1, cy - 1, 43, '#cdc9d2'); G.disc(c, cx, cy, 42, '#827d88'); G.disc(c, cx, cy, 40, '#0c0a0f');
+    G.disc(c, cx, cy, 39, '#cdb987'); G.disc(c, cx - 1, cy - 1, 38, '#f6ecd2');
+    for (let i = 0; i <= 120; i++) {
+      const v = i / 120, a = at(v);
+      for (let r = 34; r <= 37; r++) G.px(c, cx + Math.cos(a) * r, cy + Math.sin(a) * r, v < 0.5 ? '#38a898' : v < 0.8 ? '#efb02a' : '#dc4030');
+    }
+    for (let i = 0; i <= 20; i++) {
+      const a = at(i / 20), big = i % 5 === 0;
+      G.line(c, cx + Math.cos(a) * 37, cy + Math.sin(a) * 37, cx + Math.cos(a) * (big ? 29 : 32), cy + Math.sin(a) * (big ? 29 : 32), '#2b2118');
+    }
+    for (const v of [0.25, 0.5, 0.75]) { const a = at(v), r = 21; G.text(c, Math.round(max * v), cx + 1 + Math.cos(a) * r, cy + 1 + Math.sin(a) * r, { font: 'Galmuri9', size: 10, align: 'c', valign: 'm', color: '#5e472c', outline: null }); }
+    if (mark) { const a = at(clamp(mark / max, 0, 1)); for (let r = 33; r <= 41; r++) { const w = Math.max(0, r - 37) >> 1; c.fillStyle = '#1f5aa8'; c.fillRect(Math.round(cx + Math.cos(a) * r) - w, Math.round(cy + Math.sin(a) * r) - w, w * 2 + 1, w * 2 + 1); } }
+    return (dialFace = f);
+  }
   function drawGauge(kpm) {
-    const c = $('#sd-g', R).getContext('2d');
-    const w = 120, h = 66, cx = 60, cy = 56, r1 = 50, r0 = 38;
-    const max = Math.max(200, Math.ceil(Math.max(best || 0, kpm) * 1.25 / 100) * 100);
-    c.clearRect(0, 0, w, h);
-    const N = 25, on = Math.round(clamp(kpm / max, 0, 1) * N);
-    for (let i = 0; i < N; i++) {
-      const a = Math.PI + ((i + 0.5) / N) * Math.PI, ca = Math.cos(a), sa = Math.sin(a);
-      const lit = i < on, k = i / N;
-      c.fillStyle = lit ? (k < 0.4 ? '#29e7ff' : k < 0.65 ? '#7dff3d' : k < 0.85 ? '#ffcf3d' : '#ff4a6a') : '#2a2650';
-      for (let r = r0; r <= r1; r++) c.fillRect(Math.round(cx + ca * r) - 1, Math.round(cy + sa * r) - 1, 3, 2);
-      if (lit) { c.fillStyle = '#ffffff'; c.fillRect(Math.round(cx + ca * r1) - 1, Math.round(cy + sa * r1) - 1, 2, 2); }
-    }
-    if (best) {
-      const a = Math.PI + clamp(best / max, 0, 1) * Math.PI, x = Math.round(cx + Math.cos(a) * 55), y = Math.round(cy + Math.sin(a) * 55);
-      c.fillStyle = '#ffe14a'; c.fillRect(x - 1, y - 1, 3, 3); G.line(c, cx + Math.cos(a) * 36, cy + Math.sin(a) * 36, x, y, '#ffe14a');
-    }
-    G.num(c, Math.round(kpm), cx, cy - 14, { align: 'c', valign: 'm', size: 24, bold: true, color: best && kpm > best ? '#ffe14a' : '#ffffff', ow: 2 });
-    G.text(c, best ? (kpm > best ? '신기록 속도!' : `내 최고 ${best}타`) : '타 / 분', cx, cy + 3, { align: 'c', valign: 'm', color: best && kpm > best ? '#ffe14a' : '#a29ed0', outline: null });
+    const c = $('#sd-g', R).getContext('2d'), { cx, cy, from, sweep } = DIAL;
+    const max = Math.max(200, Math.ceil((Math.max(best || 0, kpm) * 1.25) / 100) * 100), fast = best && kpm > best;
+    c.clearRect(0, 0, 112, 92);
+    c.drawImage(face(max, best || 0), 0, 0);
+    /* 바늘: 빠를수록 살짝 떤다 */
+    const a = ((from + sweep * clamp(kpm / max, 0, 1)) * Math.PI) / 180 + (kpm > 20 ? Math.sin(performance.now() / 45) * 0.014 : 0), ca = Math.cos(a), sa = Math.sin(a);
+    for (const [d, col] of [[1, 'rgba(43,33,24,.3)'], [0, '#c41e1e']]) for (let r = -7; r <= 35; r++) { const w = r < 14 ? 1.4 : r < 28 ? 0.8 : 0; for (let q = -w; q <= w; q += 0.7) G.px(c, cx + d + ca * r - sa * q, cy + d + sa * r + ca * q, col); }
+    G.disc(c, cx, cy, 5, '#0c0a0f'); G.disc(c, cx, cy, 4, '#47434c'); G.px(c, cx - 2, cy - 2, '#d3cfd8', 2);
+    G.pane(c, cx - 25, 65, 50, 23, { rim: 'steel' });
+    G.num(c, Math.round(kpm), cx + 1, 81, { align: 'c', valign: 'm', size: 24, bold: true, color: fast ? '#8fe06a' : '#ffc93a', outline: null });
+    $('#sd-best').textContent = fast ? '신기록 속도!' : best ? `내 최고 ${best}타` : '1분에 치는 타수';
   }
   function tick() {
     if (!mode || !shown || Play.ended) return;
@@ -168,7 +183,7 @@ const Coach = (() => {
     $('#sd-top').innerHTML = li.join('');
     const i = rows.findIndex((r) => Store.ownerOf(r) === me);
     const goal = i > 0 ? rows[i - 1] : i < 0 && rows.length ? rows[rows.length - 1] : null;
-    $('#sd-gap').innerHTML = i === 0 ? '👑 지금 1등이에요. 자리를 지켜요!' : goal ? `<b>${goal.kpm + 1}타</b>면 ${i > 0 ? i : rows.length}등이 될 수 있어요` : '첫 기록의 주인공이 되어 봐요!';
+    $('#sd-gap').innerHTML = i === 0 ? '지금 1등이에요. 자리를 지켜요!' : goal ? `<b>${goal.kpm + 1}타</b>면 ${i > 0 ? i : rows.length}등이 될 수 있어요` : '첫 기록의 주인공이 되어 봐요!';
   }
 
   /* ---------- 친 글자 날리기 ---------- */

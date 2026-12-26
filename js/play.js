@@ -76,11 +76,13 @@ const Play = (() => {
     Sound.hush();
     if (mode && mode.destroy) mode.destroy();
     mode = null;
+    G.cv.onclick = G.cv.onmousemove = spots = null; G.cv.style.cursor = '';
     Coach.detach();
   }
   function loop(ts) {
     if (!running) return;
     raf = requestAnimationFrame(loop);
+    if (spots && G.cv.style.cursor && !spots()) G.cv.style.cursor = ''; /* 고르기가 끝나면 손가락 모양을 푼다 */
     let dt = Math.min(0.1, (ts - last) / 1000);
     last = ts;
     if (!paused) {
@@ -157,8 +159,7 @@ const Play = (() => {
 
   /* 내 최고 기록과 견주는 막대 */
   function bestLine(kpm, best, noSave) {
-    if (!kpm || noSave) return '';
-    if (!best) return '<div class="res-best first">첫 기록이에요. 다음 판에는 이 기록을 넘어 봐요!</div>';
+    if (!kpm || noSave || !best) return '';
     const max = Math.max(best, kpm), d = kpm - best;
     return `<div class="res-best"><span>내 최고</span><div class="rb"><i style="width:${(kpm / max * 100).toFixed(1)}%"></i><u style="left:${(best / max * 100).toFixed(1)}%"></u></div>
       <b class="${d > 0 ? 'up' : ''}">${d > 0 ? `+${d}타 넘었어요!` : d === 0 ? '내 최고와 같아요!' : `${-d}타만 더!`}</b></div>`;
@@ -176,13 +177,14 @@ const Play = (() => {
     Typer.stop();
     const ov = $('#overlay');
     const kpm = Math.round(r.kpm || 0), acc = Math.round(r.acc || 0);
-    const miss = Coach.gameMiss();
+    const miss = Coach.gameMiss(), first = !Coach.best;
     Coach.saveWeak();
     ov.innerHTML = `<div class="res-card" data-mode="${mid}">
       <div class="res-head${r.lose ? ' lose' : ''}">${esc(r.head || '결과')}</div>
       <div class="res-sub">${esc(r.sub || '')}</div>
       <div class="res-main">
-        <div class="res-grade g-${(r.grade || 'C').toLowerCase()}">${esc(r.grade || 'C')}</div>
+        <div class="res-pic"><canvas id="res-photo" width="100" height="76"></canvas><span>${new Date().getMonth() + 1}월 ${new Date().getDate()}일</span>
+          <div class="res-grade g-${(r.grade || 'C').toLowerCase()}">${esc(r.grade || 'C')}</div></div>
         <div class="res-stats">
           <div><span>타수</span><b class="count" data-to="${kpm}">0</b><i>타/분</i></div>
           <div><span>정확도</span><b class="count" data-to="${acc}">0</b><i>%</i></div>
@@ -191,7 +193,7 @@ const Play = (() => {
       </div>
       ${bestLine(kpm, Coach.best, r.noSave)}
       ${miss.length ? `<div class="res-miss"><span>자주 틀린 글자</span>${miss.map(([ch, n]) => `<b>${esc(ch)}<i>${n}번</i></b>`).join('')}<small>다음 판에 이 글자가 든 낱말을 섞어 줄게요</small></div>` : ''}
-      ${r.tip ? `<div class="res-tip">💡 ${esc(r.tip)}</div>` : ''}
+      ${r.tip ? `<div class="res-tip">${esc(r.tip)}</div>` : ''}
       <div class="res-save" id="res-save">기록 저장 중…</div>
       <div class="res-btns">
         <button class="btn btn-hot" data-r="retry">다시 하기 <kbd>Enter</kbd></button>
@@ -199,6 +201,8 @@ const Play = (() => {
         <button class="btn btn-ghost" data-r="quit">모드 고르기 <kbd>Esc</kbd></button>
       </div></div>`;
     ov.hidden = false;
+    /* 끝난 장면을 사진 한 장으로 남긴다 */
+    if (mode.photo) { const c = $('#res-photo').getContext('2d'); c.imageSmoothingEnabled = false; c.save(); try { mode.photo(c); } catch (e) { /* 사진이 없어도 결과는 그대로 */ } c.restore(); }
     Sound.announce({ S: 'g_s', A: 'g_a', B: 'g_b' }[r.grade] || 'g_c', 0.4);
     ov.onclick = (e) => {
       const b = e.target.closest('[data-r]');
@@ -224,7 +228,7 @@ const Play = (() => {
       let msg = '';
       if (out.short) msg = `순위에는 맞게 친 타수가 ${MIN_KEYS}타 이상인 판만 올라가요. 조금 더 길게 도전해 봐요!`;
       else if (!out.counted) msg = kpm > 0 && acc < MIN_ACC ? `정확도 ${MIN_ACC}% 이상일 때 순위에 올라가요.` : '';
-      else if (out.newBest.all) msg = '🎉 내 최고 기록 경신!';
+      else if (out.newBest.all) msg = first ? '첫 기록을 남겼어요!' : '내 최고 기록을 넘었어요!';
       else if (out.newBest[weekKey()]) msg = '이번 주 내 최고 기록!';
       else msg = '기록을 저장했어요.';
       if (out.counted) {
@@ -242,14 +246,14 @@ const Play = (() => {
       if (qd && qd.done.length && ov.contains(saveEl)) {
         const box = document.createElement('div');
         box.className = 'res-titles res-quest';
-        box.innerHTML = `<b>🎯 오늘의 도전 ${qd.all ? '모두 완료! 도장 1개를 받았어요' : '완료!'}</b> ` + qd.done.map((q) => `<span class="tt-chip rq">${esc(q.t)}</span>`).join(' ');
+        box.innerHTML = `<b>오늘의 도전 ${qd.all ? '모두 완료! 도장 1개를 받았어요' : '완료!'}</b> ` + qd.done.map((q) => `<span class="tt-chip rq">${esc(q.t)}</span>`).join(' ');
         saveEl.after(box);
         if (!got.length) { if (qd.all) Sound.sfx.fanfare(); else Sound.sfx.perfect(); }
       }
       if (got.length && ov.contains(saveEl)) {
         const box = document.createElement('div');
         box.className = 'res-titles';
-        box.innerHTML = `<b>🏅 새 칭호!</b> ` + got.map((T) => `<span class="tt-chip r${T.r}" title="${esc(T.desc)}">${esc(T.name)}</span>`).join(' ');
+        box.innerHTML = `<b>새 칭호!</b> ` + got.map((T) => `<span class="tt-chip r${T.r}" title="${esc(T.desc)}">${esc(T.name)}</span>`).join(' ');
         saveEl.after(box);
         Sound.sfx.fanfare();
       }
@@ -289,7 +293,7 @@ const Play = (() => {
   document.addEventListener('DOMContentLoaded', () => {
     const scr = $('#scr-play');
     if (scr) scr.addEventListener('click', (e) => {
-      if (!running || paused || ended || e.target.closest('#overlay, button, [data-song], [data-lv], [data-t]')) return;
+      if (!running || paused || ended || e.target.closest('#overlay, button')) return;
       if (Typer.active) Typer.focus();
     });
   });
@@ -300,8 +304,23 @@ const Play = (() => {
     return [((e.clientX - r.left) / r.width) * G.W, ((e.clientY - r.top) / r.height) * G.H];
   }
 
+  /* 무대 안의 누를 수 있는 자리. list()가 지금 있는 자리들을 돌려주고, 고르기 화면이 아니면 null을 돌려준다.
+     누르면 그 자리의 f를 부르고, 올리면 손가락 모양으로 바뀐다 */
+  let spots = null;
+  function touch(list) {
+    spots = list;
+    const find = (e) => {
+      const hits = list();
+      if (!hits) return null;
+      const [x, y] = canvasPoint(e);
+      return hits.find((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+    };
+    G.cv.onclick = (e) => { const h = find(e); if (h) h.f(); else if (Typer.active) Typer.focus(); };
+    G.cv.onmousemove = (e) => { G.cv.style.cursor = find(e) ? 'pointer' : ''; };
+  }
+
   return {
-    start, stop, end, pause, retry, quit, canvasPoint, after,
+    start, stop, end, pause, retry, quit, touch, after,
     get mode() { return mode; }, get paused() { return paused; }, get ended() { return ended; }, get running() { return running; },
   };
 })();

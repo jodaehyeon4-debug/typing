@@ -100,6 +100,7 @@ const Fight = (() => {
   function strike(p, mv, t, pre) {
     setAnim(p, [...(pre ? [{ f: mv[0], t: pre }] : []), { f: mv[1], t, sm: 1 }]);
     if (mv[3]) { p.hop = mv[3]; p.hopT = HOP; }
+    p.step = stepIn(p.id, mv[1]); p.stepT = (pre || 0) + t;
   }
   /* 다음 글자를 기다리는 자세: 다음 기술의 준비 칸 (빙글 도는 순간에 멈춰 서지는 않게) */
   function ready(p, n) { const f = def(p), a = f.combo[n % f.combo.length][0]; return a === f.spin ? F.PA : a; }
@@ -161,7 +162,7 @@ const Fight = (() => {
       const rush = 1 + Math.min(10, S.stats.combo) * 0.04;
       p1Attack('word', (2 + res.keys * 0.45) * might() * (clean ? rush : 0.5), res.keys);
       S.p1.pow = Math.min(100, S.p1.pow + res.keys * 1.5 * f.pow);
-      if (S.chain >= f.chain) { S.chain = 0; setTarget('special'); S.banner = { t: 1.2, txt: '필살기 찬스!', sub: f.special }; Sound.sfx.charge(); return; }
+      if (S.chain >= f.chain) { S.chain = 0; setTarget('special'); S.banner = { t: 1.2, wait: afterCounter(), txt: '필살기 찬스!', sub: f.special }; Sound.sfx.charge(); return; }
       setTarget('word');
     } else if (S.kind === 'special') {
       const acc = res.okChars / Math.max(1, res.chars);
@@ -478,9 +479,12 @@ const Fight = (() => {
     G.P.add({ x, y, type: 'ringx', life: 0.35, r: 6, r2: 70, col: FX[kind][1] });
     G.P.add({ x, y, type: 'ringx', life: 0.5, r: 10, r2: 110, col: '#ffffff' });
   }
+  /* '카운터!' 글씨가 떠 있는 동안은 알림 띠를 잠깐 미뤄서 두 글이 겹치지 않게 한다 */
+  const afterCounter = () => (S.counterT > 0 ? 0.8 : 0), showing = () => S.banner && S.banner.t > 0 && !(S.banner.wait > 0);
   function p1Attack(kind, dmg, keys, acc = 1) {
     const p = S.p1, f = def(p);
     const countered = S.cpuAtk && S.cpuAtk.st === 'windup';
+    if (countered) S.counterT = 1;
     if (kind === 'word') {
       /* 낱말을 끝내는 한 방: 낱말이 길수록 큰 기술이 나간다 (뛰어오르거나 들어 메친다) */
       const mv = keys >= 10 ? f.fin.b : keys >= 7 ? f.fin.l : f.fin.s, d = dmg * (countered ? 1.5 : 1);
@@ -586,7 +590,7 @@ const Fight = (() => {
   function enrage() {
     S.rage = true;
     S.cpuNext = Math.min(S.cpuNext, S.cpuClock + 1.4);
-    S.banner = { t: 1.3, txt: `${def(S.cpu).name}의 마지막 힘!`, sub: '공격이 빨라져요. 카운터를 노려요', cpu: true };
+    S.banner = { t: 1.3, wait: afterCounter(), txt: `${def(S.cpu).name}의 마지막 힘!`, sub: '공격이 빨라져요. 카운터를 노려요', cpu: true };
     speak(S.cpu, 'go', NAME);
     G.P.fx('fx_red', 'shock', S.cpu.x, FLOOR + 2, { life: 0.5 });
     G.P.add({ x: S.cpu.x, y: FLOOR - 56, type: 'ringx', life: 0.5, r: 8, r2: 90, col: '#ff4a4a' });
@@ -597,7 +601,7 @@ const Fight = (() => {
     if (S.clutch || S.p1.hp > 30) return;
     S.clutch = true;
     S.p1.pow = Math.min(100, S.p1.pow + 45);
-    S.banner = { t: 1.6, txt: '역전 찬스!', sub: S.p1.pow >= 100 ? '↑ 키로 초필살기를 써요' : 'POW가 솟아올라요' };
+    S.banner = { t: 1.6, wait: afterCounter(), txt: '역전 찬스!', sub: S.p1.pow >= 100 ? '↑ 키로 초필살기를 써요' : 'POW가 솟아올라요' };
     G.P.add({ x: S.p1.x, y: FLOOR - 56, type: 'ringx', life: 0.5, r: 8, r2: 90, col: '#ffe14a' });
     Sound.sfx.coin();
     chant(0.4);
@@ -772,7 +776,7 @@ const Fight = (() => {
     if (!S) return;
     if (S.phase === 'select' || S.phase === 'vs') {
       const f = FIGHTERS[S.pick];
-      p.innerHTML = `<div class="ft-pick"><p class="ft-desc"><b style="color:${f.color}">${f.name}</b> ${esc(f.desc)}</p>
+      p.innerHTML = `<div class="ft-pick"><p class="ft-desc"><b class="ft-nm" style="--c:${f.color}">${f.name}</b> ${esc(f.desc)}</p>
         <div class="sg-levels">${LV_ORDER.map((i) => `<button class="sg-lv ${i === S.lvI ? 'on' : ''}" data-lv="${i}">${CPU_LV[i].name} 상대${i === recommended() ? '<em>추천</em>' : ''}</button>`).join('')}<button class="ft-go" data-go="1">대결 시작 <kbd>Enter</kbd></button></div></div>
       <div class="tp-hint"><kbd>←</kbd><kbd>→</kbd> 캐릭터 · <kbd>↑</kbd><kbd>↓</kbd> 상대 실력 · <kbd>Enter</kbd> 결정 · <kbd>Esc</kbd> 나가기</div>`;
       p.onclick = (e) => {
@@ -921,35 +925,35 @@ const Fight = (() => {
     G.text(c, f.style, 56 + slide, 215, { align: 'c', valign: 'm', color: f.color });
     drawDemo(c, 288);
     G.big(c, '선수를 골라라!', 200, 14, { size: 12, color: 'gold' });
-    /* 얼굴 네 칸 */
+    /* 얼굴 네 칸: 고른 칸은 금테가 번쩍인다 */
     FIGHTER_IDS.forEach((id, i) => {
-      const x = 118 + i * 42, y = 28, on = id === S.pick;
-      c.fillStyle = on ? (Math.floor(S.t * 6) % 2 ? '#ff2e63' : '#ffe14a') : '#3a1a28';
-      c.fillRect(x - 2, y - 2, 42, 42);
-      drawFace(c, id, x, y, 38);
-      if (!on) { c.fillStyle = 'rgba(10,0,8,.45)'; c.fillRect(x, y, 38, 38); }
-      S.hit.push({ x: x - 2, y: y - 2, w: 42, h: 42, f: () => { if (S.pick === id) confirm(); else choose(id); } });
+      const x = 119 + i * 42, y = 28, on = id === S.pick;
+      G.pane(c, x, y, 36, 36, { rim: on ? 'brass' : 'steel' });
+      drawFace(c, id, x, y, 36);
+      if (!on) { c.fillStyle = 'rgba(12,6,14,.5)'; c.fillRect(x, y, 36, 36); }
+      else { c.fillStyle = Math.floor(S.t * 6) % 2 ? '#ee513c' : '#ffcf4a'; for (const q of [[x - 5, y - 5, 46, 2], [x - 5, y + 39, 46, 2], [x - 5, y - 5, 2, 46], [x + 39, y - 5, 2, 46]]) c.fillRect(...q); }
+      S.hit.push({ x: x - 3, y: y - 3, w: 42, h: 42, f: () => { if (S.pick === id) confirm(); else choose(id); } });
     });
-    /* 능력치와 기술 */
+    /* 다섯 칸짜리 눈금: 찬 칸은 위가 밝고 아래가 짙다 */
+    const cells = (x, y, w, n, v, cols) => {
+      G.pane(c, x, y, w, 7, { bg: '#241318' });
+      for (let j = 0; j < n; j++) { const a = Math.round((w + 1) * j / n), b = Math.round((w + 1) * (j + 1) / n) - 1; if (j < v) for (let q = 0; q < 7; q++) { c.fillStyle = cols[Math.min(4, Math.floor(q * 5 / 7))]; c.fillRect(x + a, y + q, b - a, 1); } if (j) { c.fillStyle = '#0c0a0f'; c.fillRect(x + a - 1, y, 1, 7); } }
+    };
     Object.entries(f.stats).forEach(([k, v], i) => {
-      const y = 84 + i * 15;
-      G.text(c, k, 122, y, { valign: 'm', color: '#f0e0e8' });
-      for (let j = 0; j < 5; j++) { c.fillStyle = '#05040f'; c.fillRect(154 + j * 24, y - 5, 23, 10); c.fillStyle = j < v ? f.color : '#3a1a28'; c.fillRect(155 + j * 24, y - 4, 21, 8); if (j < v) { c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(155 + j * 24, y - 4, 21, 2); } }
+      const y = 85 + i * 15;
+      G.text(c, k, 119, y, { valign: 'm', color: '#f6ecd2' });
+      cells(152, y - 3, 126, 5, v, G.HP.ok);
     });
-    G.text(c, '초필살기', 122, 134, { valign: 'm', color: '#ff9a5a' });
-    G.text(c, f.super, 278, 134, { align: 'r', valign: 'm', color: '#fff' });
-    G.text(c, '필살기까지', 122, 150, { valign: 'm', color: '#ffd0a0' });
-    G.text(c, `낱말 ${f.chain}개`, 278, 150, { align: 'r', valign: 'm', color: '#fff' });
+    G.text(c, '초필살기', 119, 134, { valign: 'm', color: '#ff9a78' });
+    G.text(c, f.super, 281, 134, { align: 'r', valign: 'm', color: '#fff' });
+    G.text(c, '필살기까지', 119, 150, { valign: 'm', color: '#ffc93a' });
+    G.text(c, `낱말 ${f.chain}개`, 281, 150, { align: 'r', valign: 'm', color: '#fff' });
     /* 상대 */
-    c.fillStyle = 'rgba(6,2,10,.7)'; c.fillRect(116, 162, 168, 56);
-    c.fillStyle = '#ff2e63'; c.fillRect(116, 162, 168, 1);
-    G.text(c, '상대 실력', 122, 173, { valign: 'm', color: '#ffb0c0' });
-    G.text(c, `${CPU_LV[S.lvI].name}`, 278, 173, { align: 'r', valign: 'm', color: '#ffe14a', bold: true });
-    LV_ORDER.forEach((lv, i) => {
-      const x = 121 + i * 40, on = LV_ORDER.indexOf(S.lvI) >= i;
-      c.fillStyle = '#05040f'; c.fillRect(x, 181, 38, 9); c.fillStyle = on ? ['#5ad65a', '#ffe14a', '#ff9a3a', '#ff3a4a'][i] : '#3a1a28'; c.fillRect(x + 1, 182, 36, 7);
-      S.hit.push({ x, y: 164, w: 40, h: 28, f: () => { S.lvI = lv; Sound.sfx.move(); renderPanel(); } });
-    });
+    c.fillStyle = '#0c0a0f'; c.fillRect(115, 161, 170, 60); c.fillStyle = '#c8963a'; c.fillRect(115, 161, 170, 1);
+    G.text(c, '상대 실력', 121, 173, { valign: 'm', color: '#ffb8a0' });
+    G.text(c, `${CPU_LV[S.lvI].name}`, 279, 173, { align: 'r', valign: 'm', color: '#ffc93a', bold: true });
+    cells(121, 184, 158, 4, LV_ORDER.indexOf(S.lvI) + 1, [['#f4ffe0', '#b9df76', '#86c046', '#57952f', '#1f3d14'], G.HP.ok, G.HP.low, G.HP.hit][LV_ORDER.indexOf(S.lvI)]);
+    LV_ORDER.forEach((lv, i) => S.hit.push({ x: 120 + i * 40, y: 164, w: 40, h: 30, f: () => { S.lvI = lv; Sound.sfx.move(); renderPanel(); } }));
     const st = LS.get(streakKey(), 0) || 0;
     G.text(c, st >= 1 ? `지금 ${st}연승 중!` : '3판 가운데 2판을 먼저 이기면 승리', 200, 205, { align: 'c', valign: 'm', color: st >= 1 ? '#ffe14a' : '#e8d8e0', size: st >= 1 ? 12 : 10, font: st >= 1 ? 'Galmuri11' : 'Galmuri9' });
   }
@@ -1105,37 +1109,33 @@ const Fight = (() => {
     const p1 = S.p1, p2 = S.cpu;
     p1.shownHp = lerp(p1.shownHp, p1.hp, 0.06);
     p2.shownHp = lerp(p2.shownHp, p2.hp, 0.06);
-    const bw = 140, by = 9, bh = 10;
-    const hpCols = (v) => (v > 30 ? ['#fff7c2', '#ffd23f', '#d08a00'] : Math.floor(S.t * 6) % 2 ? ['#ffd0c0', '#ff4a3c', '#a0101e'] : ['#fff0a0', '#ff8a3c', '#a0401e']);
-    c.fillStyle = 'rgba(5,4,15,.42)'; c.fillRect(0, 0, G.W, 37);
+    const bw = 132, by = 8, bh = 10, blink = Math.floor(S.t * 6) % 2;
     for (const p of [p1, p2]) {
-      const L = p.side === 0, x = L ? 40 : G.W - 40 - bw, fx = L ? 3 : G.W - 37, f = def(p);
-      c.fillStyle = '#05040f'; c.fillRect(fx, 3, 34, 34);
-      c.fillStyle = p.flash > 0 ? '#ffffff' : p.hp <= 30 && Math.floor(S.t * 6) % 2 ? '#ff4a3c' : f.color; c.fillRect(fx, 37, 34, 2);
-      drawFace(c, p.id, fx + 1, 4, 32, !L);
-      if (p.flash > 0) { c.fillStyle = 'rgba(255,40,40,.4)'; c.fillRect(fx + 1, 4, 32, 32); }
-      G.bar(c, x, by, bw, bh, p.shownHp / 100, ['#ffffff', '#ff8a6a', '#c03020'], { bg: '#30080c', rtl: L });
-      G.bar(c, x, by, bw, bh, p.hp / 100, hpCols(p.hp), { bg: 'rgba(0,0,0,0)', frame: 'rgba(0,0,0,0)', rtl: L });
-      G.text(c, L ? f.name : `${f.name} · ${S.lv.name}`, L ? 41 : G.W - 41, 28, { align: L ? 'l' : 'r', valign: 'm', color: '#fff' });
-      for (let i = 0; i < 2; i++) { const wx = L ? 176 - i * 11 : G.W - 176 + i * 11; G.disc(c, wx, 27, 4, '#05040f'); G.disc(c, wx, 27, 3, i < p.wins ? '#ffe14a' : '#3a2030'); if (i < p.wins) G.px(c, wx - 1, 26, '#ffffff', 1); }
+      const L = p.side === 0, x = L ? 44 : G.W - 44 - bw, fx = L ? 5 : G.W - 35, f = def(p), low = p.hp <= 30;
+      G.life(c, x, by, bw, bh, p.hp / 100, p.shownHp / 100, low ? (blink ? G.HP.hit : G.HP.low) : G.HP.ok, { rtl: L });
+      G.pane(c, fx, 5, 30, 30, { rim: low && blink ? 'steel' : 'brass' });
+      drawFace(c, p.id, fx, 5, 30, !L);
+      if (p.flash > 0) { c.fillStyle = 'rgba(255,40,40,.45)'; c.fillRect(fx, 5, 30, 30); }
+      G.tag(c, L ? f.name : `${f.name} · ${S.lv.name}`, L ? 42 : G.W - 42, 23, { align: L ? 'l' : 'r', trim: f.color });
+      for (let i = 0; i < 2; i++) G.lamp(c, L ? 172 - i * 12 : G.W - 172 + i * 12, 29, i < p.wins);
     }
-    c.fillStyle = '#05040f'; c.fillRect(184, 4, 32, 28);
-    c.fillStyle = S.time <= 10 && S.phase === 'fight' ? (Math.floor(S.t * 4) % 2 ? '#6a0a18' : '#2a1018') : '#2a1018'; c.fillRect(185, 5, 30, 26);
-    G.num(c, Math.ceil(S.time), 201, 23, { align: 'c', valign: 'm', color: S.time <= 10 ? '#ff6a5a' : '#fff7c2', bold: true, size: 24, ow: 1 });
+    const last = S.time <= 10 && S.phase === 'fight';
+    G.pane(c, 183, 6, 34, 23, { bg: last && Math.floor(S.t * 4) % 2 ? '#6e1010' : '#17131a' });
+    G.num(c, Math.ceil(S.time), 201, 22, { align: 'c', valign: 'm', color: last ? '#ff9a78' : '#ffc93a', bold: true, size: 24, ow: 0, outline: null });
     /* POW */
-    const pw = 92, full1 = p1.pow >= 100;
-    G.bar(c, 8, G.H - 9, pw, 6, p1.pow / 100, full1 ? ['#ffffff', Math.floor(S.t * 8) % 2 ? '#ffe14a' : '#ff8a1f', '#c05000'] : ['#d0f0ff', '#3ab0ff', '#1a50c0'], { bg: '#0a1020' });
-    G.text(c, full1 ? '초필살기  ↑ 키!' : 'POW', 8, G.H - 17, { valign: 'm', color: full1 ? (Math.floor(S.t * 8) % 2 ? '#ffe14a' : '#ffffff') : '#a0c8ff' });
-    S.hit.push({ x: 4, y: G.H - 28, w: pw + 12, h: 28, f: () => trySuper() });
-    G.bar(c, G.W - 8 - pw, G.H - 9, pw, 6, p2.pow / 100, ['#ffd0c0', '#ff6a3a', '#a02010'], { bg: '#200a08', rtl: true });
-    G.text(c, 'POW', G.W - 8, G.H - 17, { align: 'r', valign: 'm', color: '#ffb0a0' });
+    const pw = 96, full1 = p1.pow >= 100, py = G.H - 12, hot = Math.floor(S.t * 8) % 2;
+    G.life(c, 8, py, pw, 7, p1.pow / 100, 0, full1 ? (hot ? G.HP.max : G.HP.hit) : G.HP.pow, { bg: '#0e1626' });
+    G.big(c, full1 ? '초필살기 ↑' : 'POW', 6, py - 11, { align: 'l', size: 12, ow: 1, color: full1 ? (hot ? 'gold' : 'red') : 'blue' });
+    S.hit.push({ x: 4, y: G.H - 32, w: pw + 12, h: 32, f: () => trySuper() });
+    G.life(c, G.W - 8 - pw, py, pw, 7, p2.pow / 100, 0, G.HP.foe, { bg: '#26100e', rtl: true });
+    G.big(c, 'POW', G.W - 6, py - 11, { align: 'r', size: 12, ow: 1, color: 'red' });
     if (S.hitT > 0 && S.hits >= 2) {
-      const pop = S.hitT > 2.3 ? 1.25 : 1, y = S.banner && S.banner.t > 0 ? 30 : 0; /* 알림 띠가 떠 있으면 그 아래로 비킨다 */
+      const pop = S.hitT > 2.3 ? 1.25 : 1, y = showing() ? 30 : 0; /* 알림 띠가 떠 있으면 그 아래로 비킨다 */
       G.big(c, `${S.hits}`, 24, 66 + y, { size: 24, color: S.hits >= 10 ? 'red' : 'gold', scale: pop });
-      G.text(c, '연속 타격', 8, 84 + y, { valign: 'm', color: '#ffe9c0' });
-      if (S.stats.combo >= 2) G.text(c, `위력 +${Math.min(10, S.stats.combo) * 4}%`, 8, 98 + y, { valign: 'm', color: '#ffb05a' });
+      G.big(c, '연속 타격', 6, 85 + y, { align: 'l', size: 12, ow: 1, color: 'white' });
+      if (S.stats.combo >= 2) G.tag(c, `위력 +${Math.min(10, S.stats.combo) * 4}%`, 6, 94 + y, { color: '#ffc93a' });
     }
-    if (S.banner && S.banner.t > 0) {
+    if (showing()) {
       const a = Math.min(1, S.banner.t * 3), y = 54;
       c.save(); c.globalAlpha = a * 0.84;
       c.fillStyle = S.banner.cpu ? '#400810' : '#081840';
@@ -1147,7 +1147,7 @@ const Fight = (() => {
     if (S.kind === 'super' && !S.cut) {
       const k = clamp(1 - S.superT / S.superMax, 0, 1);
       const hurry = k < 0.3 && Math.floor(S.t * 8) % 2;
-      G.bar(c, 120, 42, 160, 5, k, hurry ? ['#fff', '#ff6a4a', '#c01a1a'] : ['#fff', '#ffe14a', '#ff8a1f'], { bg: '#201008' });
+      G.life(c, 122, 45, 156, 6, k, 0, hurry ? G.HP.hit : G.HP.max, { bg: '#26140a' });
     }
   }
   function drawCut(c) {
@@ -1238,6 +1238,7 @@ const Fight = (() => {
     howto: ['낱말을 치고 <b>Space</b>를 누르면 공격!', '안 틀리고 이어 치면 <b>짧은 글 필살기</b>', '상대에게 <b class="r">!</b>가 뜰 때 낱말을 끝내면 <b>카운터</b>', 'POW가 다 차면 <b>↑</b> 키로 <b>긴 글 초필살기</b>'],
     playing() { return !!S && S.phase !== 'select'; },
     stats() { return S ? S.stats : null; },
+    photo(c) { const p = S.p1, lying = p.f === F.DOWN; c.translate(50 - Math.round(p.x + p.dx) - (lying ? 14 : 0), (lying ? 70 : 118) - FLOOR); drawStage(c); drawFighters(c); },
     flyTo() {
       if (!S || S.phase !== 'fight') return null;
       return S.kind === 'special' ? orbAt() : [S.cpu.x - 22, FLOOR - 64];
@@ -1258,12 +1259,7 @@ const Fight = (() => {
       }).catch(() => {});
       Sound.music.play(SONGS.lobby, 0);
       renderPanel();
-      G.cv.onclick = (e) => {
-        if (!S) return;
-        const [x, y] = Play.canvasPoint(e);
-        const h = S.hit.find((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
-        if (h) h.f(); else if (S.phase === 'fight') Typer.focus();
-      };
+      Play.touch(() => S && S.hit);
     },
     onKey(e) {
       if (S.phase === 'select') {
@@ -1288,7 +1284,8 @@ const Fight = (() => {
       if (S.cheer > 0) S.cheer -= dt;
       S.crowdP = (S.crowdP || 0) + dt * (S.cheer > 0 ? 12 : (STAGES[S.stageId || FIGHTERS[S.pick].stage].crowd || {}).sp || 4);
       if (S.wrongT > 0) { S.wrongT -= dt; if (S.wrongT <= 0) renderPanel(); }
-      if (S.banner && S.banner.t > 0) S.banner.t -= dt;
+      if (S.counterT > 0) S.counterT -= dt;
+      if (S.banner && S.banner.wait > 0) S.banner.wait -= dt; else if (S.banner && S.banner.t > 0) S.banner.t -= dt;
       if (S.hitT > 0) { S.hitT -= dt; if (S.hitT <= 0) S.hits = 0; }
       if (S.phase === 'select') return;
       S.phaseT += dt;
@@ -1309,6 +1306,9 @@ const Fight = (() => {
         /* 내가 바짝 붙어 있는 만큼(S.nx) 서로 달려드는 거리는 줄인다 */
         const base = p.side === 0 ? S.nx : 0;
         if (p.lunge > 0) { p.lunge -= dt; const k = p.lunge / 0.26; p.dx = Math.round(base + Math.sin(k * Math.PI) * (46 - S.nx)) * (p.side === 0 ? 1 : -1); } else p.dx = Math.round(base);
+        if (p.stepT > 0) p.stepT -= dt;
+        p.stepX = lerp(p.stepX || 0, p.stepT > 0 ? p.step : 0, 0.5);
+        p.dx += Math.round(p.stepX) * (p.side === 0 ? 1 : -1);
         if (p.enter > 0) {
           p.enter = Math.max(0, p.enter - dt);
           p.dx += Math.round((p.enter / ENTER) * 190) * (p.side === 0 ? -1 : 1);
@@ -1411,7 +1411,6 @@ const Fight = (() => {
       if (S.phase === 'match') { G.big(c, S.matchWin ? 'VICTORY!' : 'GAME OVER', 200, 84, { size: 36, color: S.matchWin ? 'gold' : 'blue' }); drawQuote(c); }
     },
     destroy() {
-      G.cv.onclick = null;
       $('#type-panel').onclick = null;
       S = null;
     },

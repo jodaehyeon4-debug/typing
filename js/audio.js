@@ -1,4 +1,4 @@
-/* 소리: 효과음과 배경음악은 모두 코드로 합성한다 (전부 새로 지은 곡). 심판, 격투가, 보스의 목소리만 녹음 파일을 쓴다 */
+/* 소리: 효과음과 배경음악은 모두 코드로 합성한다 (전부 새로 지은 곡). 목소리(심판, 격투가, 보스, 구경꾼, 가수)만 녹음 파일을 쓴다 */
 'use strict';
 const Sound = (() => {
   let ctx = null, master, sfxBus, musicBus, voxBus, low, sfxRev, musicRev, rev, noiseBuf, sfxDist, musicDist;
@@ -342,16 +342,13 @@ const Sound = (() => {
     onStep(f) { this.listeners.push(f); return () => { this.listeners = this.listeners.filter((x) => x !== f); }; },
   };
 
-  /* 노래 모드: 친 음절마다 부르는 목소리.
-     친 글자의 모음에 맞는 입 모양(포먼트)으로 부르고, ㅑ·ㅘ 같은 겹홀소리는 미끄러지듯 바뀐다. 첫소리는 짧은 바람·터짐 소리로 흉내 낸다
-     dur만큼 천천히 여리게 끌고, 돌려주는 end(t)를 부르면 그 자리에서 끊는다 (다음 음절이 나올 때) */
+  /* 노래 모드의 전자 목소리: 가수의 녹음을 아직 못 받았거나 목소리를 꺼 두었을 때 대신 부른다.
+     친 글자의 모음에 맞는 입 모양(포먼트)으로 부르고, ㅑ·ㅘ 같은 겹홀소리는 미끄러지듯 바뀐다. 첫소리는 짧은 바람·터짐 소리로 흉내 낸다 */
   const VOWEL = { ㅏ: [860, 1400], ㅓ: [640, 1050], ㅗ: [460, 820], ㅜ: [370, 780], ㅡ: [390, 1450], ㅣ: [310, 2600], ㅐ: [620, 2050], ㅔ: [560, 2100] };
   const GLIDE = { ㅑ: 'ㅣㅏ', ㅕ: 'ㅣㅓ', ㅛ: 'ㅣㅗ', ㅠ: 'ㅣㅜ', ㅒ: 'ㅣㅐ', ㅖ: 'ㅣㅔ', ㅘ: 'ㅗㅏ', ㅙ: 'ㅗㅐ', ㅚ: 'ㅜㅔ', ㅝ: 'ㅜㅓ', ㅞ: 'ㅜㅔ', ㅟ: 'ㅜㅣ', ㅢ: 'ㅡㅣ' };
   const HISS = { ㅅ: 5200, ㅆ: 6000, ㅈ: 4200, ㅉ: 4600, ㅊ: 4400, ㅎ: 1800, ㅋ: 2400, ㅌ: 3600, ㅍ: 1400 };
   const POP = { ㄱ: 1, ㄲ: 1, ㄷ: 1, ㄸ: 1, ㅂ: 1, ㅃ: 1 };
-  function voice(n, dur = 0.32, t, ch = '아', low = false, vol = 1) {
-    if (!ensure()) return null;
-    t = t || T();
+  function buzz(n, dur, t, ch, low, vol) {
     const jm = typeof Hangul !== 'undefined' && Hangul.isSyl(ch) ? Hangul.jamo(ch) : ['ㅇ', 'ㅏ'];
     const g2 = GLIDE[jm[1]], v0 = VOWEL[g2 ? g2[0] : jm[1]] || VOWEL['ㅏ'], v1 = VOWEL[g2 ? g2[1] : jm[1]] || v0;
     const nasal = 'ㄴㅁㅇ'.includes(jm[2] || '-') || 'ㄴㅁ'.includes(jm[0]);
@@ -392,6 +389,140 @@ const Sound = (() => {
       out.gain.setTargetAtTime(0, at, 0.03);
       nodes.forEach((o) => o.stop(at + 0.2));
     } };
+  }
+
+  /* ===== 노래 모드의 가수 =====
+     노랫말에 나오는 음절을 한 높이로 곧게 녹음해 두고(assets/sing/voice, 자리표는 js/data/singvoice.js) 부를 음으로 옮긴다.
+     목청이 한 번 떨리는 길이(P)씩 잘라 새 간격으로 다시 포개므로 음만 바뀌고 목소리의 빛깔은 남는다.
+     홀소리는 고른 가운데를 오가며 얼마든지 길게 끌고, 받침은 맺을 때 붙인다 */
+  const singers = new Map();
+  let singer = null;
+  /* 이 노래를 부를 가수를 부른다. 녹음은 노래마다 따로 받고 세 묶음까지만 들고 있는다 */
+  function loadSinger(song, who) {
+    singer = null;
+    const list = SING_VOICE.songs[song], key = song + '-' + who;
+    if (!list || !Settings.get('voice') || !ensure()) return;
+    let k = singers.get(key);
+    if (k) singers.delete(key);
+    else {
+      k = { at: {}, done: new Map(), prev: {} };
+      fetch(`assets/sing/voice/${key}.mp3`)
+        .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then((a) => ctx.decodeAudioData(a))
+        .then((buf) => {
+          const ms = buf.sampleRate / 1000;
+          let at = 0;
+          [...list.syl].forEach((c, i) => {
+            const q = list[who].slice(i * 4, i * 4 + 4);
+            k.at[c] = [0, ...q].map((v) => Math.round((at + v) * ms));
+            at += q[3] + SING_VOICE.gap;
+          });
+          k.P = buf.sampleRate / SING_VOICE.hz[who];
+          k.x = buf.getChannelData(0);
+        })
+        .catch(() => { setTimeout(() => singers.delete(key), 30000); });
+    }
+    singers.set(key, k);
+    if (singers.size > 3) singers.delete(singers.keys().next().value);
+    singer = k;
+  }
+  const waiting = () => !!(singer && !singer.x);
+  const canSing = (ch) => !!(singer && singer.x && singer.at[ch] && Settings.get('voice'));
+  /* 첫소리(ㅅ·ㅊ 같은 바람 소리)가 먼저 나고 홀소리가 박자에 닿도록 앞당길 시간(초) */
+  const lead = (ch, inner) => { if (!canSing(ch)) return 0; const [s, vs] = singer.at[ch], l = (vs - s) / ctx.sampleRate; return l - soft(ch, l, inner); };
+  /* 낱말 안의 ㄱㄷㅂㅈ는 목청이 끊기지 않아 바람 소리가 아주 짧다. 그만큼 잘라 낼 길이(초) */
+  const soft = (ch, l, inner) => (inner && [0, 3, 7, 12].includes(Math.floor((ch.charCodeAt(0) - 0xac00) / 588)) ? Math.max(0, l - 0.026) : 0);
+  const HANN = Float32Array.from({ length: 513 }, (_, i) => 0.5 + 0.5 * Math.cos((Math.PI * i) / 512));
+  /* 한 음절을 f(Hz)로 옮긴 소리. body는 [a, b] 사이를 돌려 이으면 끝없이 이어지고, coda는 받침과 맺음 */
+  function retune(k, ch, f) {
+    const key = ch + Math.round(f * 4);
+    let r = k.done.get(key);
+    if (r) return r;
+    const { x, P } = k, sr = ctx.sampleRate, [s, vs, v0, v1, e] = k.at[ch];
+    /* 떨림의 꼭대기: 울리는 곳을 한 주기로 접어서 힘이 가장 센 자리 */
+    const H = Math.floor(P), fold = new Float32Array(H);
+    for (let i = Math.max(vs, v0 - 20 * H); i < v1; i++) fold[Math.min(H - 1, Math.floor((i - vs) % P))] += x[i] * x[i];
+    const w = Math.max(1, H >> 3);
+    let top = 0, m0 = vs;
+    for (let i = 0; i < H; i++) { let a = 0; for (let j = -w; j <= w; j++) a += fold[(i + j + H) % H]; if (a > top) { top = a; m0 = vs + i; } }
+    const lay = (out, at, i, g) => {
+      const c = m0 + i * P - at, z = Math.min(out.length - 1, Math.floor(at + P));
+      for (let n = Math.max(0, Math.ceil(at - P)); n <= z; n++) {
+        const q = c + n, j = Math.floor(q);
+        out[n] += g * HANN[(Math.abs(n - at) / P * 512) | 0] * (x[j] + (x[j + 1] - x[j]) * (q - j));
+      }
+    };
+    const a = Math.max(0, Math.ceil((v0 - m0) / P)), L = Math.max(2, Math.floor((v1 - m0) / P) - a), M = L * 2;
+    const p = Math.round((M * sr) / f) / M, g = Math.sqrt(p / P), from = m0 - s, J = Math.ceil((a * P) / p);
+    const la = Math.ceil(from + J * p + P), lb = la + Math.round(M * p), out = new Float32Array(lb + 8);
+    for (let n = 0; n < from; n++) out[n] = x[s + n] * (n > from - P ? HANN[((n - from + P) / P * 512) | 0] : 1);
+    for (let j = 0, at = from; at - P < out.length; at = from + ++j * p) {
+      const o = (j - J) % M;
+      lay(out, at, j < J ? Math.round((j * p) / P) : a + (o <= L ? o : M - o), g);
+    }
+    const end = new Float32Array(e - v1 + H);
+    for (let at = 0; at < e - v1; at += p) lay(end, at, Math.round((v1 - m0 + at) / P), g);
+    const wrap = (d) => { const b = ctx.createBuffer(1, d.length, sr); b.copyToChannel(d, 0); return b; };
+    r = { body: wrap(out), coda: wrap(end), a: la / sr, b: lb / sr, tail: (e - v1) / sr, lead: (vs - s) / sr };
+    if (k.done.size > 150) k.done.clear();
+    k.done.set(key, r);
+    return r;
+  }
+  /* 떨림(농현): [깊이, 빠르기, 떨기 시작하는 때] */
+  const VIB = { pop: [0.006, 5.7, 0.28], ballad: [0.008, 5.3, 0.24], gugak: [0.017, 4.7, 0.2] };
+  function sung(k, n, dur, t, ch, low, vol, style, inner) {
+    const f = freq(n) / (low ? 2 : 1), r = retune(k, ch, f), cut = soft(ch, r.lead, inner), t0 = Math.max(T() + 0.004, t - r.lead + cut), beat = t0 + r.lead - cut;
+    const src = ctx.createBufferSource(), env = ctx.createGain(), rel = ctx.createGain(), out = ctx.createGain();
+    src.buffer = r.body; src.loop = true; src.loopStart = r.a; src.loopEnd = r.b;
+    /* 바로 앞 음에서 미끄러져 들어온다 */
+    const was = k.prev[vol], pr = src.playbackRate;
+    pr.setValueAtTime(was && t0 - was.end < 0.2 ? clamp(was.f / f, 0.94, 1.06) : 0.975, t0);
+    pr.setTargetAtTime(1, Math.max(t0 + 0.002, beat - 0.01), 0.028);
+    const lfo = ctx.createOscillator(), vib = VIB[style], end = beat + dur;
+    if (vib && dur > 0.4) {
+      const lg = ctx.createGain(); lfo.frequency.value = vib[1]; lg.gain.value = 0;
+      lg.gain.setValueAtTime(0, beat + vib[2]); lg.gain.linearRampToValueAtTime(vib[0], beat + vib[2] + 0.3);
+      lfo.connect(lg); lg.connect(pr); lfo.start(beat); lfo.stop(end + 0.4);
+    } else if (!vib) pr.setTargetAtTime(0.96, beat + dur * 0.5, 0.08); /* 랩은 말끝을 조금 떨어뜨린다 */
+    env.gain.setValueAtTime(0, t0); env.gain.linearRampToValueAtTime(cut ? 0.45 : 1, t0 + 0.006); env.gain.linearRampToValueAtTime(1, beat + 0.012);
+    env.gain.setTargetAtTime(dur > 0.5 ? 0.62 : 0.85, beat + 0.14, dur * 0.45);
+    src.connect(env); env.connect(rel); rel.connect(out);
+    out.gain.value = vol * 1.6;
+    route(out, { bus: musicBus, rev: 0.4 });
+    src.start(t0, cut);
+    const me = (k.prev[vol] = { f, end });
+    let tail = null;
+    /* at에서 맺는다: 받침이 있으면 at 조금 앞에서 붙인다 */
+    const close = (at, fade) => {
+      const c = Math.max(T() + 0.005, t0 + 0.03, at - r.tail * 0.6);
+      rel.gain.cancelScheduledValues(0); rel.gain.setValueAtTime(1, c); rel.gain.linearRampToValueAtTime(0, c + fade);
+      src.stop(c + fade + 0.01);
+      if (tail) tail.disconnect();
+      const s2 = ctx.createBufferSource(); tail = ctx.createGain();
+      s2.buffer = r.coda; tail.gain.setValueAtTime(0, c); tail.gain.linearRampToValueAtTime(0.8, c + 0.018);
+      s2.connect(tail); tail.connect(out); s2.start(c);
+      me.end = at;
+    };
+    close(end, 0.03);
+    return { end(at) { if (at < me.end) close(at, 0.03); } };
+  }
+  /* 한 음절을 부른다. dur만큼 끌다가 맺고, 돌려주는 end(t)를 부르면 그 자리에서 맺는다 (다음 음절이 나올 때) */
+  function voice(n, dur = 0.32, t, ch = '아', low = false, vol = 1, style = 'pop', inner = false) {
+    if (!ensure()) return null;
+    t = t || T();
+    return canSing(ch) ? sung(singer, n, dur, t, ch, low, vol, style, inner) : buzz(n, dur, t, ch, low, vol);
+  }
+  /* 관객이 한목소리로 외치는 한 음절: 같은 소리를 굵기와 때를 조금씩 달리해 여럿이 겹친다 */
+  function chant(n, dur, t, ch, low) {
+    if (!canSing(ch)) { buzz(n, dur, t, ch, true, 0.4); buzz(n, dur, t + 0.018, ch, false, 0.25); return; }
+    const f = freq(n) / (low ? 2 : 1);
+    for (const [size, late, pan] of [[1, 0, 0], [0.9, 0.022, -0.7], [1.1, 0.014, 0.7], [0.95, 0.034, 0.4], [1.05, 0.028, -0.4]]) {
+      const r = retune(singer, ch, f / size), src = ctx.createBufferSource(), g = ctx.createGain(), side = ctx.createStereoPanner(), t0 = Math.max(T(), t - r.lead) + late;
+      src.buffer = r.body; src.loop = true; src.loopStart = r.a; src.loopEnd = r.b; src.playbackRate.value = size; side.pan.value = pan;
+      g.gain.setValueAtTime(0.42, t0 + r.lead + dur * 0.7); g.gain.linearRampToValueAtTime(0, t0 + r.lead + dur);
+      src.connect(g); g.connect(side); route(side, { bus: musicBus, rev: 0.6 });
+      src.start(t0); src.stop(t0 + r.lead + dur + 0.02);
+    }
   }
 
   /* ===== 목소리: 심판, 격투가, 보스, 구경꾼 (녹음은 assets/voice, 위치표는 js/data/voice.js) ===== */
@@ -440,7 +571,7 @@ const Sound = (() => {
     if (low) for (const [g] of low) { g.gain.cancelScheduledValues(0); g.gain.value = 1; }
   }
 
-  return { ensure, applyVolume, tone, noise, sfx, music, voice, loadVoice, say, announce, crowd, hush, SHOUT, CRY, freq, midi, get ctx() { return ctx; }, now: T };
+  return { ensure, applyVolume, tone, noise, sfx, music, voice, chant, lead, loadSinger, waiting, loadVoice, say, announce, crowd, hush, SHOUT, CRY, freq, midi, get ctx() { return ctx; }, now: T };
 })();
 
 /* ===== 새로 지은 배경음악들 ===== */
