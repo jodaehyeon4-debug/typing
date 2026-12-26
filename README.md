@@ -42,7 +42,7 @@ js/data/voice.js    목소리 파일 안에서 한마디마다의 위치
 js/data/roster.js   캐릭터·보스·무대 정보
 js/data/titles.js   모으는 칭호 53개
 js/data/quests.js   오늘의 도전
-assets/             도트 그림 (캐릭터 시트·무대·초상화)과 목소리 (assets/voice, Supertonic 3으로 만든 합성 음성)
+assets/             도트 그림 (캐릭터 시트·무대·초상화)과 목소리와 구경꾼 함성 (assets/voice, Supertonic 3으로 만든 합성 음성)
 fonts/              갈무리 도트 글꼴 (SIL OFL)
 ```
 

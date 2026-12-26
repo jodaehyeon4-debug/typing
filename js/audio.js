@@ -1,7 +1,7 @@
 /* 소리: 효과음과 배경음악은 모두 코드로 합성한다 (전부 새로 지은 곡). 심판, 격투가, 보스의 목소리만 녹음 파일을 쓴다 */
 'use strict';
 const Sound = (() => {
-  let ctx = null, master, sfxBus, musicBus, duck, sfxRev, musicRev, rev, noiseBuf, sfxDist, musicDist;
+  let ctx = null, master, sfxBus, musicBus, voxBus, low, sfxRev, musicRev, rev, noiseBuf, sfxDist, musicDist;
   const NOTE = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11 };
   const midi = (n) => {
     if (typeof n === 'number') return n;
@@ -20,9 +20,11 @@ const Sound = (() => {
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
       master.connect(comp); comp.connect(ctx.destination);
-      sfxBus = ctx.createGain(); sfxBus.connect(master);
-      duck = ctx.createGain(); duck.connect(master); /* 중요한 말이 나오는 동안 음악을 잠깐 낮추는 자리 */
-      musicBus = ctx.createGain(); musicBus.connect(duck);
+      /* low: 중요한 말이 나오는 동안 음악과 효과음을 잠깐 낮추는 자리 [마디, 낮출 크기] */
+      low = [[ctx.createGain(), 0.45], [ctx.createGain(), 0.6]];
+      musicBus = ctx.createGain(); musicBus.connect(low[0][0]).connect(master);
+      sfxBus = ctx.createGain(); sfxBus.connect(low[1][0]).connect(master);
+      voxBus = ctx.createGain(); voxBus.connect(master);
       rev = ctx.createConvolver();
       const len = ctx.sampleRate * 1.8, ir = ctx.createBuffer(2, len, ctx.sampleRate);
       for (let c = 0; c < 2; c++) {
@@ -54,7 +56,7 @@ const Sound = (() => {
   function applyVolume() {
     if (!ctx) return;
     const s = Settings.get('sfx'), m = Settings.get('music');
-    sfxBus.gain.value = s * 0.9; sfxRev.gain.value = s * 1.25;
+    sfxBus.gain.value = voxBus.gain.value = s * 0.9; sfxRev.gain.value = s * 1.25;
     musicBus.gain.value = m * 0.55; musicRev.gain.value = m * 1.67;
   }
   const T = () => (ctx ? ctx.currentTime : 0);
@@ -392,13 +394,12 @@ const Sound = (() => {
     } };
   }
 
-  /* ===== 목소리: 심판, 격투가, 보스 (녹음은 assets/voice, 위치표는 js/data/voice.js) ===== */
+  /* ===== 목소리: 심판, 격투가, 보스, 구경꾼 (녹음은 assets/voice, 위치표는 js/data/voice.js) ===== */
   const vox = {}, last = {}, talk = {};
   /* 묶음을 뒤에서 미리 받아 둔다. 못 받으면 목소리 없이 그대로 하고, 30초 뒤부터 다시 받아 본다 */
   function loadVoice(...who) {
-    if (!Settings.get('voice')) return;
     for (const g of who) {
-      if (vox[g] || !VOICES[g] || !ensure()) continue;
+      if (vox[g] || !VOICES[g] || (g !== 'crowd' && !Settings.get('voice')) || !ensure()) continue;
       vox[g] = {};
       fetch(`assets/voice/${g}.mp3`)
         .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
@@ -409,9 +410,10 @@ const Sound = (() => {
   }
   /* 한마디 한다. line이 여럿이면 바로 앞에 안 한 것 가운데 하나를 고른다.
      한 사람은 한 번에 한마디만: 더 중요한 말(pri)을 하는 중이면 건너뛰고, 아니면 앞말을 끊는다.
-     at 몇 초 뒤에, gap 비슷하게 중요한 앞말이 끝나고 이만큼은 쉬기, duck 음악을 잠깐 낮추기 */
-  function say(who, line, { at = 0, gap = 0, pri = 0, vol = 1, pan = 0, echo = 0.18, duck: low = false } = {}) {
-    if (!Settings.get('voice') || !Settings.get('sfx') || !vox[who] || !vox[who].buf || !ensure()) return;
+     at 몇 초 뒤에, gap 비슷하게 중요한 앞말이 끝나고 이만큼은 쉬기, duck 음악과 효과음을 잠깐 낮추기 */
+  const say = (who, line, o) => { if (Settings.get('voice')) clip(who, line, o); };
+  function clip(who, line, { at = 0, gap = 0, pri = 0, vol = 1, pan = 0, echo = 0.18, duck = false } = {}) {
+    if (!Settings.get('sfx') || !vox[who] || !vox[who].buf || !ensure()) return;
     if (Array.isArray(line)) line = pick(line.filter((x) => x !== last[who]));
     const [from, len] = VOICES[who][line], t = T() + at, was = talk[who];
     if (was && was.pri >= pri && t < was.end + gap && (gap || was.pri > pri)) return;
@@ -419,21 +421,26 @@ const Sound = (() => {
     const src = ctx.createBufferSource(), out = ctx.createGain(), side = ctx.createStereoPanner();
     src.buffer = vox[who].buf; out.gain.value = vol * 1.5; side.pan.value = pan;
     src.connect(out); out.connect(side);
-    route(side, { rev: echo });
+    route(side, { bus: voxBus, rev: echo });
     src.start(t, from, len + 0.04);
-    if (low) { duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(0.5, t, 0.03); duck.gain.setTargetAtTime(1, t + len, 0.2); }
+    if (duck) for (const [g, v] of low) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(v, t, 0.03); g.gain.setTargetAtTime(1, t + len, 0.15); }
     last[who] = line;
     talk[who] = { src, out, pri, end: t + len };
   }
   const SHOUT = ['a1', 'a2', 'a3', 'a4'], CRY = ['h1', 'h2'];
   /* 심판은 가운데에서 크게 울린다 */
   const announce = (line, at) => say('ann', line, { at, pri: 9, vol: 1.15, echo: 0.5, duck: true });
+  /* 구경꾼 함성은 효과음이라 목소리 설정과 상관없이 난다. ooh 오오!, wow 와아!, roar 큰 함성, n_이름 이름 부르기. 아직 못 받았으면 바람 소리로 흉내 낸다 */
+  function crowd(line, vol = 0.5, at = 0) {
+    if (vox.crowd && vox.crowd.buf) clip('crowd', line, { at, vol, gap: 0.05, pri: { ooh: 0, wow: 1, roar: 3 }[line] ?? 2, echo: 0.1 });
+    else if (line[0] !== 'n') sfx.cheer({ ooh: 0.5, wow: 1, roar: 2 }[line], vol * 0.2);
+  }
   function hush() {
     for (const k in talk) { talk[k].src.stop(); delete talk[k]; }
-    if (duck) { duck.gain.cancelScheduledValues(0); duck.gain.value = 1; }
+    if (low) for (const [g] of low) { g.gain.cancelScheduledValues(0); g.gain.value = 1; }
   }
 
-  return { ensure, applyVolume, tone, noise, sfx, music, voice, loadVoice, say, announce, hush, SHOUT, CRY, freq, midi, get ctx() { return ctx; }, now: T };
+  return { ensure, applyVolume, tone, noise, sfx, music, voice, loadVoice, say, announce, crowd, hush, SHOUT, CRY, freq, midi, get ctx() { return ctx; }, now: T };
 })();
 
 /* ===== 새로 지은 배경음악들 ===== */
