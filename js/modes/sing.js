@@ -258,11 +258,11 @@ const Sing = (() => {
     if (r === 'LATE') { S.stats.miss(); crowd(-1); } else S.stats.hit();
     crowd(r === 'PERFECT' || r === 'FAST' ? 2 : r === 'GREAT' ? 1 : 0);
     if (!S.dancerOn && S.stats.combo >= dancerAt()) {
-      S.dancerOn = true; Sound.sfx.whoosh(); Sound.sfx.cheer(0.9, 0.14);
+      S.dancerOn = true; Sound.sfx.whoosh(); Sound.crowd('wow', 0.5);
       shout('백댄서 등장!', { color: 'blue' });
     }
     if (!S.fever && S.stats.combo >= feverAt()) {
-      S.fever = true; Sound.sfx.cheer(1.2, 0.2); G.flash('#fff', 0.4, 4); pyro();
+      S.fever = true; Sound.crowd('roar', 0.6); G.flash('#fff', 0.4, 4); pyro();
       shout('FEVER! 점수 2배', { color: 'pink', life: 1.4 });
     }
     mood();
@@ -315,7 +315,7 @@ const Sing = (() => {
     const word = S.lineErr === 0 ? (perfect ? 'BRAVO!' : 'NICE!') : S.lineErr <= 2 ? 'GOOD' : '힘내요!';
     const done = songLines()[S.li];
     shout(word, { color: perfect ? 'gold' : S.lineErr === 0 ? 'pink' : 'white', life: 1 });
-    if (S.lineErr === 0) { Sound.sfx.cheer(perfect ? 1.2 : 0.8, perfect ? 0.16 : 0.11); crowd(perfect ? 6 : 3); }
+    if (S.lineErr === 0) { Sound.crowd(perfect ? 'wow' : 'ooh', 0.4); crowd(perfect ? 6 : 3); }
     if (perfect && done.part === 'ch') pyro();
     chant(done.call);
     /* 한 바퀴 돌고 포즈 */
@@ -339,7 +339,7 @@ const Sing = (() => {
     hush();
     Sound.music.stop();
     Sound.sfx.fanfare();
-    Sound.sfx.cheer(2.4, 0.22);
+    Sound.crowd('roar', 0.9);
     setPose(11, 1.3, { f: 7, t: 99 });
     pyro(); Play.after(0.7, pyro);
     G.flash('#fff', 0.5, 3);
@@ -635,6 +635,7 @@ const Sing = (() => {
     init(o) {
       S = { phase: 'select', t: 0, singer: 'haram', song: 0, level: clamp(Settings.get('singLv') ?? 0, 0, SING_LEVELS.length - 1), hit: [], st: null, wrongT: 0, li: 0, crowd: 60, best: null };
       S.opts = o;
+      Sound.loadVoice('crowd');
       if (o.retry && o.last) { Object.assign(S, o.last); Play.after(0, () => { if (S && S.phase === 'select') start(); }); }
       Store.myBest('sing').then((b) => { if (!S) return; S.best = b; if (Settings.get('singLv') == null) S.level = recommended(); if (S.phase === 'select') renderPanel(); });
       Sound.music.play(SONGS.lobby, 0);

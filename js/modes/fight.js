@@ -281,6 +281,7 @@ const Fight = (() => {
     G.P.burst(x, FLOOR - 4, { n: 16 + n * 8, cols: ['#ffffff', col[1], col[2]], max: 200, g: 260, dir: -Math.PI / 2, spread: 1.1, type: 'px', drag: 1 });
     G.P.num(x, FLOOR - 122, n === 1 ? '기가 솟는다!' : '조금만 더!', { big: true, size: 12, color: n === 1 ? 'gold' : 'red', vy: -12, g: 0, life: 0.9, pop: true });
     Sound.sfx.surge(n);
+    if (n === 1) chant(0.3); else Sound.crowd('wow', 0.6);
   }
   function superFinish(completed, res) {
     const f = def(S.p1);
@@ -572,7 +573,7 @@ const Fight = (() => {
     G.P.fx('fx_' + fxk, strong ? 'heavy' : 'light', hx, hy, { life: strong ? 0.34 : 0.22, flip: !isCpu });
     G.P.burst(hx, hy, { n: strong ? 18 : 9, cols: FX[fxk], max: strong ? 260 : 170 });
     if (o.heavy || o.slam) G.P.fx('fx_' + fxk, 'shock', p.x, FLOOR + 2, { life: 0.4 });
-    if (strong || o.slam) cheer(o.heavy ? 1.5 : 1);
+    if (o.heavy) cheer(1.5, 'wow', 0.5); else if (strong || o.slam) cheer(1, 'ooh', 0.5);
     G.shake(o.heavy ? 6 : o.slam ? 5 : 3, o.heavy ? 0.3 : o.slam ? 0.22 : 0.12);
     G.hitstop(o.heavy ? 7 : 3);
     Sound.sfx.hit(o.heavy ? 2.5 : 1);
@@ -599,6 +600,7 @@ const Fight = (() => {
     S.banner = { t: 1.6, txt: '역전 찬스!', sub: S.p1.pow >= 100 ? '↑ 키로 초필살기를 써요' : 'POW가 솟아올라요' };
     G.P.add({ x: S.p1.x, y: FLOOR - 56, type: 'ringx', life: 0.5, r: 8, r2: 90, col: '#ffe14a' });
     Sound.sfx.coin();
+    chant(0.4);
     if (S.kind === 'word' || S.kind === 'special') renderPanel();
   }
 
@@ -678,6 +680,7 @@ const Fight = (() => {
     setTarget('word');
     Typer.lock(true);
     Sound.announce(S.round >= 3 ? 'rf' : 'r' + S.round, 0.3);
+    if (S.round >= 3) chant(1.1);
   }
   function ko(p, slam) {
     if (S.phase !== 'fight') return;
@@ -691,10 +694,10 @@ const Fight = (() => {
     G.slowmo(0.25, 1.4);
     G.flash('#ffffff', 0.9, 2);
     G.shake(8, 0.8);
-    S.cheer = 0; cheer(4, 0.1);
+    cheer(4, 'roar', 0.9, 1.2); /* 쓰러지는 소리, K.O., 함성 차례로 */
     Sound.sfx.ko();
     speak(p, 'ko', { pri: 3, vol: 1.2, echo: 0.6 });
-    Sound.announce('ko', 0.5);
+    Sound.announce('ko', 0.75);
     setAnim(p, [...(slam ? [] : [{ f: F.HEAVY, t: 0.5 }]), { f: F.DOWN, t: 99 }]);
     p.push = slam ? 10 : 40;
     S.cpuAtk = null;
@@ -715,9 +718,9 @@ const Fight = (() => {
     const w = S.loser ? foe(S.loser) : null;
     if (w) {
       w.wins++;
-      cheer(3);
+      cheer(3, w === S.p1 ? 'wow' : 'ooh', 0.7);
       setAnim(w, [{ f: F.WIN, t: 1.3 }, { f: F.POSE, t: 99 }]);
-      if (w === S.p1) { S.perfect = S.p1.hp >= 99.5; Sound.announce(S.perfect ? 'perfect' : 'win'); if (S.perfect) Sound.sfx.fanfare(); else Sound.sfx.cheer(1, 0.14); }
+      if (w === S.p1) { S.perfect = S.p1.hp >= 99.5; Sound.announce(S.perfect ? 'perfect' : 'win'); if (S.perfect) Sound.sfx.fanfare(); }
       else Sound.announce('lose');
     }
   }
@@ -992,11 +995,13 @@ const Fight = (() => {
       G.text(c, nm, 200, 162, { align: 'c', valign: 'm', color: '#ffd0a0' });
     }
   }
-  /* 구경꾼이 들썩이며 함성을 지른다 (이미 들썩이는 중이면 소리는 겹치지 않는다) */
-  function cheer(sec, vol = 0.05) {
-    if (!(S.cheer > 0.4)) Sound.sfx.cheer(0.5, vol);
+  /* 구경꾼이 들썩이며 함성을 지른다 */
+  function cheer(sec, line, vol, at) {
+    Sound.crowd(line, vol, at);
     S.cheer = Math.max(S.cheer || 0, sec);
   }
+  /* 구경꾼이 손뼉을 치며 내 격투가의 이름을 부른다 */
+  const chant = (at) => Sound.crowd('n_' + def(S.p1).id, 0.75, at);
   function drawStage(c) {
     const cam = clamp(Math.round((S.p1.x + S.cpu.x) / 2 - 200), -24, 24);
     Stage.draw(c, S.stageId, -24, { t: S.t, cam, beat: S.crowdP, hot: S.cheer > 0 });
@@ -1240,7 +1245,7 @@ const Fight = (() => {
     init(o) {
       S = { phase: 'select', t: 0, phaseT: 0, pick: 'hanbit', pickT: 1, lvI: clamp(Settings.get('fightLv') ?? 3, 0, 3), best: 0, queue: [], chargeV: 0, hit: [], cpuPick: null, st: null, wrongT: 0, banner: null, hits: 0, hitT: 0 };
       S.opts = o;
-      Sound.loadVoice('ann', ...FIGHTER_IDS);
+      Sound.loadVoice('ann', 'crowd', ...FIGHTER_IDS);
       if (o.retry && o.last) { Object.assign(S, o.last); Play.after(0, () => { if (S && S.phase === 'select') confirm(); }); }
       /* 다른 모드에서 세운 기록까지 보고 알맞은 상대를 추천한다 */
       const cur = S;
