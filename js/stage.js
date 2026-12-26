@@ -20,6 +20,9 @@ const Stage = (() => {
     if (st.flames) for (const [fx, fy, w] of st.flames) flame(c, X + fx, fy, w, t, st.flameCols, o.stir);
     if (st.steam) steam(c, st, X, t);
     if (st.birds) birds(c, X, t);
+    if (st.mist) mist(c, st, X, t, o.stir);
+    if (st.leaves) leaves(c, X, t, st.leaves, o.stir);
+    if (st.flies) flies(c, st, X, t);
   }
 
   /* 구경꾼: 뒷줄 둘, 앞줄 둘이 엇갈려 까딱이고, 큰 기술이 터지면 들썩인다 */
@@ -123,6 +126,50 @@ const Stage = (() => {
     }
     /* 번쩍이는 동안 온 마당이 환해진다 */
     if (lit) { c.globalAlpha = 0.09 + lit * 0.03; c.fillStyle = '#ffb0b0'; c.fillRect(0, 0, G.W, G.H); }
+    c.globalAlpha = 1;
+  }
+  /* 땅 위로 흐르는 안개: 도트 무늬로 옅어지는 띠를 만들어 두고 두 겹을 다른 빠르기로 흘려보낸다. [y, 높이, 빛깔] */
+  let fog = null;
+  function mist(c, st, X, t, stir) {
+    const [y, h, col] = st.mist;
+    if (!fog) {
+      const x = (fog = document.createElement('canvas')).getContext('2d');
+      fog.width = W; fog.height = h * 2;
+      x.fillStyle = col;
+      const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], w = Math.PI * 2 / W;
+      for (let k = 0; k < 2; k++) for (let i = 0; i < W; i++) {
+        const top = 0.5 + 0.22 * Math.sin(i * w * (3 + k) + k * 2) + 0.16 * Math.sin(i * w * (7 - k) + 1) + 0.1 * Math.sin(i * w * 13 + k);
+        for (let j = 0; j < h; j++) { const v = Math.sin(clamp(j / h - top * 0.6, 0, 1) / (1 - top * 0.6) * Math.PI) * 0.8; if (v * 16 > B[(j % 4) * 4 + (i % 4)]) x.fillRect(i, k * h + j, 1, 1); }
+      }
+    }
+    for (let k = 0; k < 2; k++) {
+      const dx = REDUCED ? 0 : Math.round((t * (k ? -9 : 6) * (stir ? 3 : 1)) % W);
+      c.globalAlpha = k ? 0.2 : 0.28;
+      for (const o of [-W, 0, W]) c.drawImage(fog, 0, k * h, W, h, X + dx + o, y + k * 7, W, h);
+    }
+    c.globalAlpha = 1;
+  }
+  /* 흩날리는 댓잎. 보스가 힘을 모으면 거세게 몰아친다 */
+  const LEAF = [[[0, 0], [1, 0], [2, 1], [3, 1]], [[0, 0], [1, 0], [2, 0]], [[0, 1], [1, 1], [2, 0], [3, 0]], [[0, 0], [0, 1], [1, 2]]];
+  function leaves(c, X, t, cols, stir) {
+    if (REDUCED) return;
+    for (let i = 0; i < (stir ? 22 : 11); i++) {
+      const v = 1 + (i % 4) * 0.22, k = (t * 0.085 * v * (stir ? 2.6 : 1) + i * 0.137) % 1;
+      const x = Math.round(X + W + 10 - ((i * 97) % W) * 0.6 - k * (250 + (i % 3) * 60) + Math.sin(t * 2.2 + i) * 7), y = Math.round(k * 214 - 6 + Math.sin(t * 3.1 + i * 2) * 3);
+      c.fillStyle = cols[i % cols.length];
+      for (const [a, b] of LEAF[(Math.floor(t * 5 * v) + i) % 4]) c.fillRect(x + a, y + b, 1, 1);
+    }
+  }
+  /* 깜빡이며 떠도는 반딧불이. [왼쪽, 위, 너비, 높이, 몇 마리] */
+  function flies(c, st, X, t) {
+    const [x0, y0, w, h, n] = st.flies;
+    for (let i = 0; i < n; i++) {
+      const lit = Math.sin(t * 1.5 + i * 2.4);
+      if (lit < 0) continue;
+      const x = Math.round(X + x0 + ((i * 61) % w) + Math.sin(t * 0.5 + i * 1.9) * 13), y = Math.round(y0 + ((i * 29) % h) + Math.sin(t * 0.8 + i * 1.1) * 7);
+      c.globalAlpha = lit * 0.45; c.drawImage(halo(6, '190,255,120'), x - 6, y - 6); c.drawImage(halo(3, '230,255,150'), x - 3, y - 3);
+      c.globalAlpha = lit; c.fillStyle = '#f6ffc0'; c.fillRect(x, y, 1, 1);
+    }
     c.globalAlpha = 1;
   }
   return { draw };

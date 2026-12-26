@@ -64,6 +64,7 @@ const FIGHTER_IDS = ['hanbit', 'seori', 'musoe', 'beongae'];
 /* 무대 (그리는 곳은 stage.js). floor: 바닥이 시작하는 높이
    crowd: 구경꾼 조각(뒷줄 둘, 앞줄 둘, 든 팔). y 놓이는 높이, h 한 줄의 높이, sp 까딱이는 빠르기, hop 들썩이는 높이, arm 팔이 따라갈 무리, snap 사진기가 번쩍일 자리
    lamps: 줄에 매달린 등불 [x, y, 너비, 높이], glow: 불빛 [x, y, 반지름, 깜빡임, 빛깔], steam: 김이 오르는 솥 [x, y, 너비], flames: 화로 [x, y, 너비]
+   mist: 땅 위로 흐르는 안개 [y, 높이, 빛깔], leaves: 흩날리는 댓잎의 빛깔, flies: 반딧불이 [왼쪽, 위, 너비, 높이, 몇 마리]
    papers: 떠다니는 종이 [x, y, 너비, 높이], bolts: 번개 [x, 너비, 몇 초마다, 어긋남] */
 const STAGES = {
   rooftop: { name: '학교 옥상', img: 'st_rooftop', song: 'fight', floor: 180, birds: true, crowd: { img: 'cr_rooftop', y: 84, h: 44, sp: 5, hop: 3, arm: 2, snap: [104, 330, 112] } },
@@ -81,7 +82,7 @@ const STAGES = {
     flames: [[38, 116, 20], [415, 117, 20]], flameCols: ['#fff0f4', '#e08aff', '#8a2ad8'],
   },
   palace: { name: '번개 치는 궁궐', img: 'palace', glow: [[338, 25, 38, 0, '110,140,255']], bolts: { img: 'bolt_off', h: 98, at: [[0, 142, 5.3, 1.2], [180, 94, 4.1, 3.1], [392, 56, 6.7, 5]] } },
-  grove: { name: '달빛 대숲', img: 'grove' },
+  grove: { name: '달빛 대숲', img: 'grove', mist: [148, 34, '#b8e6e0'], leaves: ['#6fc48a', '#3f9a72', '#b6e08a'], flies: [20, 70, 400, 90, 12] },
 };
 const SINGERS = {
   haram: { id: 'haram', name: '하람', color: '#ff6fae', meta: { cw: 80, ch: 108, cols: 4, rows: 2 }, desc: '반짝이 무대 재킷이 트레이드마크인 노래 요정' },
