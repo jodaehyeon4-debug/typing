@@ -50,7 +50,7 @@ const App = (() => {
   }
 
   /* 첫 클릭·키 입력에서 소리 켜기 (브라우저 규칙) */
-  const unlock = () => { Sound.ensure(); };
+  const unlock = () => { Sound.ensure(); Sound.loadVoice('ann'); };
   document.addEventListener('pointerdown', unlock, { capture: true });
   document.addEventListener('keydown', unlock, { capture: true });
 
@@ -96,6 +96,7 @@ const App = (() => {
         inp.value = '';
         paint();
         lobby();
+        Sound.announce('title', 0.3);
       } catch (err) {
         msg.textContent = err.message || '들어가지 못했어요. 다시 해 보세요.';
         Sound.sfx.error();
@@ -165,6 +166,7 @@ const App = (() => {
     Sound.ensure();
     Sound.sfx.select();
     Play.start(m.m, o);
+    Sound.announce('m_' + id, 0.1);
   }
 
   async function lobby() {
