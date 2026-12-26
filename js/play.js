@@ -159,8 +159,7 @@ const Play = (() => {
 
   /* 내 최고 기록과 견주는 막대 */
   function bestLine(kpm, best, noSave) {
-    if (!kpm || noSave) return '';
-    if (!best) return '<div class="res-best first">첫 기록이에요. 다음 판에는 이 기록을 넘어 봐요!</div>';
+    if (!kpm || noSave || !best) return '';
     const max = Math.max(best, kpm), d = kpm - best;
     return `<div class="res-best"><span>내 최고</span><div class="rb"><i style="width:${(kpm / max * 100).toFixed(1)}%"></i><u style="left:${(best / max * 100).toFixed(1)}%"></u></div>
       <b class="${d > 0 ? 'up' : ''}">${d > 0 ? `+${d}타 넘었어요!` : d === 0 ? '내 최고와 같아요!' : `${-d}타만 더!`}</b></div>`;
@@ -178,7 +177,7 @@ const Play = (() => {
     Typer.stop();
     const ov = $('#overlay');
     const kpm = Math.round(r.kpm || 0), acc = Math.round(r.acc || 0);
-    const miss = Coach.gameMiss();
+    const miss = Coach.gameMiss(), first = !Coach.best;
     Coach.saveWeak();
     ov.innerHTML = `<div class="res-card" data-mode="${mid}">
       <div class="res-head${r.lose ? ' lose' : ''}">${esc(r.head || '결과')}</div>
@@ -229,7 +228,7 @@ const Play = (() => {
       let msg = '';
       if (out.short) msg = `순위에는 맞게 친 타수가 ${MIN_KEYS}타 이상인 판만 올라가요. 조금 더 길게 도전해 봐요!`;
       else if (!out.counted) msg = kpm > 0 && acc < MIN_ACC ? `정확도 ${MIN_ACC}% 이상일 때 순위에 올라가요.` : '';
-      else if (out.newBest.all) msg = '내 최고 기록을 넘었어요!';
+      else if (out.newBest.all) msg = first ? '첫 기록을 남겼어요!' : '내 최고 기록을 넘었어요!';
       else if (out.newBest[weekKey()]) msg = '이번 주 내 최고 기록!';
       else msg = '기록을 저장했어요.';
       if (out.counted) {

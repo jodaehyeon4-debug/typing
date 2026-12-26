@@ -238,26 +238,44 @@ const Runner = (() => {
       S.clean++;
       if (S.slow < 1 && ++S.easyN >= 3) {
         S.easyN = 0; S.slow = S.slow < 0.8 ? 0.85 : 1; tempo();
-        G.P.num(200, 118, S.slow === 1 ? '원래 속도로!' : '조금 빠르게!', { size: 12, color: '#e8f7bd', vy: -8, g: 0, life: 1.1 });
+        tell(S.slow === 1 ? '원래 속도로!' : '조금 빠르게!', { color: 'green', pri: 0 });
       }
       if (S.clean >= 8 && !S.fever) {
         S.fever = true; S.fevers++;
         Sound.sfx.combo(20); G.flash('#ffffff', 0.4, 5); G.shake(3, 0.2);
         G.P.fx('fx_elec', 'heavy', S.sx, cubeY(), { life: 0.4 });
-        G.P.num(200, 64, 'FEVER! 점수 2배', { big: true, size: 24, color: 'pink', vy: -8, g: 0, life: 1.4, pop: true });
+        tell('FEVER! 점수 2배', { size: 24, color: 'pink', pri: 3, life: 1.2 });
         Sound.music.intensity = 2;
       }
     } else { S.easyN = 0; endFever(); }
     if (o.type === 'gate') pts += 50;
     const mult = (1 + Math.min(4, Math.floor(S.stats.combo / 5)) * 0.5) * (S.fever ? 2 : 1) * (1 + S.gi * 0.25);
     S.stats.score += Math.round(pts * mult * (1 + S.speed * 0.25));
-    if (o.coin && o.clean) { o.jh += 18; G.P.num(S.sx + 40, GY - 104, '별 스티커 길이 열렸다!', { size: 12, color: '#ffe07c', vy: -12, g: 0, life: 0.9 }); }
+    if (o.coin && o.clean) { o.jh += 18; tell('별 스티커 길이 열렸다!', { color: 'gold' }); }
     G.P.num(S.sx + 40, GY - 62 - (S.popY = ((S.popY || 0) + 13) % 39), rate, { big: true, size: 12, color: rate === 'PERFECT' ? 'gold' : rate === 'GREAT' ? 'blue' : rate === 'OK' ? 'white' : 'pink', vy: -16, g: 0, life: 0.8, pop: true });
-    if (S.stats.combo > 0 && S.stats.combo % 10 === 0) { Sound.sfx.combo(S.stats.combo); G.P.num(200, 92, `${S.stats.combo} 콤보!`, { big: true, size: 12, color: 'green', vy: -10, g: 0, life: 1.1, pop: true }); }
+    if (S.stats.combo > 0 && S.stats.combo % 10 === 0) { Sound.sfx.combo(S.stats.combo); tell(`${S.stats.combo} 콤보!`, { color: 'green' }); }
     /* 켜진 발판에서 빛이 튄다 */
     const px = (o.type === 'gate' ? o.x + 18 : o.takeoff) - S.cam, py = o.type === 'gate' ? o.gapY : o.mode === 'grav' ? CEIL + 6 : GY - 6;
     if (px < G.W + 20) G.P.fx('fx_wind', 'light', Math.min(px, G.W - 10), py, { life: 0.26, comp: 'lighter' });
     setWord();
+  }
+
+  /* 가운데 알림은 한 번에 하나만. 겹치면 급한 것부터 잇달아 보여 주고, 밀린 것이 셋이 되면 가장 덜 급한 것을 버린다 */
+  function tell(txt, o = {}) {
+    const m = Object.assign({ txt, t: 0, life: 1, pri: 1, size: 12 }, o), q = S.tellQ;
+    if (!S.tell) { S.tell = m; return; }
+    q.push(m); q.sort((a, b) => b.pri - a.pri);
+    if (q.length > 2) q.pop();
+  }
+  function stepTell(dt) {
+    const m = S.tell;
+    if (!m) return;
+    m.t += dt;
+    if (m.t >= m.life || (S.tellQ.length && m.t >= 0.6)) S.tell = S.tellQ.shift() || null;
+  }
+  function drawTell(c) {
+    const m = S.tell;
+    if (m && S.phase === 'run') G.big(c, m.txt, 200, 66 - Math.round(m.t * 6), { size: m.size, color: m.color, alpha: clamp((m.life - m.t) * 5, 0, 1), scale: m.t < 0.1 ? 1.6 - m.t * 6 : 1 });
   }
 
   function endFever() {
@@ -265,7 +283,7 @@ const Runner = (() => {
     if (!S.fever) return;
     S.fever = false;
     Sound.music.intensity = Math.min(2, S.sec);
-    G.P.num(200, 64, '피버 끝', { size: 12, color: '#e8dec4', vy: -8, g: 0, life: 0.8 });
+    tell('피버 끝', { color: 'white', pri: 0 });
   }
 
   /* 입문은 치는 손을 기다려 준다. 박자마다 남은 글자를 이 학생의 빠르기로 다 칠 시간이 있는지 보고, 모자라면 한 단씩 천천히 달린다.
@@ -310,7 +328,7 @@ const Runner = (() => {
       G.flash(PAL[S.sec % 4][1], 0.22, 4);
       if (g > 1) G.shake(1 + g, 0.18);
       G.P.fx('fx_rock', 'light', S.sx - 12, cubeY(), { life: 0.24 });
-      G.P.num(200, 112, `부스터 ×${GEARS[g]}`, { big: true, size: 12, color: g === 3 ? 'pink' : g === 2 ? 'gold' : 'blue', vy: -10, g: 0, life: 0.9, pop: true });
+      tell(`부스터 ×${GEARS[g]}`, { color: g === 3 ? 'pink' : g === 2 ? 'gold' : 'blue' });
     } else if (g === 0) Sound.sfx.brake();
   }
 
@@ -371,7 +389,7 @@ const Runner = (() => {
     S.inv = 1.0;
     S.attempt++;
     S.cam = S.cx - S.sx;
-    G.P.num(200, 100, `${S.attempt}번째 도전 · 조금 느리게!`, { size: 12, color: '#fff5c8', vy: -6, g: 0, life: 1.5 });
+    S.tell = null; S.tellQ.length = 0; tell(`${S.attempt}번째 도전 · 조금 느리게!`, { color: 'white', pri: 2, life: 1.5 });
     Sound.music.play(SONGS.runner, Math.min(2, S.sec));
     tempo();
     Typer.lock(false);
@@ -801,11 +819,12 @@ const Runner = (() => {
     G.num(c, `${Math.floor(prog * 100)}%`, bx + bw + 11, by + 4, { valign: 'm', color: '#ffffff', bold: true });
     G.num(c, fmt(S.stats.score), G.W - 7, by + 4, { align: 'r', valign: 'm', color: '#ffe07c', bold: true });
     /* 피버까지: 색연필 여덟 칸 */
-    if (S.fever) G.big(c, '피버! 점수 2배', 200, 31, { size: 12, color: ['pink', 'gold', 'green', 'blue'][Math.floor(S.t * 6) % 4], ow: 1 });
+    if (S.fever) { if (!S.tell || S.tell.pri < 3) G.big(c, '피버! 점수 2배', 200, 26, { size: 12, color: ['pink', 'gold', 'green', 'blue'][Math.floor(S.t * 6) % 4], ow: 1 }); }
     else for (let i = 0; i < 8; i++) { const x = 200 - 44 + i * 11; c.fillStyle = INK; c.fillRect(x, 21, 10, 6); c.fillStyle = i < S.clean ? '#f58a94' : '#4a4452'; c.fillRect(x + 1, 22, 8, 4); if (i < S.clean) { c.fillStyle = '#ffe2da'; c.fillRect(x + 1, 22, 8, 1); c.fillStyle = '#cf4667'; c.fillRect(x + 1, 25, 8, 1); } }
     if (S.stats.combo >= 3) {
-      G.num(c, S.stats.combo, 8, 36, { valign: 'm', color: S.fever ? RAINBOW[Math.floor(S.t * 10) % 5] : '#ffffff', size: 24, bold: true, ow: 2, outline: INK });
-      G.tag(c, '콤보', 12 + String(S.stats.combo).length * 15, 30, { trim: pal[0] });
+      const y = 36 + Math.round(24 * clamp(S.ceilH / CEIL, 0, 1)); /* 천장 자가 내려오면 그 아래로 */
+      G.num(c, S.stats.combo, 8, y, { valign: 'm', color: S.fever ? RAINBOW[Math.floor(S.t * 10) % 5] : '#ffffff', size: 24, bold: true, ow: 2, outline: INK });
+      G.tag(c, '콤보', 12 + String(S.stats.combo).length * 15, y - 6, { trim: pal[0] });
     }
     /* 부스터 단: 바닥 왼쪽 */
     const gx = 10, gy = GY + 31;
@@ -935,7 +954,7 @@ const Runner = (() => {
     autoPause: true,
     howto: ['낱말을 치고 <kbd>Space</kbd>를 누르면 발판이 켜져요', '켜진 발판에서 타닥이가 <b>저절로</b> 뛰어요', '미리 쳐 두면 <b>부스터</b>로 더 빨리 달려요', '한 번도 안 틀리면 <b>별 스티커</b>와 피버!'],
     init(o) {
-      S = { phase: 'select', t: 0, speed: clamp(Settings.get('rspeed') ?? 0, 0, SPEEDS.length - 1), level: 0, hit: [], st: null, wrongT: 0, hop: 0, obs: [], portals: [], orbs: [], oi: 0, trail: [], cam: 0, sx: START, gi: 0, slow: 1, wait: 1, px: 72, happyT: 0, squash: 0, sec: 0, best: null, opts: o };
+      S = { phase: 'select', t: 0, speed: clamp(Settings.get('rspeed') ?? 0, 0, SPEEDS.length - 1), level: 0, hit: [], st: null, wrongT: 0, hop: 0, tell: null, tellQ: [], obs: [], portals: [], orbs: [], oi: 0, trail: [], cam: 0, sx: START, gi: 0, slow: 1, wait: 1, px: 72, happyT: 0, squash: 0, sec: 0, best: null, opts: o };
       Store.myBest('runner').then((b) => { if (S) { S.best = b; if (Settings.get('rspeed') == null) S.speed = recommended(); } });
       Sound.music.play(SONGS.lobby, 0);
       renderPanel();
@@ -967,6 +986,7 @@ const Runner = (() => {
       if (S.inv > 0) S.inv -= dt;
       if (S.squash > 0) S.squash -= dt;
       if (S.happyT > 0) S.happyT -= dt;
+      stepTell(dt);
       if (S.phase === 'select') return;
       S.phaseT += dt;
       if (S.phase === 'ready') {
@@ -1011,7 +1031,7 @@ const Runner = (() => {
             S.mode = p.mode;
             if (p.mode === 'ship') { S.shipY = y; S.shipT = GY - 62; S.shipVy = 0; }
             else { S.baseY = y; S.baseT = restY(p.mode); }
-            G.P.num(200, 88, `${RMODE[p.mode].name} 모드!`, { big: true, size: 12, color: p.mode === 'ship' ? 'pink' : p.mode === 'grav' ? 'gold' : 'green', vy: -8, g: 0, life: 1.1, pop: true });
+            tell(`${RMODE[p.mode].name} 모드!`, { color: p.mode === 'ship' ? 'pink' : p.mode === 'grav' ? 'gold' : 'green', pri: 2 });
           }
           const o = S.obs.find((x) => x.sec === p.sec); if (o) S.px = o.px;
           Sound.music.intensity = Math.min(2, p.sec);
@@ -1070,6 +1090,7 @@ const Runner = (() => {
       G.P.draw(c);
       drawBubble(c);
       drawHud(c);
+      drawTell(c);
       if (S.phase === 'ready') {
         const k = Math.floor(S.phaseT / BEAT);
         const f = (S.phaseT / BEAT) % 1;

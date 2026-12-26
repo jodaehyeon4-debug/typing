@@ -3,7 +3,7 @@
 const MODES = {
   runner: { name: '낱말 러너', title: '리듬 러너 왕' },
   sing: { name: '노래 무대', title: '무대의 주인공' },
-  raid: { name: '보스 레이드', title: '보스 슬레이어' },
+  raid: { name: '보스 레이드', title: '보스 사냥꾼' },
   fight: { name: '타자 격투', title: '격투왕' },
 };
 /* 난이도별 순위표 (레이드는 하나) */
@@ -269,7 +269,7 @@ const Store = (() => {
         if (q.best && q.best[m] && g > 0 && (!grow || g > grow.g)) grow = { g, p, m };
       }
     }
-    if (grow) out.push({ title: '성장왕', name: grow.p.name, pid: ownerOf(grow.p), val: `+${grow.g}타 (${MODES[grow.m].name})` });
+    if (grow) out.push({ title: '성장왕', name: grow.p.name, pid: ownerOf(grow.p), val: `+${grow.g}타, ${MODES[grow.m].name}` });
     const steady = now.slice().sort((a, b) => b.plays - a.plays)[0];
     if (steady && steady.plays >= 3) out.push({ title: '꾸준왕', name: steady.name, pid: ownerOf(steady), val: `${steady.plays}판` });
     const acc = now.filter((p) => p.plays >= 5).map((p) => Object.assign({ avg: p.accSum / p.plays }, p)).sort((a, b) => b.avg - a.avg)[0];

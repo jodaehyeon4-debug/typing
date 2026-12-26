@@ -263,6 +263,13 @@ const App = (() => {
   }
   function rank() { Sound.sfx.select(); show('rank'); drawRank(); }
   let rankReq = 0;
+  /* 이번 주 칭호 일곱 자리. 주인이 없어도 무엇을 하면 얻는지는 늘 보인다 */
+  const WEEK_TITLES = [
+    ...Object.keys(MODES).map((m) => [MODES[m].title, `${MODES[m].name} 이번 주 1등`]),
+    ['성장왕', '지난주보다 가장 빨라진 사람'],
+    ['꾸준왕', '가장 많이 한 사람 (3판부터)'],
+    ['정확왕', '평균 정확도 1등 (5판부터)'],
+  ];
   async function drawRank() {
     $$('#rank-mode-tabs .tab').forEach((t) => t.classList.toggle('on', t.dataset.m === rankMode));
     $$('#rank-period-tabs .tab').forEach((t) => t.classList.toggle('on', t.dataset.p === rankPeriod));
@@ -290,10 +297,11 @@ const App = (() => {
       : `<li class="empty"><span>아직 ${PERIODS[rankPeriod]}${tier != null ? ' ' + tiers[tier] : ''} 기록이 없어요. 정확도 ${MIN_ACC}% 이상으로 한 판을 마치면 이곳에 올라가요!</span><button class="btn btn-hot" data-play="${rankMode}">${MODES[rankMode].name} 하러 가기</button></li>` + blank(7, 0);
     const ts = await Store.titlesCached();
     if (req !== rankReq) return;
-    $('#titles').innerHTML = `<h3>이번 주 칭호</h3>` + (ts.length ? ts.map((t) => `
-      <div class="ttl ${t.pid === me ? 'me' : ''}"><span class="tt">${esc(t.title)}</span><b>${esc(t.name)}</b><small>${esc(t.val)}</small></div>`).join('')
-      : '<p class="empty">아직 칭호 주인이 없어요. 첫 주인공이 되어 보세요!</p>')
-      + `<p class="ttl-help">모드별 이번 주 1등 · 성장왕(지난주보다 가장 많이 오른 사람) · 꾸준왕(가장 많이 한 사람, 3판 이상) · 정확왕(평균 정확도, 5판 이상)</p>`;
+    $('#titles').innerHTML = '<h3>이번 주 칭호</h3>' + WEEK_TITLES.map(([name, how], i) => {
+      const t = ts.find((x) => x.title === name);
+      return `<div class="ttl${t ? '' : ' none'}${t && t.pid === me ? ' me' : ''}"><i style="--i:${i}"></i><div><b>${esc(name)}</b><small>${esc(how)}</small></div>
+        <div class="own">${t ? `<b>${esc(t.name)}</b><small>${esc(t.val)}</small>` : '<small>주인을 기다려요</small>'}</div></div>`;
+    }).join('');
   }
 
   /* ---------- 모으는 칭호 ---------- */

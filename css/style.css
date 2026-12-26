@@ -377,7 +377,7 @@ body.big-text .ft-typed { min-height: 1.11em; }
 
 /* ===== 멈춤 · 결과 ===== */
 .overlay { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(18,12,16,.62); }
-.pause-card, .res-card, .modal-card { border-image: url('../assets/ui/k/panel.png') 12 fill / 24px stretch; background: var(--paper) padding-box; padding: 34px 42px 32px; color: var(--ink); }
+.pause-card, .res-card, .modal-card { border-image: url('../assets/ui/k/panel.png') 12 fill / 24px stretch; background: linear-gradient(var(--paper), var(--paper)) center / calc(100% - 20px) calc(100% - 20px) no-repeat; padding: 34px 42px 32px; color: var(--ink); }
 .pause-card { display: flex; flex-direction: column; gap: 8px; min-width: 330px; text-align: center; animation: pop .2s ease-out; }
 .pause-card h3 { margin: 0 0 6px; font-size: 36px; line-height: 44px; color: var(--c1d); }
 .res-card { width: min(780px, 96vw); padding: 30px 42px 28px; text-align: center; animation: pop .3s ease-out; }
@@ -396,7 +396,7 @@ body.big-text .ft-typed { min-height: 1.11em; }
 .res-grade.g-b { color: #1f5aa8; --st: url('../assets/ui/k/stamp-blue.png'); } .res-grade.g-c { color: #2b7a35; --st: url('../assets/ui/k/stamp-green.png'); } .res-grade.g-d { color: #6b5235; --st: url('../assets/ui/k/stamp-grey.png'); }
 .res-stats { display: grid; grid-template-columns: repeat(2, minmax(140px, 1fr)); gap: 6px 24px; text-align: left; }
 .res-stats div { display: flex; align-items: baseline; gap: 6px; border-bottom: 2px dotted var(--rule); padding-bottom: 2px; }
-.res-stats span { color: var(--ink2); min-width: 72px; }
+.res-stats span { color: var(--ink2); min-width: 76px; }
 .res-stats b { font: 700 24px/30px 'Galmuri11'; color: var(--ink); white-space: nowrap; }
 .res-stats div:first-child b, .res-stats div:nth-child(2) b { font-size: 36px; line-height: 40px; color: var(--t-red); }
 .res-stats i { font-style: normal; color: var(--ink2); white-space: nowrap; }
@@ -407,7 +407,6 @@ body.big-text .ft-typed { min-height: 1.11em; }
 .res-titles { margin: -2px 0 10px; color: var(--ink); }
 .res-titles b { margin-right: 6px; color: var(--t-red); }
 .res-best { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--ink2); }
-.res-best.first { justify-content: center; color: var(--t-gold); }
 .res-best .rb { position: relative; flex: 1; height: 12px; background: #cdb987; box-shadow: 0 0 0 2px var(--ink); }
 .res-best .rb i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(rgba(255,255,255,.6) 0 30%, transparent 30% 75%, rgba(0,0,0,.35) 75%), var(--c1); animation: grow .9s cubic-bezier(.2,.8,.3,1) both; }
 .res-best .rb u { position: absolute; top: -5px; bottom: -5px; width: 4px; margin-left: -2px; background: var(--t-red); box-shadow: 0 0 0 1px var(--paper); }
@@ -453,12 +452,14 @@ body.big-text .ft-typed { min-height: 1.11em; }
 .rank-list .empty { display: flex; align-items: center; gap: 18px; padding: 10px 10px 14px; line-height: 24px; color: #ffd98a; }
 .rank-list .empty span { flex: 1; } .rank-list .empty .btn { flex: none; }
 .titles h3 { margin: 0 0 8px; font-size: 24px; color: var(--t-red); }
-.ttl { display: grid; grid-template-columns: 140px 1fr auto; gap: 8px; align-items: baseline; padding: 6px; border-bottom: 2px dotted var(--rule); text-align: left; }
-.ttl.me { background: #ffcf4a; }
-.ttl .tt { font: 700 12px/20px 'Galmuri11'; color: var(--t-gold); }
-.ttl small { font-size: 16px; color: var(--ink2); }
-.ttl-help { margin-top: 12px; color: var(--ink2); line-height: 1.6; }
-.titles .empty { color: var(--ink2); }
+.ttl { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; min-height: 46px; padding: 2px 6px; border-bottom: 2px dotted var(--rule); }
+.ttl:last-child { border-bottom: 0; }
+.ttl i { width: 40px; height: 40px; background: url('../assets/ui/k/week.png') calc(var(--i) * -40px) 0 / 280px 40px; image-rendering: pixelated; }
+.ttl b { display: block; font: 700 12px/18px 'Galmuri11'; color: var(--t-gold); }
+.ttl small { display: block; font-size: 16px; line-height: 20px; color: var(--ink2); }
+.ttl .own { text-align: right; } .ttl .own b { font: 400 16px/20px 'NeoDGM', 'Galmuri11'; color: var(--ink); }
+.ttl.none i { opacity: .45; } .ttl.none .own small { color: #a08c66; }
+.ttl.me { background: #ffcf4a; } .ttl.me b, .ttl.me small { color: var(--ink); }
 
 /* ===== 창 · 알림 ===== */
 .modal { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(18,12,16,.66); }

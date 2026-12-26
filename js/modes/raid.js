@@ -743,24 +743,24 @@ const Raid = (() => {
   let pv = null;
   function preview(c, t, w, h) {
     if (!pv) pv = { nums: [], last: 0, hits: 0 };
-    const fl = Math.max(h - 18, 176);
+    const fl = Math.max(h - 18, 158); /* 작은 화면에서는 허리 위만 보인다 */
     c.save(); c.translate(0, fl - 206); Stage.draw(c, 'library', Math.round((w - 448) / 2) - 10, { t }); c.restore();
     c.fillStyle = 'rgba(10,0,20,.15)'; c.fillRect(0, 0, w, h);
     const sh = G.sheets.otar, fs = G.sheets.hanbit;
-    const bx = w - 46, px = Math.max(34, w - 156);
+    const bx = w - 32, px = Math.max(33, w - 142);
     const beat = Math.floor(t * 4);
     const hurt = beat !== pv.last;
-    if (hurt) { pv.last = beat; pv.hits++; pv.nums.push({ x: bx - 30 + (pv.hits * 13) % 30, y: fl - 80, t: 0, n: 20 + (pv.hits * 37) % 60 }); }
+    if (hurt) { pv.last = beat; pv.hits++; pv.nums.push({ x: bx - 22 + (pv.hits * 13) % 30, y: fl - 84, t: 0, n: 20 + (pv.hits * 37) % 60 }); }
     G.ellipse(c, bx, fl, 50, 5, 'rgba(0,0,0,.5)');
     G.frame(c, sh, (t * 4) % 1 < 0.25 ? 4 : Math.floor(t * 2) % 2, bx, fl);
     G.ellipse(c, px, fl, 20, 3, 'rgba(0,0,0,.45)');
-    const list = FIGHTERS.hanbit.combo, mv = list[pv.hits % list.length], u = (t * 4) % 1;
-    G.frame(c, fs, u < 0.22 ? mv[0] : mv[1], px, fl);
-    G.fxFrame(c, 'fx_wind', pv.hits % 5 === 4 ? 'heavy' : 'light', Math.min(3, Math.floor(u * 4.5)), bx - 56 + (pv.hits % 3) * 8, fl - mv[2]);
-    pv.nums = pv.nums.filter((n) => n.t < 0.8);
+    const list = FIGHTERS.hanbit.combo.filter((m) => m[2] > 70), mv = list[pv.hits % list.length], u = (t * 4) % 1; /* 화면에 다 보이는 높은 기술만 */
+    G.frame(c, fs, u < 0.22 ? mv[0] : mv[1], px + (u < 0.22 ? 0 : stepIn('hanbit', mv[1]) >> 1), fl);
+    G.fxFrame(c, 'fx_wind', pv.hits % 5 === 4 ? 'heavy' : 'light', Math.min(3, Math.floor(u * 4.5)), bx - 36 + (pv.hits % 3) * 6, fl - mv[2]);
+    pv.nums = pv.nums.filter((n) => n.t < 0.5);
     for (const n of pv.nums) {
       n.t += 1 / 60;
-      G.text(c, n.n, n.x, n.y - n.t * 30, { align: 'c', valign: 'm', color: '#fff7a8', alpha: 1 - n.t / 0.8 });
+      G.text(c, n.n, n.x, n.y - n.t * 30, { align: 'c', valign: 'm', color: '#fff7a8', alpha: 1 - n.t / 0.5 });
     }
     G.bar(c, 26, 8, w - 36, 5, 0.62 + Math.sin(t * 0.3) * 0.05, ['#e6c8ff', '#b06aff', '#6a2ad0'], { bg: '#200a20' });
   }

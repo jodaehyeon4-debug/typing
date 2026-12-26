@@ -162,7 +162,7 @@ const Fight = (() => {
       const rush = 1 + Math.min(10, S.stats.combo) * 0.04;
       p1Attack('word', (2 + res.keys * 0.45) * might() * (clean ? rush : 0.5), res.keys);
       S.p1.pow = Math.min(100, S.p1.pow + res.keys * 1.5 * f.pow);
-      if (S.chain >= f.chain) { S.chain = 0; setTarget('special'); S.banner = { t: 1.2, txt: '필살기 찬스!', sub: f.special }; Sound.sfx.charge(); return; }
+      if (S.chain >= f.chain) { S.chain = 0; setTarget('special'); S.banner = { t: 1.2, wait: afterCounter(), txt: '필살기 찬스!', sub: f.special }; Sound.sfx.charge(); return; }
       setTarget('word');
     } else if (S.kind === 'special') {
       const acc = res.okChars / Math.max(1, res.chars);
@@ -479,9 +479,12 @@ const Fight = (() => {
     G.P.add({ x, y, type: 'ringx', life: 0.35, r: 6, r2: 70, col: FX[kind][1] });
     G.P.add({ x, y, type: 'ringx', life: 0.5, r: 10, r2: 110, col: '#ffffff' });
   }
+  /* '카운터!' 글씨가 떠 있는 동안은 알림 띠를 잠깐 미뤄서 두 글이 겹치지 않게 한다 */
+  const afterCounter = () => (S.counterT > 0 ? 0.8 : 0), showing = () => S.banner && S.banner.t > 0 && !(S.banner.wait > 0);
   function p1Attack(kind, dmg, keys, acc = 1) {
     const p = S.p1, f = def(p);
     const countered = S.cpuAtk && S.cpuAtk.st === 'windup';
+    if (countered) S.counterT = 1;
     if (kind === 'word') {
       /* 낱말을 끝내는 한 방: 낱말이 길수록 큰 기술이 나간다 (뛰어오르거나 들어 메친다) */
       const mv = keys >= 10 ? f.fin.b : keys >= 7 ? f.fin.l : f.fin.s, d = dmg * (countered ? 1.5 : 1);
@@ -587,7 +590,7 @@ const Fight = (() => {
   function enrage() {
     S.rage = true;
     S.cpuNext = Math.min(S.cpuNext, S.cpuClock + 1.4);
-    S.banner = { t: 1.3, txt: `${def(S.cpu).name}의 마지막 힘!`, sub: '공격이 빨라져요. 카운터를 노려요', cpu: true };
+    S.banner = { t: 1.3, wait: afterCounter(), txt: `${def(S.cpu).name}의 마지막 힘!`, sub: '공격이 빨라져요. 카운터를 노려요', cpu: true };
     speak(S.cpu, 'go', NAME);
     G.P.fx('fx_red', 'shock', S.cpu.x, FLOOR + 2, { life: 0.5 });
     G.P.add({ x: S.cpu.x, y: FLOOR - 56, type: 'ringx', life: 0.5, r: 8, r2: 90, col: '#ff4a4a' });
@@ -598,7 +601,7 @@ const Fight = (() => {
     if (S.clutch || S.p1.hp > 30) return;
     S.clutch = true;
     S.p1.pow = Math.min(100, S.p1.pow + 45);
-    S.banner = { t: 1.6, txt: '역전 찬스!', sub: S.p1.pow >= 100 ? '↑ 키로 초필살기를 써요' : 'POW가 솟아올라요' };
+    S.banner = { t: 1.6, wait: afterCounter(), txt: '역전 찬스!', sub: S.p1.pow >= 100 ? '↑ 키로 초필살기를 써요' : 'POW가 솟아올라요' };
     G.P.add({ x: S.p1.x, y: FLOOR - 56, type: 'ringx', life: 0.5, r: 8, r2: 90, col: '#ffe14a' });
     Sound.sfx.coin();
     chant(0.4);
@@ -1127,12 +1130,12 @@ const Fight = (() => {
     G.life(c, G.W - 8 - pw, py, pw, 7, p2.pow / 100, 0, G.HP.foe, { bg: '#26100e', rtl: true });
     G.big(c, 'POW', G.W - 6, py - 11, { align: 'r', size: 12, ow: 1, color: 'red' });
     if (S.hitT > 0 && S.hits >= 2) {
-      const pop = S.hitT > 2.3 ? 1.25 : 1, y = S.banner && S.banner.t > 0 ? 30 : 0; /* 알림 띠가 떠 있으면 그 아래로 비킨다 */
+      const pop = S.hitT > 2.3 ? 1.25 : 1, y = showing() ? 30 : 0; /* 알림 띠가 떠 있으면 그 아래로 비킨다 */
       G.big(c, `${S.hits}`, 24, 66 + y, { size: 24, color: S.hits >= 10 ? 'red' : 'gold', scale: pop });
       G.big(c, '연속 타격', 6, 85 + y, { align: 'l', size: 12, ow: 1, color: 'white' });
       if (S.stats.combo >= 2) G.tag(c, `위력 +${Math.min(10, S.stats.combo) * 4}%`, 6, 94 + y, { color: '#ffc93a' });
     }
-    if (S.banner && S.banner.t > 0) {
+    if (showing()) {
       const a = Math.min(1, S.banner.t * 3), y = 54;
       c.save(); c.globalAlpha = a * 0.84;
       c.fillStyle = S.banner.cpu ? '#400810' : '#081840';
@@ -1281,7 +1284,8 @@ const Fight = (() => {
       if (S.cheer > 0) S.cheer -= dt;
       S.crowdP = (S.crowdP || 0) + dt * (S.cheer > 0 ? 12 : (STAGES[S.stageId || FIGHTERS[S.pick].stage].crowd || {}).sp || 4);
       if (S.wrongT > 0) { S.wrongT -= dt; if (S.wrongT <= 0) renderPanel(); }
-      if (S.banner && S.banner.t > 0) S.banner.t -= dt;
+      if (S.counterT > 0) S.counterT -= dt;
+      if (S.banner && S.banner.wait > 0) S.banner.wait -= dt; else if (S.banner && S.banner.t > 0) S.banner.t -= dt;
       if (S.hitT > 0) { S.hitT -= dt; if (S.hitT <= 0) S.hits = 0; }
       if (S.phase === 'select') return;
       S.phaseT += dt;
