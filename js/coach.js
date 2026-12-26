@@ -123,6 +123,17 @@ const Coach = (() => {
   }
   const DIAL = { cx: 56, cy: 45, from: 150, sweep: 240 };
   let dialFace = null;
+  /* 눈금 숫자. 글꼴로 찍으면 서로 닿아서 너비 4, 높이 7인 작은 숫자를 따로 둔다 (한 줄이 16진수 한 글자) */
+  const TINY = ['6999996', '4c4444e', '691248f', '6916196', '26aaf22', 'f8e1196', '688e996', 'f112244', '6996996', '6997116'];
+  function tiny(c, n, x, y, col) {
+    const adv = (d) => (d === '1' ? 4 : 5), s = [...String(n)];
+    let X = Math.round(x - s.reduce((a, d) => a + adv(d), -1) / 2); const Y = Math.round(y - 3.5);
+    c.fillStyle = col;
+    for (const d of s) {
+      [...TINY[d]].forEach((h, j) => { for (let i = 0; i < 4; i++) if (parseInt(h, 16) & (8 >> i)) c.fillRect(X + i, Y + j, 1, 1); });
+      X += adv(d);
+    }
+  }
   /* 눈금판은 최고 눈금이 바뀔 때만 다시 그린다 */
   function face(max, mark) {
     const key = max + '/' + mark;
@@ -131,15 +142,16 @@ const Coach = (() => {
     const c = f.getContext('2d'), at = (v) => ((from + sweep * v) * Math.PI) / 180;
     G.disc(c, cx, cy, 45, '#0c0a0f'); G.disc(c, cx, cy, 44, '#6b6475'); G.disc(c, cx - 1, cy - 1, 43, '#cdc9d2'); G.disc(c, cx, cy, 42, '#827d88'); G.disc(c, cx, cy, 40, '#0c0a0f');
     G.disc(c, cx, cy, 39, '#cdb987'); G.disc(c, cx - 1, cy - 1, 38, '#f6ecd2');
-    for (let i = 0; i <= 120; i++) {
-      const v = i / 120, a = at(v);
-      for (let r = 34; r <= 37; r++) G.px(c, cx + Math.cos(a) * r, cy + Math.sin(a) * r, v < 0.5 ? '#38a898' : v < 0.8 ? '#efb02a' : '#dc4030');
+    /* 빛깔 띠: 점마다 각도를 재서 빈틈없이 칠한다 */
+    for (let y = -38; y <= 38; y++) for (let x = -38; x <= 38; x++) {
+      const d = Math.hypot(x, y), v = ((Math.atan2(y, x) * 180 / Math.PI - from + 720) % 360) / sweep;
+      if (d >= 33.5 && d < 37.5 && v <= 1) G.px(c, cx + x, cy + y, v < 0.5 ? '#38a898' : v < 0.8 ? '#efb02a' : '#dc4030');
     }
     for (let i = 0; i <= 20; i++) {
       const a = at(i / 20), big = i % 5 === 0;
       G.line(c, cx + Math.cos(a) * 37, cy + Math.sin(a) * 37, cx + Math.cos(a) * (big ? 29 : 32), cy + Math.sin(a) * (big ? 29 : 32), '#2b2118');
     }
-    for (const v of [0.25, 0.5, 0.75]) { const a = at(v), r = 21; G.text(c, Math.round(max * v), cx + 1 + Math.cos(a) * r, cy + 1 + Math.sin(a) * r, { font: 'Galmuri9', size: 10, align: 'c', valign: 'm', color: '#5e472c', outline: null }); }
+    for (const v of [0.25, 0.5, 0.75]) { const a = at(v), r = 21; tiny(c, Math.round(max * v), cx + Math.cos(a) * r, cy + Math.sin(a) * r, '#5e472c'); }
     if (mark) { const a = at(clamp(mark / max, 0, 1)); for (let r = 33; r <= 41; r++) { const w = Math.max(0, r - 37) >> 1; c.fillStyle = '#1f5aa8'; c.fillRect(Math.round(cx + Math.cos(a) * r) - w, Math.round(cy + Math.sin(a) * r) - w, w * 2 + 1, w * 2 + 1); } }
     return (dialFace = f);
   }

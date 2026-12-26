@@ -302,14 +302,14 @@ const G = (() => {
   function disc(c, cx, cy, r, col) {
     c.fillStyle = col;
     for (let y = -r; y <= r; y++) {
-      const w = Math.floor(Math.sqrt(r * r - y * y));
+      const w = Math.floor(Math.sqrt(r * r + r * 0.8 - y * y)); /* 위아래 끝에 점 하나가 삐져나오지 않게 조금 넉넉히 */
       c.fillRect(Math.round(cx - w), Math.round(cy + y), w * 2 + 1, 1);
     }
   }
   function ellipse(c, cx, cy, rx, ry, col) {
     c.fillStyle = col;
     for (let y = -ry; y <= ry; y++) {
-      const w = Math.floor(rx * Math.sqrt(1 - (y * y) / (ry * ry)));
+      const w = Math.floor(rx * Math.sqrt(1 - (y * y) / ((ry + 0.4) * (ry + 0.4))));
       c.fillRect(Math.round(cx - w), Math.round(cy + y), w * 2 + 1, 1);
     }
   }

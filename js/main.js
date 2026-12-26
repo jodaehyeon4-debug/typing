@@ -21,6 +21,21 @@ const App = (() => {
     document.body.dataset.screen = name;
   }
 
+  /* 단추, 종이, 테 그림은 css에만 적혀 있어 그 화면이 열릴 때에야 받아 온다.
+     판이 열리는 순간 글씨만 먼저 뜨지 않게, css에 적힌 이름을 모아 미리 받아 둔다 */
+  const uiPics = [];
+  function loadUi() {
+    const names = new Set();
+    for (const sheet of document.styleSheets) {
+      try { for (const r of sheet.cssRules) for (const m of r.cssText.matchAll(/assets\/ui\/k\/([\w-]+\.png)/g)) names.add(m[1]); } catch (e) { /* 읽을 수 없는 표는 건너뛴다 */ }
+    }
+    return Promise.all([...names].map((n) => new Promise((ok) => {
+      const pic = new Image();
+      pic.onload = pic.onerror = ok; pic.src = 'assets/ui/k/' + n;
+      uiPics.push(pic);
+    })));
+  }
+
   /* ---------- 시작 ---------- */
   async function boot() {
     document.body.classList.toggle('big-text', !!Settings.get('big'));
@@ -28,9 +43,9 @@ const App = (() => {
     Typer.init($('#type-input'));
     const badge = $('#mode-badge');
     badge.textContent = '불러오는 중…';
-    const fonts = Promise.all(['12px "Galmuri11"', 'bold 12px "Galmuri11"', '15px "Galmuri14"', '10px "Galmuri9"']
+    const fonts = Promise.all(['12px "Galmuri11"', 'bold 12px "Galmuri11"', '16px "NeoDGM"']
       .map((f) => document.fonts.load(f, '가나다ABC123'))).catch(() => null);
-    await Promise.all([fonts, G.load(ASSETS), Store.init()]);
+    await Promise.all([fonts, loadUi(), G.load(ASSETS), Store.init()]);
     defineSheets();
     badge.textContent = Store.mode === 'local'
       ? '연습 모드 · 기록은 이 컴퓨터에만 저장돼요 (아무 네 자리 숫자로 들어올 수 있어요)'

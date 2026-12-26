@@ -715,7 +715,7 @@ const Runner = (() => {
   function drawBubble(c) {
     const o = curObs();
     if (!o || S.phase === 'finish' || S.phase === 'crash') return; /* 부딪힌 장면에서는 안내 글을 가리지 않게 */
-    const f = { font: 'Galmuri14', size: 15, bold: true, outline: null };
+    const f = { font: 'NeoDGM', size: 16, outline: null };
     const st = S.st, chars = [...o.w];
     const list = chars.map((ch, i) => {
       const s = st && st.chars ? st.chars[i] : 'todo';
