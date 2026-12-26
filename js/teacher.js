@@ -291,7 +291,7 @@ async function loadRaid() {
   const { doc, getDoc, collection, getDocs, query, orderBy, limit } = fb;
   const wk = weekKey();
   const max = cfg.RAID_HP || 400000;
-  const boss = parseInt(wk.slice(-2), 10) % 2 ? '먹물 이무기 먹구름' : '석판 골렘 오타르';
+  const boss = weekBoss(wk)[1];
   try {
     const s = await getDoc(doc(db, 'raid', wk));
     const dmg = s.exists() ? s.data().dmg || 0 : 0;

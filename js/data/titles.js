@@ -83,7 +83,7 @@ function titleTally(t, c) {
   if (c.mode === 'runner') t.coins += a.coins || 0;
   if (c.mode === 'raid') {
     t.raidDmg += a.dmg || 0;
-    if (a.win) { t.raidWins++; t.bosses |= a.boss === 'serpent' ? 2 : 1; }
+    if (a.win) { t.raidWins++; t.bosses |= { serpent: 2, fox: 4 }[a.boss] || 1; }
   }
   if (c.mode === 'sing' && a.song != null) t.songs |= 1 << a.song;
   if (c.mode === 'fight' && a.win) {

@@ -76,12 +76,13 @@ const Fight = (() => {
 
   /* ---------- 선수 ---------- */
   function mkF(id, side) {
-    return { id, side, x: HOME[side], hp: 100, shownHp: 100, pow: 0, f: F.IDLE[0], anim: null, dx: 0, push: 0, wins: 0, flash: 0 };
+    return { id, side, x: HOME[side], hp: 100, shownHp: 100, pow: 0, f: F.IDLE[0], anim: null, dx: 0, push: 0, wins: 0, flash: 0, sm: 0, hop: 0, hopT: 0, held: null };
   }
   const def = (p) => FIGHTERS[p.id];
   const foe = (p) => (p.side === 0 ? S.cpu : S.p1);
 
-  function setAnim(p, seq) { p.anim = { seq, i: 0, t: seq[0].t }; p.f = seq[0].f; }
+  /* sm: 이 칸으로 바뀔 때 뒤로 색 잔상을 남긴다 (칸 사이가 이어져 보이게) */
+  function setAnim(p, seq) { p.anim = { seq, i: 0, t: seq[0].t }; p.f = seq[0].f; p.sm = seq[0].sm ? SM : 0; }
   function stepAnim(p, dt) {
     if (!p.anim) return;
     p.anim.t -= dt;
@@ -89,9 +90,41 @@ const Fight = (() => {
       p.anim.i++;
       if (p.anim.i >= p.anim.seq.length) { p.anim = null; break; }
       const s = p.anim.seq[p.anim.i];
-      p.f = s.f; p.anim.t += s.t;
+      p.f = s.f; p.anim.t += s.t; p.sm = s.sm ? SM : 0;
       if (s.fn) s.fn();
     }
+  }
+
+  /* 때리기: 준비 칸을 스치듯 보여 주고 때리는 칸으로. mv = [준비 칸, 때리는 칸, 높이, 뛰는 높이]. pre가 0이면 곧바로 때린다 */
+  const SM = 0.08, HOP = 0.32;
+  function strike(p, mv, t, pre) {
+    setAnim(p, [...(pre ? [{ f: mv[0], t: pre }] : []), { f: mv[1], t, sm: 1 }]);
+    if (mv[3]) { p.hop = mv[3]; p.hopT = HOP; }
+  }
+  /* 다음 글자를 기다리는 자세: 다음 기술의 준비 칸 (빙글 도는 순간에 멈춰 서지는 않게) */
+  function ready(p, n) { const f = def(p), a = f.combo[n % f.combo.length][0]; return a === f.spin ? F.PA : a; }
+  /* 맞은 자세: 센 공격은 넘어졌다가 일어나고, 낮은 공격은 배를, 높은 공격은 얼굴을 맞는다 */
+  const lying = (p) => !!p.anim && p.f === F.DOWN;
+  function reel(p, y, o = {}) {
+    if (o.slam) return [{ f: F.DOWN, t: 0.4 }, { f: F.RISE, t: 0.2 }];
+    if (o.heavy) return [{ f: F.HEAVY, t: 0.4 }, { f: F.DOWN, t: 0.42 }, { f: F.RISE, t: 0.22 }];
+    if (o.big) return [{ f: F.HEAVY, t: 0.34 }, { f: F.RISE, t: 0.16 }];
+    return [...(lying(p) ? [{ f: F.RISE, t: 0.08 }] : []), { f: y < 66 ? F.GUT : F.HIT, t: o.t || 0.3 }];
+  }
+
+  /* 씨름 들배지기: 상대를 머리 위로 번쩍 들었다가 앞으로 메친다. 들린 동안은 무엇을 하고 있었든 들린 모습이 먼저다 */
+  const TOSS = [0.1, 0.24, 0.34]; /* 다 들어 올린 때, 메치기 시작, 바닥에 닿는 때(초) */
+  function toss(a, d) {
+    const mv = def(a).fin.l;
+    d.held = { t: 0, by: a };
+    setAnim(a, [{ f: mv[0], t: 0.05 }, { f: mv[1], t: 0.21, sm: 1 }, { f: def(a).fin.s[1], t: 0.26, sm: 1 }]);
+  }
+  /* 들린 사람의 자리: [x, 바닥에서 뜬 높이] */
+  function carried(p) {
+    const { t, by } = p.held, x0 = p.x + p.dx, x1 = by.x + by.dx + (by.side === 0 ? 6 : -6);
+    if (t < TOSS[1]) { const u = ease.outCubic(clamp(t / TOSS[0], 0, 1)); return [Math.round(lerp(x0, x1, u)), Math.round(u * 98)]; }
+    const u = clamp((t - TOSS[1]) / (TOSS[2] - TOSS[1]), 0, 1);
+    return [Math.round(lerp(x1, x0, u)), Math.round((1 - u * u) * 98)];
   }
 
   /* ---------- 입력 ---------- */
@@ -104,7 +137,7 @@ const Fight = (() => {
     S.target = t;
     S.errs = 0;
     Typer.set(t, o, typerHooks({
-      progress(st) { S.st = st; renderPanel(); },
+      progress(st) { S.st = st; S.cock = 0.6; renderPanel(); },
       char(i, ch) { if (S.kind === 'super') superHit(ch); else if (S.kind === 'special') gather(ch, i); else jab(ch); },
       error() { S.errs++; Sound.sfx.error(); S.wrongT = 0.3; S.stats.miss(); if (S.kind === 'word') S.chain = 0; },
       reject() { Sound.sfx.error(); S.wrongT = 0.3; },
@@ -142,19 +175,20 @@ const Fight = (() => {
     }
   }
 
-  /* 낱말은 한 글자마다 바짝 붙어 가벼운 한 대, 마지막 한 방은 Space에서 터진다 */
+  /* 낱말은 한 글자마다 바짝 붙어 가벼운 한 대. 글자마다 다른 기술이 차례로 나가고, 마지막 한 방은 Space에서 터진다 */
   function jab(ch) {
     if (S.phase !== 'fight' || S.freeze) return;
-    const f = def(S.p1), p = S.cpu, n = S.jabs++;
+    const f = def(S.p1), p = S.cpu, n = S.jabs++, mv = f.combo[n % f.combo.length], y = mv[2];
     S.near = 1.1;
-    setAnim(S.p1, [{ f: n % 3 === 2 ? F.KB : F.PB, t: 0.11 }]);
+    /* 글쇠를 누르는 동안 이미 준비 자세를 잡고 있으므로 바로 때린다. 빙글 도는 기술만 도는 칸을 스친다 */
+    strike(S.p1, mv, 0.17, mv[0] === f.spin ? 0.04 : 0);
     const d = 0.15 * Hangul.keysOf(ch) * might();
     p.hp = Math.max(0.5, p.hp - d);
     S.dmgDone += d;
     p.flash = 0.05;
-    if (!S.cpuAtk) { setAnim(p, [{ f: F.HIT, t: 0.12 }]); p.push = Math.max(p.push, 2); }
+    if (!S.cpuAtk) { setAnim(p, reel(p, y, { t: 0.16 })); p.push = Math.max(p.push, 2); }
     S.hits++; S.hitT = 2.4;
-    G.P.fx('fx_' + f.fx, 'light', p.x + p.dx - 20 + rand(-5, 5), FLOOR - 62 + rand(-16, 14), { life: 0.18, flip: n % 2 === 0 });
+    G.P.fx('fx_' + f.fx, 'light', p.x + p.dx - 20 + rand(-4, 4), FLOOR - y + rand(-5, 5), { life: 0.18, flip: n % 2 === 0 });
     G.shake(1, 0.06);
     Sound.sfx.jab(S.hits);
   }
@@ -177,6 +211,7 @@ const Fight = (() => {
     S.freeze = true;
     S.cpuAtk = null;
     S.cpu.anim = null;
+    S.p1.held = S.cpu.held = null;
     S.banner = null;
     Typer.lock(true);
     /* 1) 기 모으기: 화면이 어두워지고 빛기둥이 솟는다 → 2) 컷신 → 3) 긴 글 치기 → 4) 연타·기술 이름·마무리 일격 */
@@ -210,11 +245,12 @@ const Fight = (() => {
     const p = S.cpu;
     p.hp = Math.max(0.5, p.hp - d);
     p.flash = 0.08;
-    setAnim(S.p1, [{ f: [F.PB, F.KA, F.KB, F.SB][S.hits % 4], t: 0.12 }, { f: F.UA, t: 99 }]);
+    const mv = f.combo[S.hits % f.combo.length], h = clamp(mv[2], 40, 96);
+    setAnim(S.p1, [{ f: mv[1], t: 0.14, sm: 1 }, { f: F.UA, t: 99 }]);
     /* 맞고 나면 이를 악물고 버틴다. 글이 3분의 2를 넘어가면 더는 자세를 잡지 못한다 */
-    setAnim(p, [{ f: S.superStage >= 2 ? F.HEAVY : F.HIT, t: 0.22 }, { f: S.superStage >= 2 ? F.HIT : F.IDLE[0], t: 99 }]);
-    const hx = p.x - 24 + rand(-8, 8), hy = FLOOR - 60 + rand(-24, 16);
-    bolt(S.p1.x + 26, FLOOR - 62, hx, hy, FX[f.fx]);
+    setAnim(p, [{ f: S.superStage >= 2 ? F.HEAVY : h < 66 ? F.GUT : F.HIT, t: 0.22 }, { f: S.superStage >= 2 ? F.HIT : S.superStage === 1 ? F.GUARD : F.IDLE[0], t: 99 }]);
+    const hx = p.x - 24 + rand(-8, 8), hy = FLOOR - h + rand(-8, 8);
+    bolt(S.p1.x + 30, FLOOR - h, hx, hy, FX[f.fx]);
     G.P.fx('fx_' + f.fx, S.hits % 5 === 0 ? 'heavy' : 'light', hx, hy, { life: S.hits % 5 === 0 ? 0.34 : 0.2, flip: S.hits % 2 === 0 });
     if (S.hits % 5 === 0) { G.P.add({ x: p.x - 20, y: FLOOR - 60, type: 'ringx', life: 0.3, r: 6, r2: 40, col: FX[f.fx][2] }); G.hitstop(2); }
     Sound.sfx.hit(0.8);
@@ -297,24 +333,26 @@ const Fight = (() => {
       return;
     }
     if (o.ph === 'rush') {
-      /* 순식간에 붙어서 다섯 대 몰아치기 (2배 확대) */
+      /* 순식간에 붙어서 여덟 대 몰아치기 (2배 확대). 배운 기술이 모두 나온다 */
       const tx = cpu.x - 46;
       p1.x = lerp(p1.x, tx, 0.45);
       S.zoom = { x: Math.round((p1.x + cpu.x) / 2), y: FLOOR - 54 };
-      const due = Math.floor((o.t - 0.12) / 0.1);
-      if (o.t >= 0.12 && o.n < 5 && due >= o.n) {
+      const due = Math.floor((o.t - 0.12) / 0.085);
+      if (o.t >= 0.12 && o.n < 8 && due >= o.n) {
+        const mv = [f.fin.s, f.fin.l, f.fin.b][o.n - 5] || f.combo[o.n % f.combo.length];
         o.n++;
-        setAnim(p1, [{ f: [F.PB, F.KB, F.PA, F.KA, F.SB][o.n - 1], t: 0.09 }, { f: F.UA, t: 99 }]);
-        setAnim(cpu, [{ f: o.n % 2 ? F.HIT : F.HEAVY, t: 99 }]);
-        const d = o.dmg * 0.06;
+        setAnim(p1, [{ f: mv[1], t: 0.12, sm: 1 }, { f: F.UA, t: 99 }]);
+        if (mv[3]) { p1.hop = mv[3]; p1.hopT = HOP; }
+        setAnim(cpu, [{ f: o.n >= 7 ? F.HEAVY : mv[2] < 66 ? F.GUT : F.HIT, t: 99 }]);
+        const d = o.dmg * 0.0375;
         cpu.hp = Math.max(1, cpu.hp - d); S.dmgDone += d;
         cpu.flash = 0.06; cpu.push = 4;
         S.hits++; S.hitT = 1.2;
-        G.P.fx('fx_' + f.fx, 'heavy', cpu.x - 22 + rand(-10, 10), FLOOR - 66 + rand(-20, 20), { life: 0.3, flip: o.n % 2 === 0 });
-        G.hitstop(3); G.shake(5, 0.12);
+        G.P.fx('fx_' + f.fx, 'heavy', cpu.x - 22 + rand(-6, 6), FLOOR - mv[2] + rand(-8, 8), { life: 0.3, flip: o.n % 2 === 0 });
+        G.hitstop(2); G.shake(5, 0.12);
         Sound.sfx.hit(1);
       }
-      if (o.t >= 0.72) {
+      if (o.t >= 0.86) {
         S.zoom = null;
         o.ph = 'title'; o.t = 0;
         setAnim(p1, [{ f: F.SA, t: 99 }]);
@@ -353,7 +391,7 @@ const Fight = (() => {
         S.ougi = null;
         S.freeze = false;
         if (S.phase === 'fight') {
-          setAnim(p1, [{ f: F.WIN, t: 0.4 }]);
+          setAnim(p1, [{ f: F.POSE, t: 0.45 }]);
           setTarget('word');
         }
         S.cpuNext = S.cpuClock + 2.5;
@@ -433,12 +471,15 @@ const Fight = (() => {
     const p = S.p1, f = def(p);
     const countered = S.cpuAtk && S.cpuAtk.st === 'windup';
     if (kind === 'word') {
-      /* 낱말을 끝내는 한 방: 짧으면 발차기, 길면 올려치기 */
-      const [a, b] = keys >= 7 ? [F.UA, F.UB] : [F.KA, F.KB];
-      setAnim(p, [{ f: F.WALK, t: 0.05 }, { f: a, t: 0.05 }, { f: b, t: 0.18 }]);
+      /* 낱말을 끝내는 한 방: 낱말이 길수록 큰 기술이 나간다 (뛰어오르거나 들어 메친다) */
+      const mv = keys >= 10 ? f.fin.b : keys >= 7 ? f.fin.l : f.fin.s, d = dmg * (countered ? 1.5 : 1);
+      const o = { counter: countered, big: keys >= 10, y: mv[2] };
+      o.block = guards(S.cpu, d, o);
+      const lift = mv[4] === 'lift' && !o.block;
+      if (lift) { toss(p, S.cpu); o.slam = true; } else strike(p, mv, 0.24, 0.09);
       p.lunge = 0.26;
       Sound.sfx.swing();
-      Play.after(0.11, () => { if (S && S.phase === 'fight') hurt(S.cpu, dmg * (countered ? 1.5 : 1), { counter: countered, big: keys >= 10 }); });
+      Play.after(lift ? TOSS[2] : 0.11, () => { if (S && S.phase === 'fight') hurt(S.cpu, d, o); });
     } else {
       /* 모은 기를 한 번 움켜쥐었다가(멈춤) 날린다 */
       setAnim(p, [{ f: F.SA, t: 0.2 }, { f: F.SB, t: 0.5 }]);
@@ -473,12 +514,14 @@ const Fight = (() => {
     }
   }
 
+  /* 상대가 이번 공격을 막아 내는지 (공격을 준비하던 중이거나 쓰러질 공격이면 못 막는다) */
+  const guards = (p, dmg, o) => p.side === 1 && !o.noGuard && !o.counter && S.cpuAtk == null && p.hp > dmg && Math.random() < S.lv.guard;
   function hurt(p, dmg, o = {}) {
     if (S.phase !== 'fight') return;
     const isCpu = p.side === 1;
-    if (isCpu && !o.noGuard && !o.counter && S.cpuAtk == null && p.hp > dmg && Math.random() < S.lv.guard) {
+    if ((o.block ?? guards(p, dmg, o)) && !S.cpuAtk) {
       Sound.sfx.guard();
-      setAnim(p, [{ f: F.PA, t: 0.25 }]);
+      setAnim(p, [{ f: F.GUARD, t: 0.3 }]);
       G.P.burst(p.x - 22, FLOOR - 60, { n: 8, cols: ['#ffffff', '#c8e8ff', '#6ab0ff'], max: 120 });
       G.P.num(p.x - 10, FLOOR - 110, 'GUARD', { size: 12, color: '#c8e8ff', vy: -30, g: 0, life: 0.6 });
       dmg *= 0.3;
@@ -502,7 +545,7 @@ const Fight = (() => {
         S.counters++;
         S.cpuAtk = null;
         S.cpuNext = S.cpuClock + cpuGap();
-        G.P.num(p.x - 14, FLOOR - 134, '카운터!', { big: true, size: 24, color: 'blue', vy: -16, g: 0, life: 0.9, pop: true });
+        G.P.num(p.x - 14, FLOOR - 147, '카운터!', { big: true, size: 24, color: 'blue', vy: -16, g: 0, life: 0.9, pop: true });
         Sound.sfx.perfect();
         G.flash('#ffffff', 0.35, 6);
       }
@@ -511,17 +554,19 @@ const Fight = (() => {
       S.p1.pow = Math.min(100, S.p1.pow + 8);
       S.hits = 0;
     }
-    if (!armor) setAnim(p, o.heavy || o.big ? [{ f: F.HEAVY, t: 0.5 }] : [{ f: F.HIT, t: 0.3 }]);
-    const fxk = def(isCpu ? S.p1 : S.cpu).fx, hx = p.x + (isCpu ? -20 : 20), hy = FLOOR - 62 + rand(-14, 10), strong = o.heavy || o.big || o.counter;
+    const at = o.slam ? 14 : o.y || 62;
+    if (!armor) setAnim(p, reel(p, at, o));
+    const fxk = def(isCpu ? S.p1 : S.cpu).fx, hx = p.x + (isCpu ? -20 : 20), hy = FLOOR - at + rand(-6, 6), strong = o.heavy || o.big || o.counter;
     G.P.fx('fx_' + fxk, strong ? 'heavy' : 'light', hx, hy, { life: strong ? 0.34 : 0.22, flip: !isCpu });
     G.P.burst(hx, hy, { n: strong ? 18 : 9, cols: FX[fxk], max: strong ? 260 : 170 });
-    if (o.heavy) G.P.fx('fx_' + fxk, 'shock', p.x, FLOOR + 2, { life: 0.4 });
-    G.shake(o.heavy ? 6 : 3, o.heavy ? 0.3 : 0.12);
+    if (o.heavy || o.slam) G.P.fx('fx_' + fxk, 'shock', p.x, FLOOR + 2, { life: 0.4 });
+    if (strong || o.slam) cheer(o.heavy ? 1.5 : 1);
+    G.shake(o.heavy ? 6 : o.slam ? 5 : 3, o.heavy ? 0.3 : o.slam ? 0.22 : 0.12);
     G.hitstop(o.heavy ? 7 : 3);
     Sound.sfx.hit(o.heavy ? 2.5 : 1);
     G.P.num(p.x + rand(-6, 6), FLOOR - 116, Math.round(dmg * 10), strong ? { big: true, size: 24, color: isCpu ? 'gold' : 'red', vy: -40, g: 60, life: 0.8, pop: true } : { size: 12, color: isCpu ? '#fff7a8' : '#ff8a8a', vy: -40, g: 60, life: 0.7 });
     if (o.label) S.banner = { t: 1.4, txt: o.label, sub: '' };
-    if (p.hp <= 0) ko(p); else if (!isCpu) clutch();
+    if (p.hp <= 0) ko(p, o.slam); else if (!isCpu) clutch();
   }
   /* 상대 체력이 얼마 안 남으면 마지막 힘을 낸다 (입문 상대는 얌전하다) */
   function enrage() {
@@ -549,9 +594,10 @@ const Fight = (() => {
     const lv = S.lv;
     if (!S.cpuAtk && S.cpuClock >= S.cpuNext) {
       const special = S.cpu.pow >= 100;
-      S.cpuAtk = { st: 'windup', t: 0, dur: special ? lv.windup + 0.7 : lv.windup, special };
-      if (special) S.cpu.pow = 0;
-      setAnim(S.cpu, [{ f: special ? F.SA : F.PA, t: 99 }]);
+      const c = S.cpu, k = def(c), mv = pick([...k.combo, k.fin.s, k.fin.l, k.fin.b]);
+      S.cpuAtk = { st: 'windup', t: 0, dur: special ? lv.windup + 0.7 : lv.windup, special, mv };
+      if (special) c.pow = 0;
+      setAnim(c, [...(lying(c) ? [{ f: F.RISE, t: 0.16 }] : []), { f: special ? F.SA : mv[0] === k.spin ? F.PA : mv[0], t: 99 }]);
       Sound.sfx.charge();
       renderPanel();
     }
@@ -572,20 +618,29 @@ const Fight = (() => {
         },
       });
     } else {
-      setAnim(c, [{ f: F.WALK, t: 0.06 }, { f: Math.random() < 0.5 ? F.PB : F.KB, t: 0.18 }]);
+      /* 기를 모으며 버티는 사람은 들어 올리지 못한다 */
+      const mv = a.mv, lift = mv[4] === 'lift' && S.kind !== 'special';
+      if (lift) toss(c, S.p1); else strike(c, mv, 0.22, 0.08);
       c.lunge = 0.26;
       Sound.sfx.swing();
-      Play.after(0.11, () => { if (S && S.phase === 'fight' && !S.freeze) hurt(S.p1, cpuDmg() * rand(0.85, 1.15)); });
+      Play.after(lift ? TOSS[2] : 0.11, () => { if (S && S.phase === 'fight' && !S.freeze) hurt(S.p1, cpuDmg() * rand(0.85, 1.15), { y: mv[2], slam: lift }); });
     }
     S.cpuNext = S.cpuClock + cpuGap();
   }
 
   /* ---------- 판 흐름 ---------- */
+  const ENTER = 0.75; /* 첫 판에 달려 들어오는 시간 */
   function newRound() {
     S.round++;
     S.p1.hp = S.cpu.hp = 100; S.p1.shownHp = S.cpu.shownHp = 100;
     S.p1.x = HOME[0]; S.cpu.x = HOME[1];
     S.p1.anim = S.cpu.anim = null;
+    for (const p of [S.p1, S.cpu]) {
+      p.hopT = 0; p.sm = 0; p.held = null;
+      if (S.round === 1) { p.enter = ENTER; p.dx = p.side === 0 ? -190 : 190; }
+      else if (p === S.loser) setAnim(p, [{ f: F.DOWN, t: 0.4 }, { f: F.RISE, t: 0.4 }]);
+      else setAnim(p, [{ f: F.POSE, t: 1 }]);
+    }
     S.time = ROUND_T;
     S.cpuAtk = null;
     S.cpuClock = 0;
@@ -608,7 +663,7 @@ const Fight = (() => {
     Typer.lock(true);
     Sound.announce(S.round >= 3 ? 'Final round' : `Round ${S.round}`);
   }
-  function ko(p) {
+  function ko(p, slam) {
     if (S.phase !== 'fight') return;
     S.phase = 'ko';
     S.phaseT = 0;
@@ -620,10 +675,11 @@ const Fight = (() => {
     G.slowmo(0.25, 1.4);
     G.flash('#ffffff', 0.9, 2);
     G.shake(8, 0.8);
+    S.cheer = 0; cheer(4, 0.1);
     Sound.sfx.ko();
     Sound.announce('K.O.', { rate: 0.8 });
-    setAnim(p, [{ f: F.HEAVY, t: 0.5 }, { f: F.DOWN, t: 99 }]);
-    p.push = 40;
+    setAnim(p, [...(slam ? [] : [{ f: F.HEAVY, t: 0.5 }]), { f: F.DOWN, t: 99 }]);
+    p.push = slam ? 10 : 40;
     S.cpuAtk = null;
   }
   function timeUp() {
@@ -642,7 +698,8 @@ const Fight = (() => {
     const w = S.loser ? foe(S.loser) : null;
     if (w) {
       w.wins++;
-      setAnim(w, [{ f: F.WIN, t: 99 }]);
+      cheer(3);
+      setAnim(w, [{ f: F.WIN, t: 1.3 }, { f: F.POSE, t: 99 }]);
       if (w === S.p1) { S.perfect = S.p1.hp >= 99.5; Sound.announce(S.perfect ? 'Perfect!' : 'You win'); if (S.perfect) Sound.sfx.fanfare(); else Sound.sfx.cheer(1, 0.14); }
       else { Sound.announce('You lose'); }
     }
@@ -784,22 +841,37 @@ const Fight = (() => {
     c.fillRect(-16, 0, G.W + 32, G.H);
     c.restore();
   }
-  /* 고르기 화면 오른쪽: 고른 선수가 기술을 보여 준다 [동작, 길이(초), 이펙트] */
-  const DEMO = [[-1, 0.7], [F.PA, 0.08], [F.PB, 0.26, 'light'], [-1, 0.25], [F.KA, 0.08], [F.KB, 0.28, 'light'], [-1, 0.25], [F.UA, 0.1], [F.UB, 0.34, 'heavy'], [-1, 0.5], [F.SA, 0.9, 'gather'], [F.SB, 0.7, 'elem'], [-1, 0.4], [F.WIN, 1.2]];
-  const DEMO_T = DEMO.reduce((a, d) => a + d[1], 0);
+  /* 고르기 화면 오른쪽: 고른 선수가 배운 기술을 차례로 보여 준다 [동작, 길이(초), 이펙트, 높이, 뛰는 높이] */
+  const demos = {};
+  function demoOf(id) {
+    if (demos[id]) return demos[id];
+    const f = FIGHTERS[id], list = [[-1, 0.5]];
+    const hit = (mv, big) => list.push([mv[0], 0.09], [mv[1], big ? 0.36 : 0.24, big ? 'heavy' : 'light', mv[2], mv[3] || 0]);
+    f.combo.slice(0, 3).forEach((mv) => hit(mv));
+    list.push([-1, 0.3]);
+    f.combo.slice(3).forEach((mv) => hit(mv));
+    list.push([-1, 0.25]);
+    if (f.fin.l[4] !== 'lift') hit(f.fin.l, true); /* 혼자서는 들어 메칠 상대가 없다 */
+    hit(f.fin.b, true);
+    list.push([-1, 0.4], [F.SA, 0.9, 'gather'], [F.SB, 0.7, 'elem'], [-1, 0.3], [F.POSE, 1.2]);
+    demos[id] = { list, len: list.reduce((a, d) => a + d[1], 0) };
+    return demos[id];
+  }
   function drawDemo(c, x0) {
     const f = FIGHTERS[S.pick], fl = 176, x = x0 + 38;
     c.save(); c.beginPath(); c.rect(x0, 0, 112, 224); c.clip();
-    const im = G.img[STAGES[f.stage].img];
-    if (im) c.drawImage(im, x0 - 170, -30);
+    c.save(); c.translate(0, -30); Stage.draw(c, f.stage, x0 - 170, { t: S.t, beat: S.crowdP }); c.restore();
     c.fillStyle = 'rgba(10,4,16,.25)'; c.fillRect(x0, 0, 112, 224);
-    let t = S.pickT % DEMO_T, i = 0;
-    while (t >= DEMO[i][1]) { t -= DEMO[i][1]; i++; }
-    const [fr, len, fx] = DEMO[i], k = t / len;
+    const { list, len: all } = demoOf(S.pick);
+    let t = S.pickT % all, i = 0;
+    while (t >= list[i][1]) { t -= list[i][1]; i++; }
+    const [fr, len, fx, y, hop] = list[i], k = t / len, hit = fx === 'light' || fx === 'heavy';
+    const up = hop ? Math.round(Math.sin(k * Math.PI) * hop) : 0;
     if (fx === 'gather' || fx === 'elem') G.fxFrame(c, 'fx_' + f.fx, 'aura', Math.floor(S.t * 10) % 4, x, fl + 1, { alpha: fx === 'elem' ? 1 - k : k });
-    G.ellipse(c, x, fl, 22, 4, 'rgba(0,0,0,.45)');
-    G.frame(c, G.sheets[S.pick], fr < 0 ? F.IDLE[Math.floor(S.t * 5) % 4] : fr, x + (fx && fx !== 'gather' ? 4 : 0), fl);
-    if (fx === 'light' || fx === 'heavy') G.fxFrame(c, 'fx_' + f.fx, fx, Math.min(3, Math.floor(k * 4)), x + 44, fl - 62);
+    G.ellipse(c, x, fl, 22 - (up >> 2), 4, 'rgba(0,0,0,.45)');
+    if (hit && t < SM) G.frame(c, G.sheets[S.pick], fr, x - 5, fl - up, { sil: FX[f.fx][1], alpha: 0.5 });
+    G.frame(c, G.sheets[S.pick], fr < 0 ? F.IDLE[Math.floor(S.t * 5) % 4] : fr, x + (hit || fx === 'elem' ? 4 : 0), fl - up);
+    if (hit) G.fxFrame(c, 'fx_' + f.fx, fx, Math.min(3, Math.floor(k * 4)), x + 46, fl - y);
     if (fx === 'elem') G.fxFrame(c, 'elem', f.fx, Math.min(3, Math.floor(k * 4.5)), x + 50, f.fx === 'rock' ? fl + 2 : fl - 60);
     if (fx === 'gather') orb(c, x + 30, fl - 62, f.fx, k, fl);
     c.restore();
@@ -901,12 +973,14 @@ const Fight = (() => {
       G.text(c, nm, 200, 162, { align: 'c', valign: 'm', color: '#ffd0a0' });
     }
   }
+  /* 구경꾼이 들썩이며 함성을 지른다 (이미 들썩이는 중이면 소리는 겹치지 않는다) */
+  function cheer(sec, vol = 0.05) {
+    if (!(S.cheer > 0.4)) Sound.sfx.cheer(0.5, vol);
+    S.cheer = Math.max(S.cheer || 0, sec);
+  }
   function drawStage(c) {
-    const st = STAGES[S.stageId];
-    const im = G.img[st.img];
-    const mid = (S.p1.x + S.cpu.x) / 2;
-    const cam = clamp(Math.round(mid - 200), -24, 24);
-    if (im) c.drawImage(im, -24 - cam, 0);
+    const cam = clamp(Math.round((S.p1.x + S.cpu.x) / 2 - 200), -24, 24);
+    Stage.draw(c, S.stageId, -24, { t: S.t, cam, beat: S.crowdP, hot: S.cheer > 0 });
     const o = S.ougi;
     let dark = 0;
     if (o && o.ph === 'charge') dark = clamp(o.t / CHARGE, 0, 1) * 0.85;
@@ -954,14 +1028,17 @@ const Fight = (() => {
   }
   function drawFighters(c) {
     const ps = [S.p1, S.cpu];
-    for (const p of ps) G.ellipse(c, p.x + p.dx, FLOOR, 22, 4, 'rgba(0,0,0,.45)');
+    const upOf = (p) => (p.hopT > 0 ? Math.round(Math.sin((p.hopT / HOP) * Math.PI) * p.hop) : 0);
+    const at = (p) => (p.held ? carried(p) : [p.x + p.dx, upOf(p)]);
+    for (const p of ps) { const [x, up] = at(p); G.ellipse(c, x, FLOOR, Math.max(9, 22 - (up >> 2)), 4, 'rgba(0,0,0,.45)'); }
     const order = S.cpuAtk && S.cpuAtk.st === 'strike' ? [S.p1, S.cpu] : [S.cpu, S.p1];
     for (const p of order) {
       const sh = G.sheets[p.id];
-      /* 낱말을 치는 동안은 주먹을 당기고, 필살기 글을 치는 동안은 기를 모은다 */
-      const gatherP = p === S.p1 && S.kind === 'special' && S.phase === 'fight', cock = p === S.p1 && S.kind === 'word' && S.phase === 'fight' && S.st && S.st.v;
-      const f = p.anim ? p.f : gatherP ? F.SA : cock ? F.PA : F.IDLE[Math.floor(S.t * 5 + p.side * 2) % 4];
-      const flip = p.side === 1;
+      /* 글쇠를 누르면 다음 기술의 자세를 잡고, 필살기 글을 치는 동안은 기를 모은다 */
+      const gatherP = p === S.p1 && S.kind === 'special' && S.phase === 'fight', cock = p === S.p1 && S.kind === 'word' && S.phase === 'fight' && S.cock > 0 && S.st && S.st.v;
+      const f = p.held ? F.DOWN : p.anim ? p.f : p.enter > 0 ? F.RUN[Math.floor(S.t * 13) % 4] : gatherP ? F.SA : cock ? ready(p, S.jabs)
+        : p.walk && Math.floor(S.t * 9) % 2 ? F.WALK : F.IDLE[Math.floor(S.t * 5 + p.side * 2) % 4];
+      const flip = p.side === 1, [X, up] = at(p), Y = FLOOR - up;
       if (gatherP) G.fxFrame(c, 'fx_' + def(p).fx, 'aura', Math.floor(S.t * 10) % 4, p.x + p.dx, FLOOR + 1, { alpha: 0.35 + S.chargeV * 0.65 });
       if (p === S.p1 && S.kind === 'super' && !S.cut && !S.ougi) {
         const fr = Math.floor(S.t * 12);
@@ -973,18 +1050,21 @@ const Fight = (() => {
       if (p === S.cpu && S.cpuAtk && S.cpuAtk.st === 'windup' && S.cpuAtk.special) G.fxFrame(c, 'fx_' + def(p).fx, 'aura', Math.floor(S.t * 12) % 4, p.x + p.dx, FLOOR + 1, { flip: true, alpha: 0.9 });
       /* 초필살기에 묶인 상대는 부들부들 버틴다 */
       const held = p === S.cpu && S.kind === 'super' && !S.cut && !S.ougi && S.phase === 'fight';
-      const x = p.x + p.dx + (held ? (Math.floor(S.t * 22) % 2 ? 1 : -1) * (S.superStage >= 2 ? 2 : 1) : 0);
+      const x = X + (held ? (Math.floor(S.t * 22) % 2 ? 1 : -1) * (S.superStage >= 2 ? 2 : 1) : 0);
       if (p === S.p1 && ((S.kind === 'super' && !S.cut) || (S.ougi && S.ougi.ph !== 'title') || S.hold > 0)) {
         const fl = Math.floor(S.t * 20) % 2;
-        G.frame(c, sh, f, x - 1, FLOOR - 1 - fl, { flip, sil: def(p).color, alpha: 0.85 });
-        G.frame(c, sh, f, x + 1, FLOOR - 1 - fl, { flip, sil: def(p).color, alpha: 0.85 });
-        G.frame(c, sh, f, x, FLOOR - 2 - fl, { flip, sil: '#ffffff', alpha: 0.6 });
+        G.frame(c, sh, f, x - 1, Y - 1 - fl, { flip, sil: def(p).color, alpha: 0.85 });
+        G.frame(c, sh, f, x + 1, Y - 1 - fl, { flip, sil: def(p).color, alpha: 0.85 });
+        G.frame(c, sh, f, x, Y - 2 - fl, { flip, sil: '#ffffff', alpha: 0.6 });
         const rushing = S.ougi && S.ougi.ph === 'rush';
-        for (let i = 1; i <= (rushing ? 3 : 2); i++) G.frame(c, sh, f, x - i * (rushing ? 12 : 6), FLOOR, { flip, sil: def(p).color, alpha: 0.32 / i });
+        for (let i = 1; i <= (rushing ? 3 : 2); i++) G.frame(c, sh, f, x - i * (rushing ? 12 : 6), Y, { flip, sil: def(p).color, alpha: 0.32 / i });
+      } else if (p.sm > 0) {
+        const k = p.sm / SM, d = flip ? 1 : -1;
+        for (let i = 2; i >= 1; i--) G.frame(c, sh, f, x + d * Math.round(i * 7 * k), Y, { flip, sil: FX[def(p).fx][i], alpha: 0.5 * k });
       }
-      G.frame(c, sh, f, x, FLOOR, { flip });
-      if (p === S.cpu && S.chill > 0) G.frame(c, sh, f, x, FLOOR, { flip, sil: '#a8ecff', alpha: 0.32 + 0.08 * Math.sin(S.t * 10) });
-      if (p.flash > 0) G.frame(c, sh, f, x, FLOOR, { flip, sil: '#ffffff', alpha: 0.6 });
+      G.frame(c, sh, f, x, Y, { flip });
+      if (p === S.cpu && S.chill > 0) G.frame(c, sh, f, x, Y, { flip, sil: '#a8ecff', alpha: 0.32 + 0.08 * Math.sin(S.t * 10) });
+      if (p.flash > 0) G.frame(c, sh, f, x, Y, { flip, sil: '#ffffff', alpha: 0.6 });
     }
     if (S.kind === 'special' && S.phase === 'fight' && !S.ougi) {
       const [ox, oy] = orbAt();
@@ -1017,7 +1097,7 @@ const Fight = (() => {
     }
     c.fillStyle = '#05040f'; c.fillRect(184, 4, 32, 28);
     c.fillStyle = S.time <= 10 && S.phase === 'fight' ? (Math.floor(S.t * 4) % 2 ? '#6a0a18' : '#2a1018') : '#2a1018'; c.fillRect(185, 5, 30, 26);
-    G.num(c, Math.ceil(S.time), 200, 18, { align: 'c', valign: 'm', color: S.time <= 10 ? '#ff6a5a' : '#fff7c2', bold: true, size: 24, ow: 1 });
+    G.num(c, Math.ceil(S.time), 201, 23, { align: 'c', valign: 'm', color: S.time <= 10 ? '#ff6a5a' : '#fff7c2', bold: true, size: 24, ow: 1 });
     /* POW */
     const pw = 92, full1 = p1.pow >= 100;
     G.bar(c, 8, G.H - 9, pw, 6, p1.pow / 100, full1 ? ['#ffffff', Math.floor(S.t * 8) % 2 ? '#ffe14a' : '#ff8a1f', '#c05000'] : ['#d0f0ff', '#3ab0ff', '#1a50c0'], { bg: '#0a1020' });
@@ -1026,10 +1106,10 @@ const Fight = (() => {
     G.bar(c, G.W - 8 - pw, G.H - 9, pw, 6, p2.pow / 100, ['#ffd0c0', '#ff6a3a', '#a02010'], { bg: '#200a08', rtl: true });
     G.text(c, 'POW', G.W - 8, G.H - 17, { align: 'r', valign: 'm', color: '#ffb0a0' });
     if (S.hitT > 0 && S.hits >= 2) {
-      const pop = S.hitT > 2.3 ? 1.25 : 1;
-      G.big(c, `${S.hits}`, 24, 66, { size: 24, color: S.hits >= 10 ? 'red' : 'gold', scale: pop });
-      G.text(c, '연속 타격', 8, 84, { valign: 'm', color: '#ffe9c0' });
-      if (S.stats.combo >= 2) G.text(c, `위력 +${Math.min(10, S.stats.combo) * 4}%`, 8, 98, { valign: 'm', color: '#ffb05a' });
+      const pop = S.hitT > 2.3 ? 1.25 : 1, y = S.banner && S.banner.t > 0 ? 30 : 0; /* 알림 띠가 떠 있으면 그 아래로 비킨다 */
+      G.big(c, `${S.hits}`, 24, 66 + y, { size: 24, color: S.hits >= 10 ? 'red' : 'gold', scale: pop });
+      G.text(c, '연속 타격', 8, 84 + y, { valign: 'm', color: '#ffe9c0' });
+      if (S.stats.combo >= 2) G.text(c, `위력 +${Math.min(10, S.stats.combo) * 4}%`, 8, 98 + y, { valign: 'm', color: '#ffb05a' });
     }
     if (S.banner && S.banner.t > 0) {
       const a = Math.min(1, S.banner.t * 3), y = 54;
@@ -1105,28 +1185,24 @@ const Fight = (() => {
   }
 
   /* 로비 카드 미리보기: 두 선수가 번갈아 치고받는다 */
-  let pv = null;
   function preview(c, t, w, h) {
-    if (!pv) pv = { k: -1 };
-    const im = G.img.st_rooftop;
     const fl = Math.max(h - 14, 126);
-    const oy = fl - 210;
-    if (im) c.drawImage(im, Math.round((w - 448) / 2), oy);
+    c.save(); c.translate(0, fl - 210); Stage.draw(c, 'rooftop', Math.round((w - 448) / 2), { t, beat: t * 5 }); c.restore();
     const a = G.sheets.hanbit, b = G.sheets.musoe;
-    const cyc = t % 2.4;
+    /* 2.4초마다 한빛이 세 대, 무쇠가 두 대. 판이 돌 때마다 다른 기술이 나온다 */
+    const cyc = t % 2.4, n = Math.floor(t / 2.4), turn = cyc < 1.2 ? 0 : 1, at = cyc - turn * 1.2, i = Math.floor(at / 0.3), u = at - i * 0.3;
     const ax = Math.round(w / 2 - 38), bx = Math.round(w / 2 + 38);
-    let fa = F.IDLE[Math.floor(t * 5) % 4], fb = F.IDLE[Math.floor(t * 5 + 2) % 4], la = 0, lb = 0;
-    if (cyc < 0.3) { fa = cyc < 0.1 ? F.WALK : F.KB; la = 10; fb = cyc > 0.12 ? F.HIT : fb; }
-    else if (cyc > 1.2 && cyc < 1.5) { fb = cyc < 1.3 ? F.WALK : F.PB; lb = -10; fa = cyc > 1.32 ? F.HIT : fa; }
+    let fa = F.IDLE[Math.floor(t * 5) % 4], fb = F.IDLE[Math.floor(t * 5 + 2) % 4], la = 0, lb = 0, mv = null;
+    if (i < (turn ? 2 : 3)) {
+      const list = (turn ? FIGHTERS.musoe : FIGHTERS.hanbit).combo;
+      mv = list[(n * 3 + i) % list.length];
+      const me = u < 0.07 ? mv[0] : mv[1], you = u < 0.07 ? null : turn && !i ? F.GUARD : mv[2] < 66 ? F.GUT : F.HIT;
+      if (turn) { fb = me; lb = -10; if (you) fa = you; } else { fa = me; la = 10; if (you) fb = you; }
+    }
     G.ellipse(c, ax, fl, 18, 3, 'rgba(0,0,0,.45)'); G.ellipse(c, bx, fl, 18, 3, 'rgba(0,0,0,.45)');
     G.frame(c, b, fb, bx + lb, fl, { flip: true });
     G.frame(c, a, fa, ax + la, fl);
-    const k = Math.floor(t / 1.2);
-    if (k !== pv.k) pv.k = k;
-    if ((cyc > 0.12 && cyc < 0.38) || (cyc > 1.32 && cyc < 1.58)) {
-      const hx = cyc < 1 ? bx - 18 : ax + 18;
-      G.fxFrame(c, cyc < 1 ? 'fx_wind' : 'fx_rock', Math.floor(t / 2.4) % 3 === 2 ? 'heavy' : 'light', Math.min(3, Math.floor(((cyc % 1.2) - 0.12) / 0.26 * 4)), hx, fl - 62, { flip: cyc > 1 });
-    }
+    if (mv && u >= 0.07) G.fxFrame(c, turn ? 'fx_rock' : 'fx_wind', !turn && i === 2 ? 'heavy' : 'light', Math.min(3, Math.floor(((u - 0.07) / 0.23) * 4)), turn ? ax + 18 : bx - 18, fl - mv[2], { flip: !!turn });
     G.bar(c, 25, 6, Math.floor(w / 2) - 30, 4, 0.7, ['#fff7c2', '#ffd23f', '#d08a00'], { bg: '#30080c' });
     G.bar(c, Math.ceil(w / 2) + 6, 6, Math.floor(w / 2) - 12, 4, 0.45, ['#fff7c2', '#ffd23f', '#d08a00'], { bg: '#30080c', rtl: true });
   }
@@ -1184,6 +1260,8 @@ const Fight = (() => {
     update(dt) {
       S.t += dt;
       S.pickT += dt;
+      if (S.cheer > 0) S.cheer -= dt;
+      S.crowdP = (S.crowdP || 0) + dt * (S.cheer > 0 ? 12 : (STAGES[S.stageId || FIGHTERS[S.pick].stage].crowd || {}).sp || 4);
       if (S.wrongT > 0) { S.wrongT -= dt; if (S.wrongT <= 0) renderPanel(); }
       if (S.banner && S.banner.t > 0) S.banner.t -= dt;
       if (S.hitT > 0) { S.hitT -= dt; if (S.hitT <= 0) S.hits = 0; }
@@ -1200,15 +1278,25 @@ const Fight = (() => {
       for (const p of [S.p1, S.cpu]) {
         stepAnim(p, dt);
         if (p.flash > 0) p.flash -= dt;
+        if (p.sm > 0) p.sm -= dt;
+        if (p.hopT > 0) p.hopT -= dt;
+        if (p.held) { p.held.t += dt; if (p.held.t >= TOSS[2]) p.held = null; }
         /* 내가 바짝 붙어 있는 만큼(S.nx) 서로 달려드는 거리는 줄인다 */
         const base = p.side === 0 ? S.nx : 0;
         if (p.lunge > 0) { p.lunge -= dt; const k = p.lunge / 0.26; p.dx = Math.round(base + Math.sin(k * Math.PI) * (46 - S.nx)) * (p.side === 0 ? 1 : -1); } else p.dx = Math.round(base);
+        if (p.enter > 0) {
+          p.enter = Math.max(0, p.enter - dt);
+          p.dx += Math.round((p.enter / ENTER) * 190) * (p.side === 0 ? -1 : 1);
+          if (!p.enter) { setAnim(p, [{ f: F.POSE, t: 1 }]); G.P.burst(p.x, FLOOR, { n: 8, cols: ['#e8dcc8', '#b0a090'], max: 90, g: 120, dir: -Math.PI / 2, spread: 1.4, type: 'px' }); Sound.sfx.swing(); }
+        }
+        p.walk = false;
         if (p.push > 0) { const d = Math.min(p.push, dt * 160); p.x += (p.side === 0 ? -d : d); p.push -= d; }
-        else if (S.phase === 'fight') p.x = lerp(p.x, p.side === 0 && S.kind === 'special' ? BACK : HOME[p.side], 0.07);
+        else if (S.phase === 'fight') { const to = p.side === 0 && S.kind === 'special' ? BACK : HOME[p.side]; p.walk = Math.abs(to - p.x) > 3; p.x = lerp(p.x, to, 0.07); }
         p.x = clamp(p.x, 40, 360);
       }
       if (S.neg > 0) S.neg -= dt;
       if (S.tick > 0) S.tick -= dt;
+      if (S.cock > 0) S.cock -= dt;
       S.chargeV = S.kind === 'special' ? lerp(S.chargeV, prog(), 0.2) : 0;
       if (S.ougi) ougiStep(dt);
       if (S.cut) {

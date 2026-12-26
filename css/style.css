@@ -8,7 +8,7 @@
 
 html { word-break: keep-all; overflow-wrap: anywhere; }
 :root {
-  --bg: #0a0918; --bg2: #15122c; --bg3: #1f1a40; --ink: #f4f1ff; --dim: #a29ed0; --dim2: #6f6aa0; --line: #2f2a5c;
+  --bg: #0a0918; --bg2: #15122c; --bg3: #1f1a40; --ink: #f4f1ff; --dim: #a29ed0; --dim2: #8782bb; --line: #2f2a5c;
   --hot: #ff2e63; --gold: #ffd23f; --cyan: #29e7ff; --pink: #ff6fae; --purple: #b06aff; --green: #7dff3d; --red: #ff4a3c;
   --c1: #29e7ff; --c2: #ff3df0; --c3: #0d6f96;
   --s: 2; --stage-w: 800px;
@@ -105,6 +105,7 @@ kbd {
 .rs-bar { position: relative; flex: 1; height: 24px; background: #2a1420; box-shadow: 0 0 0 2px #0b0b14; overflow: hidden; }
 .rs-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: linear-gradient(#ff8a6a 0 3px, #b81a32 3px 80%, #7a0a1a 80%); transition: width 1s; }
 .raid-strip[data-boss="otar"] .rs-bar i { background: linear-gradient(#d0a4ff 0 3px, #7430c8 3px 80%, #43177f 80%); }
+.raid-strip[data-boss="fox"] .rs-bar i { background: linear-gradient(#c8ffe8 0 3px, #22b47e 3px 80%, #0a5a42 80%); }
 .rs-bar span { position: absolute; inset: 0; display: flex; align-items: center; padding: 2px 10px 0; font-family: 'Galmuri11'; font-size: 12px; color: #fff; text-shadow: 1px 1px 0 rgba(0,0,0,.75); }
 .mode-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; padding: 6px 4px; }
 .mode-card {
@@ -156,7 +157,7 @@ kbd {
 .ch { position: relative; display: inline-block; white-space: pre; }
 /* 낱말 묶음: 줄을 바꿀 수 있는 곳에서도 낱말 가운데서는 끊지 않는다 */
 .wd { display: inline-block; white-space: nowrap; }
-.ch.todo { color: #7a76a8; }
+.ch.todo { color: #9a96c8; }
 .ch.ok { color: #fff; }
 .ch.cur { color: #fff; }
 .ch.cur::after { content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 3px; background: var(--c1); animation: blink 1s steps(1) infinite; }
@@ -218,8 +219,8 @@ body.big-text .sg-line, body.big-text .sg-typed { line-height: 1.16; } /* 글씨
 body.big-text .sg-typed { min-height: 1.16em; }
 
 /* 보스 레이드 */
-.rd-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px; max-height: 150px; overflow-y: auto; padding: 2px; }
-.rd-text { display: flex; flex-direction: column; gap: 0; padding: 3px 8px 2px; border: 0; cursor: pointer; background: #1a1638; color: #fff; text-align: left; box-shadow: 0 0 0 1px #2f2a5c; }
+.rd-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 3px; max-height: 150px; overflow-y: auto; padding: 2px; margin-top: -3px; }
+.rd-text { display: flex; flex-direction: column; gap: 0; padding: 3px 8px 2px; line-height: 1.1; border: 0; cursor: pointer; background: #1a1638; color: #fff; text-align: left; box-shadow: 0 0 0 1px #2f2a5c; }
 .rd-text:hover { background: #241f4c; }
 .rd-text.on { background: #2e1a52; box-shadow: 0 0 0 2px var(--c1); }
 .rd-tt { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -232,8 +233,8 @@ body.big-text .sg-typed { min-height: 1.16em; }
 .rd-lines { font-family: 'Galmuri11'; font-size: calc(12px * var(--fs, 2)); line-height: 1.2; min-width: 0; }
 .rd-line { white-space: normal; }
 .rd-line.next { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rd-line.next { color: #6f6aa0; }
-.rd-line.next + .rd-line.next { color: #57527e; font-size: calc(6px * var(--fs, 2) + 3px); font-family: 'Galmuri14'; }
+.rd-line.next { color: #7a76a8; }
+.rd-line.next + .rd-line.next { color: #6a6598; font-size: calc(6px * var(--fs, 2) + 3px); font-family: 'Galmuri14'; }
 .rd-typed { white-space: normal; min-height: 1.2em; border-top: 2px dashed #2f2a5c; border-bottom: 2px dashed #2f2a5c; margin-bottom: 2px; }
 body.big-text .rd-lines { font-size: calc(12px * var(--fs, 2) + 12px); line-height: 1.12; }
 body.big-text .rd-typed { min-height: 1.12em; }
@@ -448,7 +449,7 @@ body.big-text .ft-typed { min-height: 1.11em; }
 .sd-top li span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sd-top li b { font-family: 'Galmuri11'; font-size: 12px; }
 .sd-top li.me { background: #2a2050; }
-.sd-top li.no { color: #57527e; } .sd-top li.no b { color: #57527e; }
+.sd-top li.no { color: #6a6598; } .sd-top li.no b { color: #6a6598; }
 #sd-gap { margin: 9px 0 0; font-family: 'Galmuri11'; font-size: 12px; line-height: 1.6; color: #b8ffb0; }
 #sd-gap b { color: #ffe14a; }
 .sd-spd { text-align: center; }

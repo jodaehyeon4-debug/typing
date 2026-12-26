@@ -1,9 +1,17 @@
 /* 등장인물: 모두 이 게임을 위해 새로 만든 캐릭터.
    격투: chain 필살기까지 낱말 수, dmg 낱말 공격, sp 필살기 공격, pow 게이지 차는 빠르기. 레이드: raid 특기
+   combo: 글자마다 차례로 나가는 기술 [준비 칸, 때리는 칸, 맞는 높이(발에서 위로 몇 점)]
+   fin: 낱말을 끝내는 한 방. s는 짧은 낱말, l은 긴 낱말, b는 아주 긴 낱말과 레이드 보스. 넷째 값은 뛰어오르는 높이, lift는 들어 메치기
+   spin: 도는 순간이라 멈춰 서면 어색한 칸
    숫자는 가상의 학생으로 수백 판씩 대결시켜, 누구를 골라도 이길 확률이 비슷하게 맞춘 값이다 */
 'use strict';
-/* 격투가 16동작 칸 번호 */
-const F = { IDLE: [0, 1, 0, 2], WALK: 3, PA: 4, PB: 5, KA: 6, KB: 7, SA: 8, SB: 9, UA: 10, UB: 11, HIT: 12, HEAVY: 13, DOWN: 14, WIN: 15 };
+/* 격투가 동작 칸 번호. 0~15는 첫째 장(<이름>_a), 16~31은 둘째 장(<이름>_b)에 있다. X: 글자마다 다른 기술 여덟 칸이 시작되는 자리 */
+const F = {
+  IDLE: [0, 1, 0, 2], WALK: 3, PA: 4, PB: 5, KA: 6, KB: 7, SA: 8, SB: 9, UA: 10, UB: 11, HIT: 12, HEAVY: 13, DOWN: 14, WIN: 15,
+  X: 16, RUN: [24, 25, 26, 27], GUARD: 28, GUT: 29, RISE: 30, POSE: 31,
+};
+/* 둘째 장을 못 불러왔을 때 16~31번 대신 쓰는 칸 */
+const F_ALT = [7, 5, 7, 4, 7, 6, 11, 7, 3, 0, 3, 0, 4, 12, 6, 15];
 const FX = {
   wind: ['#e8fdff', '#5ee7ff', '#1f8bff', '#2a4bd6'],
   ice: ['#ffffff', '#c8f6ff', '#6ae0ff', '#2a9adf'],
@@ -13,7 +21,9 @@ const FX = {
 const FIGHTERS = {
   hanbit: {
     id: 'hanbit', name: '한빛', en: 'HANBIT', style: '태권도', color: '#4aa8ff', fx: 'wind', stage: 'rooftop', portrait: 0,
-    meta: { cw: 180, ch: 122 }, stats: { 힘: 3, 속도: 4, 기술: 4 }, chain: 3, dmg: 1.065, sp: 1, pow: 1.0,
+    meta: { cw: 182, ch: 120, ay: 119 }, stats: { 힘: 3, 속도: 4, 기술: 4 }, chain: 3, dmg: 1.065, sp: 1, pow: 1.0,
+    combo: [[F.PA, F.PB, 76], [F.PA, F.X, 30], [F.KA, F.X + 2, 72], [F.PA, F.X + 1, 60], [F.X + 3, F.X + 4, 102], [F.KA, F.KB, 88], [F.X + 5, F.X + 6, 100]],
+    fin: { s: [F.X + 3, F.X + 4, 100, 0], l: [F.X + 5, F.X + 6, 100, 0], b: [F.X + 5, F.X + 7, 68, 16] }, spin: F.X + 3,
     raid: { hit: 1.12, t: '글자 공격', n: '+12%' },
     special: '바람 초승달차기', super: '회오리 백열각',
     desc: '빠르고 균형 잡힌 태권도 소년. 발끝에서 파란 바람이 인다.',
@@ -21,7 +31,9 @@ const FIGHTERS = {
   },
   seori: {
     id: 'seori', name: '서리', en: 'SEORI', style: '부채 무예', color: '#6ae0ff', fx: 'ice', stage: 'hanok', portrait: 1,
-    meta: { cw: 158, ch: 120 }, stats: { 힘: 2, 속도: 3, 기술: 5 }, chain: 3, dmg: 0.93, sp: 1, pow: 1.25,
+    meta: { cw: 156, ch: 113, ay: 112 }, stats: { 힘: 2, 속도: 3, 기술: 5 }, chain: 3, dmg: 0.93, sp: 1, pow: 1.25,
+    combo: [[F.PA, F.X, 76], [F.X + 5, F.X + 1, 28], [F.X + 5, F.X + 2, 100], [F.KA, F.KB, 90], [F.PA, F.PB, 78], [F.X + 3, F.X + 4, 70]],
+    fin: { s: [F.X + 3, F.X + 4, 72, 0], l: [F.X + 5, F.X + 6, 96, 18], b: [F.X + 5, F.X + 7, 66, 18] }, spin: F.X + 3,
     raid: { weak: 1.5, t: '보스 약점 시간', n: '+50%' },
     special: '서리꽃 부채바람', super: '한겨울 눈보라',
     desc: '강철 부채로 얼음 바람을 일으킨다. 얼린 상대는 잠깐 느려지고 게이지가 빨리 찬다.',
@@ -29,7 +41,9 @@ const FIGHTERS = {
   },
   musoe: {
     id: 'musoe', name: '무쇠', en: 'MUSOE', style: '씨름', color: '#ff8a3d', fx: 'rock', stage: 'market', portrait: 2,
-    meta: { cw: 158, ch: 124 }, stats: { 힘: 5, 속도: 2, 기술: 3 }, chain: 4, dmg: 1.01, sp: 1.6, pow: 0.9,
+    meta: { cw: 166, ch: 125, ay: 117 }, stats: { 힘: 5, 속도: 2, 기술: 3 }, chain: 4, dmg: 1.01, sp: 1.6, pow: 0.9,
+    combo: [[F.PA, F.X, 74], [F.X + 5, F.X + 1, 52], [F.PA, F.PB, 84], [F.PA, F.X + 2, 76], [F.KA, F.KB, 88], [F.X + 3, F.X + 4, 46]],
+    fin: { s: [F.X + 3, F.X + 4, 48, 0], l: [F.X + 5, F.X + 6, 40, 0, 'lift'], b: [F.X + 3, F.X + 7, 44, 24] },
     raid: { line: 1.35, t: '문장 강타', n: '+35%' },
     special: '땅울림 들배지기', super: '백두 뒤집기',
     desc: '힘이 장사인 씨름꾼. 필살기까지 낱말 네 번이 필요하지만 한 방이 무겁다.',
@@ -37,7 +51,9 @@ const FIGHTERS = {
   },
   beongae: {
     id: 'beongae', name: '번개', en: 'BEONGAE', style: '복싱', color: '#ffe14a', fx: 'elec', stage: 'market', portrait: 3,
-    meta: { cw: 152, ch: 121 }, stats: { 힘: 3, 속도: 5, 기술: 2 }, chain: 2, dmg: 1.05, sp: 0.87, pow: 1.0,
+    meta: { cw: 152, ch: 121, ay: 120 }, stats: { 힘: 3, 속도: 5, 기술: 2 }, chain: 2, dmg: 1.05, sp: 0.87, pow: 1.0,
+    combo: [[F.PA, F.X, 84], [F.PA, F.PB, 83], [F.X + 3, F.X + 1, 50], [F.X + 5, F.X + 2, 84], [F.PA, F.X, 84], [F.X + 3, F.X + 4, 100]],
+    fin: { s: [F.X + 3, F.X + 4, 100, 0], l: [F.X + 3, F.X + 6, 104, 20], b: [F.X + 5, F.X + 7, 78, 14] },
     raid: { crit: 1.7, t: '급소 공격', n: '+70%' },
     special: '벼락 스트레이트', super: '천둥 연타',
     desc: '번개처럼 빠른 주먹. 낱말 두 번만 맞혀도 필살기가 이어진다.',
@@ -45,10 +61,27 @@ const FIGHTERS = {
   },
 };
 const FIGHTER_IDS = ['hanbit', 'seori', 'musoe', 'beongae'];
+/* 무대 (그리는 곳은 stage.js). floor: 바닥이 시작하는 높이
+   crowd: 구경꾼 조각(뒷줄 둘, 앞줄 둘, 든 팔). y 놓이는 높이, h 한 줄의 높이, sp 까딱이는 빠르기, hop 들썩이는 높이, arm 팔이 따라갈 무리, snap 사진기가 번쩍일 자리
+   lamps: 줄에 매달린 등불 [x, y, 너비, 높이], glow: 불빛 [x, y, 반지름, 깜빡임, 빛깔], steam: 김이 오르는 솥 [x, y, 너비], flames: 화로 [x, y, 너비]
+   papers: 떠다니는 종이 [x, y, 너비, 높이], bolts: 번개 [x, 너비, 몇 초마다, 어긋남] */
 const STAGES = {
-  rooftop: { name: '학교 옥상', img: 'st_rooftop', song: 'fight' },
-  hanok: { name: '한옥 마당', img: 'st_hanok', song: 'fight2' },
-  market: { name: '밤 장터', img: 'st_market', song: 'fight' },
+  rooftop: { name: '학교 옥상', img: 'st_rooftop', song: 'fight', floor: 180, birds: true, crowd: { img: 'cr_rooftop', y: 84, h: 44, sp: 5, hop: 3, arm: 2, snap: [104, 330, 112] } },
+  hanok: { name: '한옥 마당', img: 'st_hanok', song: 'fight2', floor: 178, crowd: { img: 'cr_hanok', y: 90, h: 46, sp: 2.4, hop: 2, arm: 2 } },
+  market: {
+    name: '밤 장터', img: 'st_market', song: 'fight', floor: 172, crowd: { img: 'cr_market', y: 90, h: 51, sp: 4, hop: 3, arm: 1 },
+    lamps: [[125, 3, 22, 32], [155, 11, 20, 29], [182, 20, 21, 27], [212, 28, 20, 26], [240, 33, 19, 24], [326, 29, 20, 24], [356, 22, 22, 28], [389, 14, 22, 31], [423, 4, 24, 36]],
+    glow: [[36, 87, 30, 0], [126, 97, 28, 0], [381, 99, 28, 0], [435, 97, 28, 0], [97, 157, 20, 1], [410, 136, 22, 1]],
+    steam: [[78, 128, 16], [405, 130, 10]],
+  },
+  library: {
+    name: '잠든 도서관', img: 'library',
+    papers: { img: 'paper', y: 40, at: [[179, 56, 16, 11], [209, 83, 19, 10], [154, 87, 14, 7], [166, 113, 21, 13], [217, 112, 13, 6], [347, 42, 18, 11], [361, 96, 23, 13]] },
+    glow: [[235, 34, 30, 0, '255,160,90'], [247, 73, 16, 0, '255,160,90'], [306, 90, 36, 0, '255,170,120'], [39, 106, 34, 1, '190,80,255'], [415, 106, 34, 1, '190,80,255'], [242, 124, 14, 1, '220,150,255'], [279, 118, 14, 1, '220,150,255'], [334, 118, 14, 1, '220,150,255']],
+    flames: [[38, 116, 20], [415, 117, 20]], flameCols: ['#fff0f4', '#e08aff', '#8a2ad8'],
+  },
+  palace: { name: '번개 치는 궁궐', img: 'palace', glow: [[338, 25, 38, 0, '110,140,255']], bolts: { img: 'bolt_off', h: 98, at: [[0, 142, 5.3, 1.2], [180, 94, 4.1, 3.1], [392, 56, 6.7, 5]] } },
+  grove: { name: '달빛 대숲', img: 'grove' },
 };
 const SINGERS = {
   haram: { id: 'haram', name: '하람', color: '#ff6fae', meta: { cw: 80, ch: 108, cols: 4, rows: 2 }, desc: '반짝이 무대 재킷이 트레이드마크인 노래 요정' },
@@ -56,21 +89,28 @@ const SINGERS = {
 };
 const BOSSES = {
   otar: {
-    id: 'otar', name: '석판 골렘 오타르', short: '오타르', stage: 'library', color: '#b06aff', meta: { cw: 218, ch: 170, cols: 4, rows: 2 },
-    fx: ['#ffffff', '#e6c8ff', '#b06aff', '#6a2ad0'], desc: '틀린 글자를 먹고 자란 돌덩이. 바른 글자에 금이 간다.',
+    id: 'otar', name: '석판 골렘 오타르', short: '오타르', stage: 'library', color: '#b06aff', meta: { cw: 220, ch: 181, ay: 176, cols: 4, rows: 2 },
+    sheet: 'fx_dark', shot: 'quake', big: 'purple', fx: ['#ffffff', '#e6c8ff', '#b06aff', '#6a2ad0'], desc: '틀린 글자를 먹고 자란 돌덩이. 바른 글자에 금이 간다.',
     say: { start: '틀린 글자를 내놓아라!', p1: '내 몸에 금이 가다니!', p2: '돌주먹 맛을 보여 주마!', guard: '크윽, 내 주먹을 막았다고?', hit: '하하, 손이 흔들렸구나!', miss: '냠냠, 틀린 글자는 맛있다!', crit: '으악, 거기는 급소야!', down: '바른 글자는… 정말 단단하구나…' },
   },
   serpent: {
-    id: 'serpent', name: '먹물 이무기 먹구름', short: '먹구름', stage: 'palace', color: '#ff4a4a', meta: { cw: 180, ch: 157, cols: 4, rows: 2 },
-    fx: ['#ffffff', '#ffd0c0', '#ff4a4a', '#8a0a1e'], desc: '한지 두루마리에서 깨어난 먹물 이무기. 문장을 끝까지 쳐야 흩어진다.',
+    id: 'serpent', name: '먹물 이무기 먹구름', short: '먹구름', stage: 'palace', color: '#ff4a4a', meta: { cw: 196, ch: 155, ay: 149, cols: 4, rows: 2 },
+    sheet: 'fx_red', shot: 'ink', big: 'red', fx: ['#ffffff', '#ffd0c0', '#ff4a4a', '#8a0a1e'], desc: '한지 두루마리에서 깨어난 먹물 이무기. 문장을 끝까지 쳐야 흩어진다.',
     say: { start: '글을 모두 먹물로 지워 주마!', p1: '내 먹물이 번지고 있잖아!', p2: '두루마리를 몽땅 적셔 주마!', guard: '내 먹구름을 걷어 내다니!', hit: '먹물 맛이 어떠냐!', miss: '틀린 글자가 나를 키운다!', crit: '앗, 거기는 급소야!', down: '글이… 다시 맑아졌구나…' },
+  },
+  /* 그림을 그리는 중. 그림이 오면 ASSETS와 util.js의 WEEK_BOSS에 넣는다 */
+  fox: {
+    id: 'fox', name: '붓꼬리 여우 말꼬리', short: '말꼬리', stage: 'grove', color: '#3fe0a0', meta: { cw: 196, ch: 155, ay: 149, cols: 4, rows: 2 },
+    sheet: 'fx_fox', shot: 'wisp', big: 'green', fx: ['#ffffff', '#c8ffe8', '#3fe0a0', '#0a7a5a'], desc: '문장의 끝말만 훔쳐 가는 여우. 끝까지 맺은 문장 앞에서는 꼬리를 내린다.',
+    say: { start: '네 글의 끝말은 내가 가져갈게!', p1: '앗, 내 붓꼬리가 엉켰잖아!', p2: '여우불로 몽땅 태워 버릴 테다!', guard: '내 여우불을 꺼 버리다니!', hit: '어때, 여우불 맛이?', miss: '틀린 글자는 내 간식이야!', crit: '아야, 꼬리는 안 돼!', down: '끝말은… 다 돌려줄게…' },
   },
 };
 
 const ASSETS = {
-  hanbit: 'assets/fighters/hanbit.png', seori: 'assets/fighters/seori.png', musoe: 'assets/fighters/musoe.png', beongae: 'assets/fighters/beongae.png',
+  hanbit: 'assets/fighters/hanbit_a.png', seori: 'assets/fighters/seori_a.png', musoe: 'assets/fighters/musoe_a.png', beongae: 'assets/fighters/beongae_a.png',
   st_rooftop: 'assets/stages/rooftop.png', st_hanok: 'assets/stages/hanok.png', st_market: 'assets/stages/market.png',
-  otar: 'assets/raid/otar.png', serpent: 'assets/raid/serpent.png', library: 'assets/raid/library.png', palace: 'assets/raid/palace.png',
+  cr_rooftop: 'assets/stages/rooftop-crowd.png', cr_hanok: 'assets/stages/hanok-crowd.png', cr_market: 'assets/stages/market-crowd.png',
+  otar: 'assets/raid/golem.png', serpent: 'assets/raid/imugi.png', library: 'assets/raid/library.png', palace: 'assets/raid/palace.png', paper: 'assets/raid/library-paper.png', bolt_off: 'assets/raid/palace-dark.png',
   haram: 'assets/sing/haram.png', doyun: 'assets/sing/doyun.png', concert: 'assets/sing/concert.png',
   haram_b: 'assets/sing/haram-b.png', doyun_b: 'assets/sing/doyun-b.png',
   neon: 'assets/runner/neon.png', space: 'assets/runner/space.png', hole: 'assets/runner/hole.png',
@@ -80,7 +120,10 @@ const ASSETS = {
   portraits: 'assets/ui/portraits.png', portraits_cut: 'assets/ui/portraits-cut.png', keyvisual: 'assets/ui/keyvisual.png',
 };
 function defineSheets() {
-  for (const id of FIGHTER_IDS) G.defSheet(id, Object.assign({ img: id }, FIGHTERS[id].meta));
+  for (const id of FIGHTER_IDS) {
+    const more = G.defSheet(id + '_b', Object.assign({ img: id + '_b' }, FIGHTERS[id].meta2));
+    G.defSheet(id, Object.assign({ img: id, more }, FIGHTERS[id].meta));
+  }
   for (const id of Object.keys(SINGERS)) {
     G.defSheet(id, Object.assign({ img: id }, SINGERS[id].meta));
     G.defSheet(id + '_b', { img: id + '_b', cw: 88, ch: 112, cols: 4, rows: 2 });
