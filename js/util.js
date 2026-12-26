@@ -60,7 +60,7 @@ function weekSpan(n = 0) {
 function monthKey(d = new Date()) { const k = kstDate(d); return `m${k.getUTCFullYear()}-${String(k.getUTCMonth() + 1).padStart(2, '0')}`; }
 
 /* 주마다 돌아가며 나오는 공동 보스 [번호, 이름]. 학생 화면과 선생님 화면이 같은 값을 쓴다 */
-const WEEK_BOSS = [['otar', '석판 골렘 오타르'], ['serpent', '먹물 이무기 먹구름']];
+const WEEK_BOSS = [['serpent', '먹물 이무기 먹구름'], ['otar', '석판 골렘 오타르'], ['fox', '붓꼬리 여우 말꼬리']];
 function weekBoss(wk = weekKey()) { return WEEK_BOSS[parseInt(wk.slice(-2), 10) % WEEK_BOSS.length]; }
 
 const LS = {

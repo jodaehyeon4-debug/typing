@@ -52,7 +52,8 @@ const TITLES = [
   { id: 'rd_full', name: '상처 하나 없이', desc: '체력이 줄지 않고 보스 격파', r: 3, ok: (c) => c.mode === 'raid' && c.a.win && c.a.hp >= 100 },
   { id: 'rd_hero', name: '우리 반 영웅', desc: '공동 보스에게 준 피해 모두 100,000', r: 2, ok: (c, t) => t.raidDmg >= 100000, prog: (t) => [t.raidDmg, 100000] },
   { id: 'rd_wall', name: '철벽 반격', desc: '한 판에 막고 반격 10번', r: 2, ok: (c) => c.mode === 'raid' && c.a.counters >= 10 },
-  { id: 'rd_both', name: '두 보스 정복', desc: '두 보스를 모두 쓰러뜨리기', r: 3, ok: (c, t) => bits(t.bosses) >= 2, prog: (t) => [bits(t.bosses), 2] },
+  { id: 'rd_both', name: '두 보스 정복', desc: '서로 다른 보스 둘을 쓰러뜨리기', r: 3, ok: (c, t) => bits(t.bosses) >= 2, prog: (t) => [bits(t.bosses), 2] },
+  { id: 'rd_all', name: '세 보스 정복', desc: '세 보스를 모두 쓰러뜨리기', r: 3, ok: (c, t) => bits(t.bosses) >= 3, prog: (t) => [bits(t.bosses), 3] },
   /* 타자 격투 */
   { id: 'ft1', name: '첫 승리', desc: '타자 격투 이기기', r: 1, ok: (c) => c.mode === 'fight' && c.a.win },
   { id: 'ft_hard', name: '고수 격파', desc: '고급 상대 이기기', r: 2, ok: (c) => c.mode === 'fight' && c.a.win && c.tier === 2 },

@@ -98,7 +98,6 @@ const BOSSES = {
     sheet: 'fx_red', shot: 'ink', big: 'red', fx: ['#ffffff', '#ffd0c0', '#ff4a4a', '#8a0a1e'], desc: '한지 두루마리에서 깨어난 먹물 이무기. 문장을 끝까지 쳐야 흩어진다.',
     say: { start: '글을 모두 먹물로 지워 주마!', p1: '내 먹물이 번지고 있잖아!', p2: '두루마리를 몽땅 적셔 주마!', guard: '내 먹구름을 걷어 내다니!', hit: '먹물 맛이 어떠냐!', miss: '틀린 글자가 나를 키운다!', crit: '앗, 거기는 급소야!', down: '글이… 다시 맑아졌구나…' },
   },
-  /* 그림을 그리는 중. 그림이 오면 ASSETS와 util.js의 WEEK_BOSS에 넣는다 */
   fox: {
     id: 'fox', name: '붓꼬리 여우 말꼬리', short: '말꼬리', stage: 'grove', color: '#3fe0a0', meta: { cw: 196, ch: 155, ay: 149, cols: 4, rows: 2 },
     sheet: 'fx_fox', shot: 'wisp', big: 'green', fx: ['#ffffff', '#c8ffe8', '#3fe0a0', '#0a7a5a'], desc: '문장의 끝말만 훔쳐 가는 여우. 끝까지 맺은 문장 앞에서는 꼬리를 내린다.',
@@ -116,7 +115,7 @@ const ASSETS = {
   neon: 'assets/runner/neon.png', space: 'assets/runner/space.png', hole: 'assets/runner/hole.png',
   near_city: 'assets/runner/near-city.png', near_space: 'assets/runner/near-space.png', parts: 'assets/runner/parts.png',
   elem: 'assets/fx/elem.png', fx_wind: 'assets/fx/wind.png', fx_ice: 'assets/fx/ice.png', fx_rock: 'assets/fx/rock.png',
-  fx_elec: 'assets/fx/elec.png', fx_dark: 'assets/fx/dark.png', fx_red: 'assets/fx/red.png',
+  fx_elec: 'assets/fx/elec.png', fx_dark: 'assets/fx/dark.png', fx_red: 'assets/fx/red.png', fx_fox: 'assets/fx/fox.png',
   portraits: 'assets/ui/portraits.png', portraits_cut: 'assets/ui/portraits-cut.png', keyvisual: 'assets/ui/keyvisual.png',
 };
 function defineSheets() {

@@ -290,7 +290,7 @@ const Store = (() => {
     await idle();
     const wk = weekKey();
     const max = (window.CONFIG && CONFIG.RAID_HP) || (mode === 'local' ? 60000 : 400000);
-    /* 주소 뒤에 ?boss=serpent처럼 붙이면 그 보스를 미리 볼 수 있다 (피해는 똑같이 이번 주 공동 보스에게 쌓인다) */
+    /* 주소 뒤에 ?boss=fox처럼 붙이면 그 보스를 미리 볼 수 있다 (피해는 똑같이 이번 주 공동 보스에게 쌓인다) */
     const peek = new URLSearchParams(location.search).get('boss'), boss = WEEK_BOSS.some((b) => b[0] === peek) ? peek : weekBoss(wk)[0];
     if (mode === 'local') {
       const d = local.db();
