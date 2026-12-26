@@ -3,6 +3,7 @@
    combo: 글자마다 차례로 나가는 기술 [준비 칸, 때리는 칸, 맞는 높이(발에서 위로 몇 점)]
    fin: 낱말을 끝내는 한 방. s는 짧은 낱말, l은 긴 낱말, b는 아주 긴 낱말과 레이드 보스. 넷째 값은 뛰어오르는 높이, lift는 들어 메치기
    spin: 도는 순간이라 멈춰 서면 어색한 칸
+   meta2: 둘째 장. n은 지금 그려진 칸 수, reach는 칸마다 손끝·발끝이 몸 가운데에서 얼마나 앞에 있는지(점)
    숫자는 가상의 학생으로 수백 판씩 대결시켜, 누구를 골라도 이길 확률이 비슷하게 맞춘 값이다 */
 'use strict';
 /* 격투가 동작 칸 번호. 0~15는 첫째 장(<이름>_a), 16~31은 둘째 장(<이름>_b)에 있다. X: 글자마다 다른 기술 여덟 칸이 시작되는 자리 */
@@ -10,7 +11,7 @@ const F = {
   IDLE: [0, 1, 0, 2], WALK: 3, PA: 4, PB: 5, KA: 6, KB: 7, SA: 8, SB: 9, UA: 10, UB: 11, HIT: 12, HEAVY: 13, DOWN: 14, WIN: 15,
   X: 16, RUN: [24, 25, 26, 27], GUARD: 28, GUT: 29, RISE: 30, POSE: 31,
 };
-/* 둘째 장을 못 불러왔을 때 16~31번 대신 쓰는 칸 */
+/* 둘째 장에 아직 없는 칸(meta2의 n번째부터)이나, 둘째 장을 못 불러왔을 때 16~31번 대신 쓰는 칸 */
 const F_ALT = [7, 5, 7, 4, 7, 6, 11, 7, 3, 0, 3, 0, 4, 12, 6, 15];
 const FX = {
   wind: ['#e8fdff', '#5ee7ff', '#1f8bff', '#2a4bd6'],
@@ -18,12 +19,14 @@ const FX = {
   rock: ['#fff2c0', '#ffc23a', '#ff6a1f', '#a8300f'],
   elec: ['#ffffff', '#fff7a0', '#ffe14a', '#e0a000'],
 };
+/* 짧게 치는 기술(올려치기, 곧게 차올리기)은 이만큼 더 다가서야 손끝이 상대에게 닿는다 */
+function stepIn(id, f) { const m = FIGHTERS[id].meta2, r = m && m.reach && m.reach[f - 16]; return r ? Math.max(0, 46 - r) : 0; }
 const FIGHTERS = {
   hanbit: {
     id: 'hanbit', name: '한빛', style: '태권도', color: '#4aa8ff', fx: 'wind', stage: 'rooftop', portrait: 0,
-    meta: { cw: 182, ch: 120, ay: 119 }, stats: { 힘: 3, 속도: 4, 기술: 4 }, chain: 3, dmg: 1.065, sp: 1, pow: 1.0,
-    combo: [[F.PA, F.PB, 76], [F.PA, F.X, 30], [F.KA, F.X + 2, 72], [F.PA, F.X + 1, 60], [F.X + 3, F.X + 4, 102], [F.KA, F.KB, 88], [F.X + 5, F.X + 6, 100]],
-    fin: { s: [F.X + 3, F.X + 4, 100, 0], l: [F.X + 5, F.X + 6, 100, 0], b: [F.X + 5, F.X + 7, 68, 16] }, spin: F.X + 3,
+    meta: { cw: 182, ch: 120, ay: 119 }, meta2: { cw: 118, ch: 118, ay: 117, n: 8, reach: [46, 53, 51, 35, 45, 26, 23, 45] }, stats: { 힘: 3, 속도: 4, 기술: 4 }, chain: 3, dmg: 1.065, sp: 1, pow: 1.0,
+    combo: [[F.PA, F.PB, 76], [F.PA, F.X, 34], [F.KA, F.X + 2, 72], [F.PA, F.X + 1, 52], [F.X + 3, F.X + 4, 96], [F.KA, F.KB, 88], [F.X + 5, F.X + 6, 100]],
+    fin: { s: [F.X + 3, F.X + 4, 96, 0], l: [F.X + 5, F.X + 6, 100, 0], b: [F.X + 5, F.X + 7, 70, 16] }, spin: F.X + 3,
     raid: { hit: 1.12, t: '글자 공격', n: '+12%' },
     special: '바람 초승달차기', super: '회오리 백열각',
     desc: '빠르고 균형 잡힌 태권도 소년. 발끝에서 파란 바람이 인다.',
@@ -31,9 +34,9 @@ const FIGHTERS = {
   },
   seori: {
     id: 'seori', name: '서리', style: '부채 무예', color: '#6ae0ff', fx: 'ice', stage: 'hanok', portrait: 1,
-    meta: { cw: 156, ch: 113, ay: 112 }, stats: { 힘: 2, 속도: 3, 기술: 5 }, chain: 3, dmg: 0.93, sp: 1, pow: 1.25,
-    combo: [[F.PA, F.X, 76], [F.X + 5, F.X + 1, 28], [F.X + 5, F.X + 2, 100], [F.KA, F.KB, 90], [F.PA, F.PB, 78], [F.X + 3, F.X + 4, 70]],
-    fin: { s: [F.X + 3, F.X + 4, 72, 0], l: [F.X + 5, F.X + 6, 96, 18], b: [F.X + 5, F.X + 7, 66, 18] }, spin: F.X + 3,
+    meta: { cw: 156, ch: 113, ay: 112 }, meta2: { cw: 138, ch: 129, ay: 128, n: 8, reach: [65, 50, 46, 42, 66, 30, 29, 50] }, stats: { 힘: 2, 속도: 3, 기술: 5 }, chain: 3, dmg: 0.93, sp: 1, pow: 1.25,
+    combo: [[F.PA, F.X, 66], [F.X + 5, F.X + 1, 28], [F.X + 5, F.X + 2, 100], [F.KA, F.KB, 90], [F.PA, F.PB, 78], [F.X + 3, F.X + 4, 86]],
+    fin: { s: [F.X + 3, F.X + 4, 86, 0], l: [F.X + 5, F.X + 6, 96, 18], b: [F.X + 5, F.X + 7, 74, 18] }, spin: F.X + 3,
     raid: { weak: 1.5, t: '보스 약점 시간', n: '+50%' },
     special: '서리꽃 부채바람', super: '한겨울 눈보라',
     desc: '강철 부채로 얼음 바람을 일으킨다. 얼린 상대는 잠깐 느려지고 게이지가 빨리 찬다.',
@@ -41,9 +44,9 @@ const FIGHTERS = {
   },
   musoe: {
     id: 'musoe', name: '무쇠', style: '씨름', color: '#ff8a3d', fx: 'rock', stage: 'market', portrait: 2,
-    meta: { cw: 166, ch: 125, ay: 117 }, stats: { 힘: 5, 속도: 2, 기술: 3 }, chain: 4, dmg: 1.01, sp: 1.6, pow: 0.9,
-    combo: [[F.PA, F.X, 74], [F.X + 5, F.X + 1, 52], [F.PA, F.PB, 84], [F.PA, F.X + 2, 76], [F.KA, F.KB, 88], [F.X + 3, F.X + 4, 46]],
-    fin: { s: [F.X + 3, F.X + 4, 48, 0], l: [F.X + 5, F.X + 6, 40, 0, 'lift'], b: [F.X + 3, F.X + 7, 44, 24] },
+    meta: { cw: 166, ch: 125, ay: 117 }, meta2: { cw: 120, ch: 115, ay: 114, n: 8, reach: [58, 33, 38, 36, 51, 45, 39, 24] }, stats: { 힘: 5, 속도: 2, 기술: 3 }, chain: 4, dmg: 1.01, sp: 1.6, pow: 0.9,
+    combo: [[F.PA, F.X, 62], [F.X + 5, F.X + 1, 48], [F.PA, F.PB, 84], [F.PA, F.X + 2, 66], [F.KA, F.KB, 88], [F.X + 3, F.X + 4, 40]],
+    fin: { s: [F.X + 3, F.X + 4, 40, 0], l: [F.X + 5, F.X + 6, 40, 0, 'lift'], b: [F.X + 3, F.X + 7, 64, 24] },
     raid: { line: 1.35, t: '문장 강타', n: '+35%' },
     special: '땅울림 들배지기', super: '백두 뒤집기',
     desc: '힘이 장사인 씨름꾼. 필살기까지 낱말 네 번이 필요하지만 한 방이 무겁다.',
@@ -51,7 +54,7 @@ const FIGHTERS = {
   },
   beongae: {
     id: 'beongae', name: '번개', style: '복싱', color: '#ffe14a', fx: 'elec', stage: 'market', portrait: 3,
-    meta: { cw: 152, ch: 121, ay: 120 }, stats: { 힘: 3, 속도: 5, 기술: 2 }, chain: 2, dmg: 1.05, sp: 0.87, pow: 1.0,
+    meta: { cw: 152, ch: 121, ay: 120 }, meta2: { cw: 136, ch: 124, ay: 123, n: 8, reach: [55, 48, 49, 34, 31, 38, 30, 51] }, stats: { 힘: 3, 속도: 5, 기술: 2 }, chain: 2, dmg: 1.05, sp: 0.87, pow: 1.0,
     combo: [[F.PA, F.X, 84], [F.PA, F.PB, 83], [F.X + 3, F.X + 1, 50], [F.X + 5, F.X + 2, 84], [F.PA, F.X, 84], [F.X + 3, F.X + 4, 100]],
     fin: { s: [F.X + 3, F.X + 4, 100, 0], l: [F.X + 3, F.X + 6, 104, 20], b: [F.X + 5, F.X + 7, 78, 14] },
     raid: { crit: 1.7, t: '급소 공격', n: '+70%' },
@@ -108,6 +111,7 @@ const BOSSES = {
 
 const ASSETS = {
   hanbit: 'assets/fighters/hanbit_a.png', seori: 'assets/fighters/seori_a.png', musoe: 'assets/fighters/musoe_a.png', beongae: 'assets/fighters/beongae_a.png',
+  hanbit_b: 'assets/fighters/hanbit_b.png', seori_b: 'assets/fighters/seori_b.png', musoe_b: 'assets/fighters/musoe_b.png', beongae_b: 'assets/fighters/beongae_b.png',
   st_rooftop: 'assets/stages/rooftop.png', st_hanok: 'assets/stages/hanok.png', st_market: 'assets/stages/market.png',
   cr_rooftop: 'assets/stages/rooftop-crowd.png', cr_hanok: 'assets/stages/hanok-crowd.png', cr_market: 'assets/stages/market-crowd.png',
   otar: 'assets/raid/golem.png', serpent: 'assets/raid/imugi.png', library: 'assets/raid/library.png', palace: 'assets/raid/palace.png', paper: 'assets/raid/library-paper.png', bolt_off: 'assets/raid/palace-dark.png',

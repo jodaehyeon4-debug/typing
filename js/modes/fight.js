@@ -100,6 +100,7 @@ const Fight = (() => {
   function strike(p, mv, t, pre) {
     setAnim(p, [...(pre ? [{ f: mv[0], t: pre }] : []), { f: mv[1], t, sm: 1 }]);
     if (mv[3]) { p.hop = mv[3]; p.hopT = HOP; }
+    p.step = stepIn(p.id, mv[1]); p.stepT = (pre || 0) + t;
   }
   /* 다음 글자를 기다리는 자세: 다음 기술의 준비 칸 (빙글 도는 순간에 멈춰 서지는 않게) */
   function ready(p, n) { const f = def(p), a = f.combo[n % f.combo.length][0]; return a === f.spin ? F.PA : a; }
@@ -1301,6 +1302,9 @@ const Fight = (() => {
         /* 내가 바짝 붙어 있는 만큼(S.nx) 서로 달려드는 거리는 줄인다 */
         const base = p.side === 0 ? S.nx : 0;
         if (p.lunge > 0) { p.lunge -= dt; const k = p.lunge / 0.26; p.dx = Math.round(base + Math.sin(k * Math.PI) * (46 - S.nx)) * (p.side === 0 ? 1 : -1); } else p.dx = Math.round(base);
+        if (p.stepT > 0) p.stepT -= dt;
+        p.stepX = lerp(p.stepX || 0, p.stepT > 0 ? p.step : 0, 0.5);
+        p.dx += Math.round(p.stepX) * (p.side === 0 ? 1 : -1);
         if (p.enter > 0) {
           p.enter = Math.max(0, p.enter - dt);
           p.dx += Math.round((p.enter / ENTER) * 190) * (p.side === 0 ? -1 : 1);

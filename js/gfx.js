@@ -103,7 +103,7 @@ const G = (() => {
   /* 시트의 한 칸을 발 위치 기준으로 그린다 (y = 발이 닿는 땅 줄).
      격투가의 16~31번 칸은 둘째 장(sh.more)에서, 그 그림을 못 불러왔으면 첫째 장의 비슷한 칸(F_ALT)에서 가져온다 */
   function frame(c, sh, f, x, y, o = {}) {
-    if (sh && f > 15) { if (sh.more && sh.more.img) { sh = sh.more; f -= 16; } else f = F_ALT[f - 16]; }
+    if (sh && f > 15) { if (sh.more && sh.more.img && f - 16 < (sh.more.n || 16)) { sh = sh.more; f -= 16; } else f = F_ALT[f - 16]; }
     if (!sh || !sh.img) return;
     const cols = sh.cols || 4;
     const sx = (f % cols) * sh.cw, sy = Math.floor(f / cols) * sh.ch;

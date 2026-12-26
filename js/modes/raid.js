@@ -239,7 +239,7 @@ const Raid = (() => {
       const list = fighter().combo, mv = list[S.hits++ % list.length], [hx, hy] = hitAt(mv[2]);
       if (S.atk.st !== 'windup') {
         strike(mv, 0.24, mv[0] === fighter().spin ? 0.04 : 0); /* 준비 자세는 글쇠를 누르는 동안 이미 잡고 있다 */
-        S.tx = NEAR + (S.hits % 2 ? 0 : 5);
+        S.tx = NEAR + (S.hits % 2 ? 0 : 5) + stepIn(S.fighter, mv[1]);
         G.P.fx(fxs(), 'light', hx, hy, { life: 0.2, flip: S.hits % 2 === 0 });
         Sound.sfx.hit(0.4);
       } else { S.brace = 0.12; G.P.spark(S.x + 24, FLOOR - 62 + rand(-16, 16), 0, FX[fighter().fx]); Sound.sfx.hit(0.25); } /* 막는 동안은 팔을 올리고 버틴다 */
@@ -384,7 +384,7 @@ const Raid = (() => {
     G.hitstop(4);
     /* 막아 낸 힘으로 달려들어, 닿는 순간에 터진다 */
     const mv = fighter().fin.b, d = 120 + S.enrage * 60;
-    S.tx = NEAR; strike(mv, 0.4, 0.16);
+    S.tx = NEAR + stepIn(S.fighter, mv[1]); strike(mv, 0.4, 0.16);
     speak(Sound.SHOUT, { pri: 1 });
     S.banner = { t: 1.3, txt: bySpecial ? '문장 강타로 공격을 끊었다! 약점 시간!' : '막고 반격! 약점 시간!', col: 'blue' };
     say('guard');
@@ -482,7 +482,7 @@ const Raid = (() => {
   function lastBlow() {
     if (!S || S.phase !== 'fight') return;
     if (S.hp > S.maxHp * 0.15) { survived(); return; }
-    S.tx = NEAR; strike(fighter().fin.b, 0.8, 0.2);
+    S.tx = NEAR + stepIn(S.fighter, fighter().fin.b[1]); strike(fighter().fin.b, 0.8, 0.2);
     S.atk = { st: 'wait', t: 0, next: 999 };
     S.banner = { t: 1.2, txt: '글을 다 쳤다! 마지막 일격!', col: 'gold' };
     Sound.sfx.swing();
@@ -695,8 +695,8 @@ const Raid = (() => {
     /* 공동 보스의 체력 */
     const w = S.week, left = Math.max(0, 1 - w.dmg / w.max);
     G.tag(c, `이번 주 공동 보스 ${B.name}`, 393, 4, { align: 'r', trim: B.fx[2] });
-    G.life(c, 200, 24, 190, 8, left, 0, [B.fx[0], B.fx[1], B.fx[2], B.fx[2], B.fx[3]], { bg: '#1c0f26', marks: [1 / 3, 2 / 3] });
-    G.text(c, left <= 0 ? '물리쳤어요!' : `남은 체력 ${left >= 0.1 ? Math.round(left * 100) : (left * 100).toFixed(1)}%`, 194, 29, { align: 'r', valign: 'm', color: '#fff7a8' });
+    G.life(c, 232, 24, 158, 8, left, 0, [B.fx[0], B.fx[1], B.fx[2], B.fx[2], B.fx[3]], { bg: '#1c0f26', marks: [1 / 3, 2 / 3] });
+    G.text(c, left <= 0 ? '물리쳤어요!' : `남은 체력 ${left >= 0.1 ? Math.round(left * 100) : (left * 100).toFixed(1)}%`, 226, 29, { align: 'r', valign: 'm', color: '#fff7a8' });
     /* 고른 격투가가 몸을 푸는 모습: 숨 고르기 네 칸 뒤에 배운 기술을 차례로 */
     const seq = [...F.IDLE, ...f.combo.flatMap((mv) => [mv[0], mv[1]]), F.IDLE[0], ...f.fin.b.slice(0, 2), F.POSE, F.POSE, F.POSE];
     if (G.img.rd_case) c.drawImage(G.img.rd_case, 0, G.H - 108);
