@@ -955,7 +955,7 @@ const Fight = (() => {
     cells(121, 184, 158, 4, LV_ORDER.indexOf(S.lvI) + 1, [['#f4ffe0', '#b9df76', '#86c046', '#57952f', '#1f3d14'], G.HP.ok, G.HP.low, G.HP.hit][LV_ORDER.indexOf(S.lvI)]);
     LV_ORDER.forEach((lv, i) => S.hit.push({ x: 120 + i * 40, y: 164, w: 40, h: 30, f: () => { S.lvI = lv; Sound.sfx.move(); renderPanel(); } }));
     const st = LS.get(streakKey(), 0) || 0;
-    G.text(c, st >= 1 ? `지금 ${st}연승 중!` : '3판 가운데 2판을 먼저 이기면 승리', 200, 205, { align: 'c', valign: 'm', color: st >= 1 ? '#ffe14a' : '#e8d8e0', size: st >= 1 ? 12 : 10, font: st >= 1 ? 'Galmuri11' : 'Galmuri9' });
+    G.text(c, st >= 1 ? `지금 ${st}연승 중!` : '먼저 두 판을 이기면 승리', 200, 205, { align: 'c', valign: 'm', color: st >= 1 ? '#ffe14a' : '#e8d8e0', bold: st >= 1 });
   }
   function choose(id) { S.pick = id; S.pickT = 0; Sound.sfx.move(); renderPanel(); }
   function confirm() {
