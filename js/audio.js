@@ -1,7 +1,7 @@
 /* 소리: 효과음과 배경음악을 모두 코드로 합성한다 (외부 음원 없음, 전부 새로 지은 곡) */
 'use strict';
 const Sound = (() => {
-  let ctx = null, master, sfxBus, musicBus, revSend, rev, noiseBuf, dist;
+  let ctx = null, master, sfxBus, musicBus, sfxRev, musicRev, rev, noiseBuf, sfxDist, musicDist;
   const NOTE = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11 };
   const midi = (n) => {
     if (typeof n === 'number') return n;
@@ -29,16 +29,22 @@ const Sound = (() => {
         for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
       }
       rev.buffer = ir;
-      revSend = ctx.createGain(); revSend.gain.value = 0.32;
+      const revSend = ctx.createGain(); revSend.gain.value = 0.32;
       revSend.connect(rev); rev.connect(master);
+      /* 울림도 효과음과 음악을 따로 보낸다. 한데 모으면 음악을 껐을 때 울림만 남아 들린다 */
+      sfxRev = ctx.createGain(); sfxRev.connect(revSend);
+      musicRev = ctx.createGain(); musicRev.connect(revSend);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const nd = noiseBuf.getChannelData(0);
       for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-      dist = ctx.createWaveShaper();
       const curve = new Float32Array(1024);
       for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 3.5); }
-      dist.curve = curve;
-      const dg = ctx.createGain(); dg.gain.value = 0.5; dist.connect(dg); dg.connect(sfxBus);
+      const shaper = (bus, vol) => {
+        const w = ctx.createWaveShaper(), dg = ctx.createGain();
+        w.curve = curve; dg.gain.value = vol; w.connect(dg); dg.connect(bus);
+        return w;
+      };
+      sfxDist = shaper(sfxBus, 0.5); musicDist = shaper(musicBus, 1.1);
       applyVolume();
     }
     if (ctx.state === 'suspended') ctx.resume();
@@ -46,11 +52,19 @@ const Sound = (() => {
   }
   function applyVolume() {
     if (!ctx) return;
-    sfxBus.gain.value = Settings.get('sfx') * 0.9;
-    musicBus.gain.value = Settings.get('music') * 0.55;
+    const s = Settings.get('sfx'), m = Settings.get('music');
+    sfxBus.gain.value = s * 0.9; sfxRev.gain.value = s * 1.25;
+    musicBus.gain.value = m * 0.55; musicRev.gain.value = m * 1.67;
   }
   const T = () => (ctx ? ctx.currentTime : 0);
 
+  /* 소리 조각을 효과음이나 음악 줄에 잇는다. rev는 울림, dist는 거친 소리 */
+  function route(g, o) {
+    const mus = o.bus === musicBus;
+    g.connect(o.bus || sfxBus);
+    if (o.rev) { const s = ctx.createGain(); s.gain.value = o.rev; g.connect(s); s.connect(mus ? musicRev : sfxRev); }
+    if (o.dist) g.connect(mus ? musicDist : sfxDist);
+  }
   /* 기본 소리 조각 */
   function tone(o) {
     if (!ensure()) return;
@@ -83,9 +97,7 @@ const Sound = (() => {
       node.connect(f); node = f;
     }
     node.connect(g);
-    g.connect(o.bus || sfxBus);
-    if (o.rev) { const s = ctx.createGain(); s.gain.value = o.rev; g.connect(s); s.connect(revSend); }
-    if (o.dist) g.connect(dist);
+    route(g, o);
     osc.start(t); osc.stop(t + d + r + 0.05);
     return osc;
   }
@@ -105,9 +117,7 @@ const Sound = (() => {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(v, t + a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    src.connect(f); f.connect(g); g.connect(o.bus || sfxBus);
-    if (o.rev) { const s = ctx.createGain(); s.gain.value = o.rev; g.connect(s); s.connect(revSend); }
-    if (o.dist) g.connect(dist);
+    src.connect(f); f.connect(g); route(g, o);
     src.start(t, Math.random() * 1.5); src.stop(t + d + 0.05);
   }
 
@@ -206,6 +216,7 @@ const Sound = (() => {
       const t = T();
       for (let i = 0; i < 6; i++) noise({ t: t + i * 0.05, f: rand(900, 2600), q: 0.7, attack: 0.25, dur: len + rand(-0.3, 0.3), vol: vol * rand(0.5, 1), rev: 0.5 });
     },
+    cymbal(t) { t = t || T(); noise({ t, ft: 'highpass', f: 5200, dur: 1.3, vol: 0.16, rev: 0.4 }); tone({ t, type: 'sine', f: 110, f2: 46, dur: 0.2, vol: 0.4, release: 0.08 }); },
     boo() { noise({ ft: 'lowpass', f: 500, f2: 300, attack: 0.2, dur: 0.9, vol: 0.16 }); },
     guard() { const t = T(); tone({ t, type: 'square', f: 1200, f2: 800, dur: 0.06, vol: 0.12 }); noise({ t, f: 5000, q: 2, dur: 0.08, vol: 0.12 }); },
     fanfare() {
@@ -257,15 +268,16 @@ const Sound = (() => {
     flute(t, n, len, v, sd) { tone({ t, type: 'triangle', f: freq(n), dur: len * sd * 0.92, attack: 0.03, vol: 0.1 * v, release: 0.15, vib: 6, vibDelay: 0.12, bus: musicBus, rev: 0.45 }); noise({ t, f: freq(n) * 2, q: 8, dur: 0.06, vol: 0.02 * v, bus: musicBus }); },
   };
 
+  const parse = (song) => song.tracks.map((tr) => Object.assign({}, tr, parseTrack(tr.p)));
   const music = {
-    song: null, playing: false, startT: 0, step: 0, nextT: 0, timer: 0, intensity: 0, tracks: [], listeners: [],
+    song: null, next: null, playing: false, startT: 0, step: 0, nextT: 0, timer: 0, intensity: 0, tracks: [], listeners: [],
     play(song, intensity = 0) {
       if (!ensure()) return;
       this.stop();
       this.song = song;
       this.intensity = intensity;
       this.stepDur = 60 / song.bpm / 4;
-      this.tracks = song.tracks.map((tr) => Object.assign({}, tr, parseTrack(tr.p)));
+      this.tracks = parse(song);
       this.step = 0;
       this.startT = this.nextT = T() + 0.08;
       this.playing = true;
@@ -274,7 +286,17 @@ const Sound = (() => {
     stop() {
       clearInterval(this.timer);
       this.playing = false;
-      this.song = null;
+      this.song = this.next = null;
+    },
+    /* 박자는 그대로 두고 다음 박부터 다른 반주로 갈아탄다 (마지막 후렴에서 조를 올릴 때) */
+    swap(song) { if (this.playing) this.next = parse(song); },
+    /* 곡 빠르기를 k배로 바꾼다. 박 번호는 끊기지 않고 이어진다 */
+    tempo(k) {
+      if (!this.playing) return;
+      const d = 60 / this.song.bpm / 4 / k;
+      if (Math.abs(d - this.stepDur) < 1e-4) return;
+      this.startT = this.nextT - this.step * d;
+      this.stepDur = d;
     },
     tick() {
       if (!this.playing) return;
@@ -286,6 +308,7 @@ const Sound = (() => {
         this.nextT += missed * this.stepDur;
       }
       while (this.nextT < T() + 0.12) {
+        if (this.next && this.step % 4 === 0) { this.tracks = this.next; this.next = null; }
         for (const tr of this.tracks) {
           if ((tr.min || 0) > this.intensity) continue;
           if (tr.max != null && this.intensity > tr.max) continue;
@@ -317,13 +340,14 @@ const Sound = (() => {
   };
 
   /* 노래 모드: 친 음절마다 부르는 목소리.
-     친 글자의 모음에 맞는 입 모양(포먼트)으로 부르고, ㅑ·ㅘ 같은 겹홀소리는 미끄러지듯 바뀐다. 첫소리는 짧은 바람·터짐 소리로 흉내 낸다 */
+     친 글자의 모음에 맞는 입 모양(포먼트)으로 부르고, ㅑ·ㅘ 같은 겹홀소리는 미끄러지듯 바뀐다. 첫소리는 짧은 바람·터짐 소리로 흉내 낸다
+     dur만큼 천천히 여리게 끌고, 돌려주는 end(t)를 부르면 그 자리에서 끊는다 (다음 음절이 나올 때) */
   const VOWEL = { ㅏ: [860, 1400], ㅓ: [640, 1050], ㅗ: [460, 820], ㅜ: [370, 780], ㅡ: [390, 1450], ㅣ: [310, 2600], ㅐ: [620, 2050], ㅔ: [560, 2100] };
   const GLIDE = { ㅑ: 'ㅣㅏ', ㅕ: 'ㅣㅓ', ㅛ: 'ㅣㅗ', ㅠ: 'ㅣㅜ', ㅒ: 'ㅣㅐ', ㅖ: 'ㅣㅔ', ㅘ: 'ㅗㅏ', ㅙ: 'ㅗㅐ', ㅚ: 'ㅜㅔ', ㅝ: 'ㅜㅓ', ㅞ: 'ㅜㅔ', ㅟ: 'ㅜㅣ', ㅢ: 'ㅡㅣ' };
   const HISS = { ㅅ: 5200, ㅆ: 6000, ㅈ: 4200, ㅉ: 4600, ㅊ: 4400, ㅎ: 1800, ㅋ: 2400, ㅌ: 3600, ㅍ: 1400 };
   const POP = { ㄱ: 1, ㄲ: 1, ㄷ: 1, ㄸ: 1, ㅂ: 1, ㅃ: 1 };
-  function voice(n, dur = 0.32, t, ch = '아', low = false) {
-    if (!ensure()) return;
+  function voice(n, dur = 0.32, t, ch = '아', low = false, vol = 1) {
+    if (!ensure()) return null;
     t = t || T();
     const jm = typeof Hangul !== 'undefined' && Hangul.isSyl(ch) ? Hangul.jamo(ch) : ['ㅇ', 'ㅏ'];
     const g2 = GLIDE[jm[1]], v0 = VOWEL[g2 ? g2[0] : jm[1]] || VOWEL['ㅏ'], v1 = VOWEL[g2 ? g2[1] : jm[1]] || v0;
@@ -342,8 +366,8 @@ const Sound = (() => {
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t1);
     g.gain.exponentialRampToValueAtTime(0.5, t1 + 0.025);
-    g.gain.exponentialRampToValueAtTime(0.32, t1 + 0.12);
-    g.gain.setValueAtTime(0.32, t1 + dur);
+    g.gain.exponentialRampToValueAtTime(0.32, t1 + Math.min(0.12, dur * 0.6));
+    g.gain.exponentialRampToValueAtTime(dur > 0.5 ? 0.17 : 0.3, t1 + dur);
     g.gain.exponentialRampToValueAtTime(0.0001, t1 + dur + 0.18);
     const band = (a, b, q, gain) => {
       const fl = ctx.createBiquadFilter(); fl.type = 'bandpass'; fl.Q.value = q;
@@ -355,9 +379,16 @@ const Sound = (() => {
     band(nasal ? 280 : 2900, nasal ? 280 : 2900, 4, nasal ? 0.5 : 0.22);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = nasal ? 1600 : 3000;
     const lg2 = ctx.createGain(); lg2.gain.value = 0.15; mix.connect(lp); lp.connect(lg2); lg2.connect(g);
-    g.connect(musicBus);
-    const s = ctx.createGain(); s.gain.value = 0.35; g.connect(s); s.connect(revSend);
-    [osc, osc2, lfo].forEach((o) => { o.start(t1); o.stop(t1 + dur + 0.25); });
+    const out = ctx.createGain(); out.gain.value = vol * 1.6; g.connect(out); /* 반주보다 조금 크게 들리는 크기 */
+    route(out, { bus: musicBus, rev: 0.35 });
+    const nodes = [osc, osc2, lfo], off = t1 + dur + 0.25;
+    nodes.forEach((o) => { o.start(t1); o.stop(off); });
+    return { end(at) {
+      at = Math.max(at, t1 + 0.05);
+      if (at + 0.2 >= off) return;
+      out.gain.setTargetAtTime(0, at, 0.03);
+      nodes.forEach((o) => o.stop(at + 0.2));
+    } };
   }
 
   /* 아나운서 (브라우저 음성 합성, 영어) */
