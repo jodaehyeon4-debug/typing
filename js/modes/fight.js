@@ -254,6 +254,7 @@ const Fight = (() => {
     G.P.fx('fx_' + f.fx, S.hits % 5 === 0 ? 'heavy' : 'light', hx, hy, { life: S.hits % 5 === 0 ? 0.34 : 0.2, flip: S.hits % 2 === 0 });
     if (S.hits % 5 === 0) { G.P.add({ x: p.x - 20, y: FLOOR - 60, type: 'ringx', life: 0.3, r: 6, r2: 40, col: FX[f.fx][2] }); G.hitstop(2); }
     Sound.sfx.hit(0.8);
+    if (S.hits % 6 === 1) shout(S.p1); else if (S.hits % 6 === 4) cry(p);
     G.shake(3, 0.1);
     S.dmgDone += d;
   }
@@ -327,7 +328,7 @@ const Fight = (() => {
         G.flash('#ffffff', 1, 4);
         G.shake(8, 0.3);
         Sound.sfx.superFlash();
-        Sound.announce(f.en + '!', { rate: 1.0 });
+        speak(p1, 'go', NAME);
         setAnim(p1, [{ f: F.UA, t: 99 }]);
       }
       return;
@@ -351,6 +352,7 @@ const Fight = (() => {
         G.P.fx('fx_' + f.fx, 'heavy', cpu.x - 22 + rand(-6, 6), FLOOR - mv[2] + rand(-8, 8), { life: 0.3, flip: o.n % 2 === 0 });
         G.hitstop(2); G.shake(5, 0.12);
         Sound.sfx.hit(1);
+        if (o.n === 1 || o.n === 5) speak(p1, Sound.SHOUT, { pri: 1 });
       }
       if (o.t >= 0.86) {
         S.zoom = null;
@@ -359,6 +361,7 @@ const Fight = (() => {
         G.flash(f.color, 0.7, 4);
         G.shake(6, 0.2);
         Sound.sfx.superFlash();
+        speak(p1, 'su', NAME);
       }
       return;
     }
@@ -453,6 +456,13 @@ const Fight = (() => {
     G.P.burst(S.cpu.x - 10, FLOOR - 60, { n: 14, cols: ['#ffffff', '#c8f4ff', '#6ae0ff'], max: 110 });
   }
 
+  /* ---------- 목소리 ---------- */
+  /* 내 격투가는 왼쪽, 상대는 오른쪽에서 들린다. 기합과 맞는 소리는 너무 잦지 않게 쉬어 가며 낸다 */
+  const speak = (p, line, o) => Sound.say(def(p).id, line, Object.assign({ pan: p.side ? 0.4 : -0.4 }, o));
+  const shout = (p, chance = 1) => { if (Math.random() < chance) speak(p, Sound.SHOUT, { gap: 0.7 }); };
+  const cry = (p, strong) => { if (strong || Math.random() < 0.4) speak(p, Sound.CRY, { pri: 1, gap: strong ? 0.3 : 1.2 }); };
+  const NAME = { pri: 2, vol: 1.15, echo: 0.35, duck: true }; /* 기술 이름을 외칠 때 */
+
   /* ---------- 공격 ---------- */
   /* 날아가는 기: 원소 그림 + 꼬리 */
   function drawShot(c, q, kind, dir, big) {
@@ -479,11 +489,13 @@ const Fight = (() => {
       if (lift) { toss(p, S.cpu); o.slam = true; } else strike(p, mv, 0.24, 0.09);
       p.lunge = 0.26;
       Sound.sfx.swing();
+      shout(p, keys >= 10 ? 1 : keys >= 7 ? 0.7 : 0.4);
       Play.after(lift ? TOSS[2] : 0.11, () => { if (S && S.phase === 'fight') hurt(S.cpu, d, o); });
     } else {
       /* 모은 기를 한 번 움켜쥐었다가(멈춤) 날린다 */
       setAnim(p, [{ f: F.SA, t: 0.2 }, { f: F.SB, t: 0.5 }]);
       S.banner = { t: 1.2, txt: f.special, sub: acc >= 0.99 ? '하나도 안 틀렸다! 최대 위력' : '필살기' };
+      speak(p, 'sp', NAME);
       S.hold = 0.2;
       G.flash(f.color, 0.35, 5);
       G.shake(3, 0.2);
@@ -564,6 +576,7 @@ const Fight = (() => {
     G.shake(o.heavy ? 6 : o.slam ? 5 : 3, o.heavy ? 0.3 : o.slam ? 0.22 : 0.12);
     G.hitstop(o.heavy ? 7 : 3);
     Sound.sfx.hit(o.heavy ? 2.5 : 1);
+    if (p.hp > 0) cry(p, strong || o.slam);
     G.P.num(p.x + rand(-6, 6), FLOOR - 116, Math.round(dmg * 10), strong ? { big: true, size: 24, color: isCpu ? 'gold' : 'red', vy: -40, g: 60, life: 0.8, pop: true } : { size: 12, color: isCpu ? '#fff7a8' : '#ff8a8a', vy: -40, g: 60, life: 0.7 });
     if (o.label) S.banner = { t: 1.4, txt: o.label, sub: '' };
     if (p.hp <= 0) ko(p, o.slam); else if (!isCpu) clutch();
@@ -573,6 +586,7 @@ const Fight = (() => {
     S.rage = true;
     S.cpuNext = Math.min(S.cpuNext, S.cpuClock + 1.4);
     S.banner = { t: 1.3, txt: `${def(S.cpu).name}의 마지막 힘!`, sub: '공격이 빨라져요. 카운터를 노려요', cpu: true };
+    speak(S.cpu, 'go', NAME);
     G.P.fx('fx_red', 'shock', S.cpu.x, FLOOR + 2, { life: 0.5 });
     G.P.add({ x: S.cpu.x, y: FLOOR - 56, type: 'ringx', life: 0.5, r: 8, r2: 90, col: '#ff4a4a' });
     Sound.sfx.charge();
@@ -611,6 +625,7 @@ const Fight = (() => {
       setAnim(c, [{ f: F.SB, t: 0.5 }]);
       Sound.sfx.special();
       S.banner = { t: 1.0, txt: f.special, sub: f.name, cpu: true };
+      speak(c, 'sp', NAME);
       G.P.add({
         type: 'fn', x: c.x - 40, y: FLOOR - 62, vx: -360, vy: 0, life: 0.9, fn: (cx, q) => {
           if (q.x <= S.p1.x + 30 && !q.done) { q.done = true; q.life = q.t + 0.01; blast(f.fx, S.p1.x + 20, FLOOR - 62); hurt(S.p1, cpuDmg() * 1.8, { heavy: true }); return; }
@@ -623,6 +638,7 @@ const Fight = (() => {
       if (lift) toss(c, S.p1); else strike(c, mv, 0.22, 0.08);
       c.lunge = 0.26;
       Sound.sfx.swing();
+      shout(c, 0.6);
       Play.after(lift ? TOSS[2] : 0.11, () => { if (S && S.phase === 'fight' && !S.freeze) hurt(S.p1, cpuDmg() * rand(0.85, 1.15), { y: mv[2], slam: lift }); });
     }
     S.cpuNext = S.cpuClock + cpuGap();
@@ -661,7 +677,7 @@ const Fight = (() => {
     Typer.lock(true);
     setTarget('word');
     Typer.lock(true);
-    Sound.announce(S.round >= 3 ? 'Final round' : `Round ${S.round}`);
+    Sound.announce(S.round >= 3 ? 'rf' : 'r' + S.round, 0.3);
   }
   function ko(p, slam) {
     if (S.phase !== 'fight') return;
@@ -677,7 +693,8 @@ const Fight = (() => {
     G.shake(8, 0.8);
     S.cheer = 0; cheer(4, 0.1);
     Sound.sfx.ko();
-    Sound.announce('K.O.', { rate: 0.8 });
+    speak(p, 'ko', { pri: 3, vol: 1.2, echo: 0.6 });
+    Sound.announce('ko', 0.5);
     setAnim(p, [...(slam ? [] : [{ f: F.HEAVY, t: 0.5 }]), { f: F.DOWN, t: 99 }]);
     p.push = slam ? 10 : 40;
     S.cpuAtk = null;
@@ -689,7 +706,7 @@ const Fight = (() => {
     S.cut = null; S.banner = null;
     S.loser = S.p1.hp > S.cpu.hp ? S.cpu : S.cpu.hp > S.p1.hp ? S.p1 : null;
     S.timeover = true;
-    Sound.announce('Time over');
+    Sound.announce('time');
     if (S.loser) setAnim(S.loser, [{ f: F.HIT, t: 99 }]);
   }
   function roundEnd() {
@@ -700,8 +717,8 @@ const Fight = (() => {
       w.wins++;
       cheer(3);
       setAnim(w, [{ f: F.WIN, t: 1.3 }, { f: F.POSE, t: 99 }]);
-      if (w === S.p1) { S.perfect = S.p1.hp >= 99.5; Sound.announce(S.perfect ? 'Perfect!' : 'You win'); if (S.perfect) Sound.sfx.fanfare(); else Sound.sfx.cheer(1, 0.14); }
-      else { Sound.announce('You lose'); }
+      if (w === S.p1) { S.perfect = S.p1.hp >= 99.5; Sound.announce(S.perfect ? 'perfect' : 'win'); if (S.perfect) Sound.sfx.fanfare(); else Sound.sfx.cheer(1, 0.14); }
+      else Sound.announce('lose');
     }
   }
   function afterRound() {
@@ -716,6 +733,7 @@ const Fight = (() => {
     const win = S.p1.wins > S.cpu.wins;
     if (win) { Sound.music.play(SONGS.victory, 0); } else Sound.sfx.lose();
     S.matchWin = win;
+    Play.after(0.7, () => { if (S) speak(win ? S.p1 : S.cpu, win ? 'win' : 'cheer', { duck: true }); });
     /* 연승은 이 기기에만 적어 둔다 */
     S.streak = win ? (LS.get(streakKey(), 0) || 0) + 1 : 0;
     LS.set(streakKey(), S.streak);
@@ -936,7 +954,8 @@ const Fight = (() => {
   function confirm() {
     if (S.phase !== 'select') return;
     Sound.sfx.select();
-    Sound.announce(FIGHTERS[S.pick].en);
+    Sound.announce(S.pick);
+    Sound.say(S.pick, 'in', { at: 0.75, pan: -0.3, echo: 0.3 });
     const others = FIGHTER_IDS.filter((x) => x !== S.pick);
     S.cpuPick = pick(others);
     S.stageId = FIGHTERS[S.cpuPick].stage;
@@ -1221,6 +1240,7 @@ const Fight = (() => {
     init(o) {
       S = { phase: 'select', t: 0, phaseT: 0, pick: 'hanbit', pickT: 1, lvI: clamp(Settings.get('fightLv') ?? 3, 0, 3), best: 0, queue: [], chargeV: 0, hit: [], cpuPick: null, st: null, wrongT: 0, banner: null, hits: 0, hitT: 0 };
       S.opts = o;
+      Sound.loadVoice('ann', ...FIGHTER_IDS);
       if (o.retry && o.last) { Object.assign(S, o.last); Play.after(0, () => { if (S && S.phase === 'select') confirm(); }); }
       /* 다른 모드에서 세운 기록까지 보고 알맞은 상대를 추천한다 */
       const cur = S;
@@ -1307,7 +1327,7 @@ const Fight = (() => {
         if (S.cut.t <= 0) { S.cut = null; if (S.phase === 'fight' && S.kind === 'super') startSuperTyping(); }
       }
       if (S.phase === 'round') {
-        if (S.phaseT > 2.0) { S.phase = 'fight'; Typer.lock(false); Typer.focus(); Sound.sfx.go(); Sound.announce('Fight!'); }
+        if (S.phaseT > 2.0) { S.phase = 'fight'; Typer.lock(false); Typer.focus(); Sound.sfx.go(); Sound.announce('fight'); }
         return;
       }
       if (S.phase === 'ko') {

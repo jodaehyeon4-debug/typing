@@ -20,7 +20,7 @@ const FX = {
 };
 const FIGHTERS = {
   hanbit: {
-    id: 'hanbit', name: '한빛', en: 'HANBIT', style: '태권도', color: '#4aa8ff', fx: 'wind', stage: 'rooftop', portrait: 0,
+    id: 'hanbit', name: '한빛', style: '태권도', color: '#4aa8ff', fx: 'wind', stage: 'rooftop', portrait: 0,
     meta: { cw: 182, ch: 120, ay: 119 }, stats: { 힘: 3, 속도: 4, 기술: 4 }, chain: 3, dmg: 1.065, sp: 1, pow: 1.0,
     combo: [[F.PA, F.PB, 76], [F.PA, F.X, 30], [F.KA, F.X + 2, 72], [F.PA, F.X + 1, 60], [F.X + 3, F.X + 4, 102], [F.KA, F.KB, 88], [F.X + 5, F.X + 6, 100]],
     fin: { s: [F.X + 3, F.X + 4, 100, 0], l: [F.X + 5, F.X + 6, 100, 0], b: [F.X + 5, F.X + 7, 68, 16] }, spin: F.X + 3,
@@ -30,7 +30,7 @@ const FIGHTERS = {
     win: '바람은 손끝에서 시작돼. 좋은 승부였어!', cheer: '한 판 더 할래? 이번에는 네가 이길 것 같아.',
   },
   seori: {
-    id: 'seori', name: '서리', en: 'SEORI', style: '부채 무예', color: '#6ae0ff', fx: 'ice', stage: 'hanok', portrait: 1,
+    id: 'seori', name: '서리', style: '부채 무예', color: '#6ae0ff', fx: 'ice', stage: 'hanok', portrait: 1,
     meta: { cw: 156, ch: 113, ay: 112 }, stats: { 힘: 2, 속도: 3, 기술: 5 }, chain: 3, dmg: 0.93, sp: 1, pow: 1.25,
     combo: [[F.PA, F.X, 76], [F.X + 5, F.X + 1, 28], [F.X + 5, F.X + 2, 100], [F.KA, F.KB, 90], [F.PA, F.PB, 78], [F.X + 3, F.X + 4, 70]],
     fin: { s: [F.X + 3, F.X + 4, 72, 0], l: [F.X + 5, F.X + 6, 96, 18], b: [F.X + 5, F.X + 7, 66, 18] }, spin: F.X + 3,
@@ -40,7 +40,7 @@ const FIGHTERS = {
     win: '차분한 손이 가장 빠른 손이야.', cheer: '조금만 더 차분하게. 곧 나를 따라잡겠는걸?',
   },
   musoe: {
-    id: 'musoe', name: '무쇠', en: 'MUSOE', style: '씨름', color: '#ff8a3d', fx: 'rock', stage: 'market', portrait: 2,
+    id: 'musoe', name: '무쇠', style: '씨름', color: '#ff8a3d', fx: 'rock', stage: 'market', portrait: 2,
     meta: { cw: 166, ch: 125, ay: 117 }, stats: { 힘: 5, 속도: 2, 기술: 3 }, chain: 4, dmg: 1.01, sp: 1.6, pow: 0.9,
     combo: [[F.PA, F.X, 74], [F.X + 5, F.X + 1, 52], [F.PA, F.PB, 84], [F.PA, F.X + 2, 76], [F.KA, F.KB, 88], [F.X + 3, F.X + 4, 46]],
     fin: { s: [F.X + 3, F.X + 4, 48, 0], l: [F.X + 5, F.X + 6, 40, 0, 'lift'], b: [F.X + 3, F.X + 7, 44, 24] },
@@ -50,7 +50,7 @@ const FIGHTERS = {
     win: '허허, 낱말 하나하나가 천 근이구먼!', cheer: '어깨에 힘을 빼고 치게나. 그러면 더 세진다네!',
   },
   beongae: {
-    id: 'beongae', name: '번개', en: 'BEONGAE', style: '복싱', color: '#ffe14a', fx: 'elec', stage: 'market', portrait: 3,
+    id: 'beongae', name: '번개', style: '복싱', color: '#ffe14a', fx: 'elec', stage: 'market', portrait: 3,
     meta: { cw: 152, ch: 121, ay: 120 }, stats: { 힘: 3, 속도: 5, 기술: 2 }, chain: 2, dmg: 1.05, sp: 0.87, pow: 1.0,
     combo: [[F.PA, F.X, 84], [F.PA, F.PB, 83], [F.X + 3, F.X + 1, 50], [F.X + 5, F.X + 2, 84], [F.PA, F.X, 84], [F.X + 3, F.X + 4, 100]],
     fin: { s: [F.X + 3, F.X + 4, 100, 0], l: [F.X + 3, F.X + 6, 104, 20], b: [F.X + 5, F.X + 7, 78, 14] },

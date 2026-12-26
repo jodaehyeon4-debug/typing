@@ -383,7 +383,7 @@ const App = (() => {
       <label class="rng">효과음 <input type="range" min="0" max="1" step="0.05" data-k="sfx" value="${s.sfx}"></label>
       <label class="tog"><input type="checkbox" data-k="shake" ${s.shake ? 'checked' : ''}> 화면 흔들림</label>
       <label class="tog"><input type="checkbox" data-k="flash" ${s.flash ? 'checked' : ''}> 번쩍이는 효과</label>
-      <label class="tog"><input type="checkbox" data-k="voice" ${s.voice ? 'checked' : ''}> 격투 아나운서 목소리</label>
+      <label class="tog"><input type="checkbox" data-k="voice" ${s.voice ? 'checked' : ''}> 심판, 격투가, 보스 목소리</label>
       <label class="tog"><input type="checkbox" data-k="big" ${s.big ? 'checked' : ''}> 타자 글씨 크게</label>
       <label class="tog"><input type="checkbox" data-k="kbd" ${s.kbd !== false ? 'checked' : ''}> 글쇠 도우미 (다음에 누를 글쇠와 손가락을 알려 줘요)</label>
       <p class="set-help">번쩍임이 불편하면 '번쩍이는 효과'를 끄세요. 설정은 이 컴퓨터에 저장돼요.</p>

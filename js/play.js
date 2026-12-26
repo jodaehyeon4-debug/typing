@@ -73,6 +73,7 @@ const Play = (() => {
     cancelAnimationFrame(raf);
     Typer.stop();
     Sound.music.stop();
+    Sound.hush();
     if (mode && mode.destroy) mode.destroy();
     mode = null;
     Coach.detach();

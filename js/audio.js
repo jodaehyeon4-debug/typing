@@ -1,7 +1,7 @@
-/* 소리: 효과음과 배경음악을 모두 코드로 합성한다 (외부 음원 없음, 전부 새로 지은 곡) */
+/* 소리: 효과음과 배경음악은 모두 코드로 합성한다 (전부 새로 지은 곡). 심판, 격투가, 보스의 목소리만 녹음 파일을 쓴다 */
 'use strict';
 const Sound = (() => {
-  let ctx = null, master, sfxBus, musicBus, sfxRev, musicRev, rev, noiseBuf, sfxDist, musicDist;
+  let ctx = null, master, sfxBus, musicBus, duck, sfxRev, musicRev, rev, noiseBuf, sfxDist, musicDist;
   const NOTE = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11 };
   const midi = (n) => {
     if (typeof n === 'number') return n;
@@ -21,7 +21,8 @@ const Sound = (() => {
       comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
       master.connect(comp); comp.connect(ctx.destination);
       sfxBus = ctx.createGain(); sfxBus.connect(master);
-      musicBus = ctx.createGain(); musicBus.connect(master);
+      duck = ctx.createGain(); duck.connect(master); /* 중요한 말이 나오는 동안 음악을 잠깐 낮추는 자리 */
+      musicBus = ctx.createGain(); musicBus.connect(duck);
       rev = ctx.createConvolver();
       const len = ctx.sampleRate * 1.8, ir = ctx.createBuffer(2, len, ctx.sampleRate);
       for (let c = 0; c < 2; c++) {
@@ -391,25 +392,48 @@ const Sound = (() => {
     } };
   }
 
-  /* 아나운서 (브라우저 음성 합성, 영어) */
-  let voices = [];
-  function loadVoices() { try { voices = speechSynthesis.getVoices(); } catch (e) { voices = []; } }
-  if (typeof speechSynthesis !== 'undefined') { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
-  function announce(text, o = {}) {
-    if (!Settings.get('voice') && Settings.get('voice') !== undefined) return;
-    if (typeof speechSynthesis === 'undefined') return;
-    try {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      const v = voices.find((x) => /en-(US|GB)/.test(x.lang) && /male|David|Guy|Daniel|Mark/i.test(x.name)) || voices.find((x) => /^en/.test(x.lang));
-      if (v) u.voice = v;
-      u.lang = v ? v.lang : 'en-US';
-      u.rate = o.rate || 0.92; u.pitch = o.pitch || 0.55; u.volume = Math.min(1, Settings.get('sfx') * 1.1);
-      speechSynthesis.speak(u);
-    } catch (e) { /* 음성 없음 */ }
+  /* ===== 목소리: 심판, 격투가, 보스 (녹음은 assets/voice, 위치표는 js/data/voice.js) ===== */
+  const vox = {}, last = {}, talk = {};
+  /* 묶음을 뒤에서 미리 받아 둔다. 못 받으면 목소리 없이 그대로 하고, 다음에 들어올 때 다시 받는다 */
+  function loadVoice(...who) {
+    if (!Settings.get('voice')) return;
+    for (const g of who) {
+      if (vox[g] || !VOICES[g] || !ensure()) continue;
+      vox[g] = {};
+      fetch(`assets/voice/${g}.mp3`)
+        .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then((a) => ctx.decodeAudioData(a))
+        .then((buf) => { vox[g].buf = buf; })
+        .catch(() => { delete vox[g]; });
+    }
+  }
+  /* 한마디 한다. line이 여럿이면 바로 앞에 안 한 것 가운데 하나를 고른다.
+     한 사람은 한 번에 한마디만: 더 중요한 말(pri)을 하는 중이면 건너뛰고, 아니면 앞말을 끊는다.
+     at 몇 초 뒤에, gap 비슷하게 중요한 앞말이 끝나고 이만큼은 쉬기, duck 음악을 잠깐 낮추기 */
+  function say(who, line, { at = 0, gap = 0, pri = 0, vol = 1, pan = 0, echo = 0.18, duck: low = false } = {}) {
+    if (!Settings.get('voice') || !Settings.get('sfx') || !vox[who] || !vox[who].buf || !ensure()) return;
+    if (Array.isArray(line)) line = pick(line.filter((x) => x !== last[who]));
+    const [from, len] = VOICES[who][line], t = T() + at, was = talk[who];
+    if (was && was.pri >= pri && t < was.end + gap && (gap || was.pri > pri)) return;
+    if (was && t < was.end) { was.out.gain.setTargetAtTime(0, t, 0.012); was.src.stop(t + 0.08); }
+    const src = ctx.createBufferSource(), out = ctx.createGain(), side = ctx.createStereoPanner();
+    src.buffer = vox[who].buf; out.gain.value = vol * 1.5; side.pan.value = pan;
+    src.connect(out); out.connect(side);
+    route(side, { rev: echo });
+    src.start(t, from, len + 0.04);
+    if (low) { duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(0.5, t, 0.03); duck.gain.setTargetAtTime(1, t + len, 0.2); }
+    last[who] = line;
+    talk[who] = { src, out, pri, end: t + len };
+  }
+  const SHOUT = ['a1', 'a2', 'a3', 'a4'], CRY = ['h1', 'h2'];
+  /* 심판은 가운데에서 크게 울린다 */
+  const announce = (line, at) => say('ann', line, { at, pri: 9, vol: 1.15, echo: 0.5, duck: true });
+  function hush() {
+    for (const k in talk) { talk[k].src.stop(); delete talk[k]; }
+    if (duck) { duck.gain.cancelScheduledValues(0); duck.gain.value = 1; }
   }
 
-  return { ensure, applyVolume, tone, noise, sfx, music, voice, announce, freq, midi, get ctx() { return ctx; }, now: T };
+  return { ensure, applyVolume, tone, noise, sfx, music, voice, loadVoice, say, announce, hush, SHOUT, CRY, freq, midi, get ctx() { return ctx; }, now: T };
 })();
 
 /* ===== 새로 지은 배경음악들 ===== */
