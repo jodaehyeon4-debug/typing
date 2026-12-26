@@ -199,6 +199,7 @@ const Play = (() => {
         <button class="btn btn-ghost" data-r="quit">모드 고르기 <kbd>Esc</kbd></button>
       </div></div>`;
     ov.hidden = false;
+    Sound.announce({ S: 'g_s', A: 'g_a', B: 'g_b' }[r.grade] || 'g_c', 0.4);
     ov.onclick = (e) => {
       const b = e.target.closest('[data-r]');
       if (!b) return;
@@ -235,7 +236,7 @@ const Play = (() => {
       if (out.counted && mode) Coach.top5().catch(() => {});
       if (out.error) msg = '인터넷 연결이 불안정해 기록을 저장하지 못했어요.';
       saveEl.textContent = msg;
-      if (out.newBest.all) saveEl.classList.add('new');
+      if (out.newBest.all) { saveEl.classList.add('new'); Sound.announce('rec', 1.2); }
       const got = await Store.award({ mode: mid, tier: r.tier, kpm, acc, keys: r.keys || 0, a: r.ach || {}, ok: !!out.counted });
       const qd = got.quest;
       if (qd && qd.done.length && ov.contains(saveEl)) {

@@ -394,7 +394,7 @@ const Sound = (() => {
 
   /* ===== 목소리: 심판, 격투가, 보스 (녹음은 assets/voice, 위치표는 js/data/voice.js) ===== */
   const vox = {}, last = {}, talk = {};
-  /* 묶음을 뒤에서 미리 받아 둔다. 못 받으면 목소리 없이 그대로 하고, 다음에 들어올 때 다시 받는다 */
+  /* 묶음을 뒤에서 미리 받아 둔다. 못 받으면 목소리 없이 그대로 하고, 30초 뒤부터 다시 받아 본다 */
   function loadVoice(...who) {
     if (!Settings.get('voice')) return;
     for (const g of who) {
@@ -404,7 +404,7 @@ const Sound = (() => {
         .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
         .then((a) => ctx.decodeAudioData(a))
         .then((buf) => { vox[g].buf = buf; })
-        .catch(() => { delete vox[g]; });
+        .catch(() => { setTimeout(() => { delete vox[g]; }, 30000); });
     }
   }
   /* 한마디 한다. line이 여럿이면 바로 앞에 안 한 것 가운데 하나를 고른다.
