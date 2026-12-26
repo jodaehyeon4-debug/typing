@@ -121,21 +121,22 @@ const Raid = (() => {
     if (!S || S !== cur) return;
     S.week = r;
     S.boss = r.boss;
+    Sound.loadVoice('ann', S.boss);
   }
 
   function start() {
     if (!S || !S.boss || S.phase !== 'select') return;
-    Sound.ensure();
+    Sound.loadVoice(S.fighter);
     Sound.sfx.select();
     if (S.opts) S.opts.last = { fighter: S.fighter, text: S.text };
     layoutLines();
-    S.rewrapped = false;
+    S.rewrapped = S.called = false;
     S.doneChars = 0;
     S.li = 0;
     S.phase = 'intro';
     S.phaseT = 0;
     S.stats = new Stats();
-    S.x = -40; S.tx = PX; S.hop = 0; S.hopT = 0; S.brace = 0; S.cock = 0; S.trail = []; S.crits = 0; S.gold = null; S.say = null; S.numT = 0;
+    S.x = -40; S.tx = PX; S.hop = 0; S.hopT = 0; S.brace = 0; S.cock = 0; S.trail = []; S.crits = 0; S.pures = 0; S.gold = null; S.say = null; S.numT = 0;
     fillHp();
     S.php = 100; S.shownPhp = 100;
     S.dmg = 0;
@@ -153,7 +154,7 @@ const Raid = (() => {
     renderPanel();
     G.fit();
     Coach.refresh();
-    say('start');
+    Sound.announce(S.boss);
   }
   /* 보스 체력: 글 길이만큼. 천천히 치는 학생은 LONGEST분쯤에 끝나게 줄인다. 기록이 없는 학생은 첫 줄을 쳐 본 뒤에 맞춘다 */
   const hpFor = (kpm, keys = S.totalKeys) => Math.round(Math.min(keys * HP_PER_KEY, Math.max(4500, kpm * LONGEST * DMG_PER_KEY)));
@@ -165,7 +166,11 @@ const Raid = (() => {
   function say(k) {
     if (S.say && S.say.t > 1.4 && k === 'miss') return;
     S.say = { txt: bossDef().say[k], t: 2.6, a: 0 };
+    const low = k === 'miss', at = k[0] === 'p' ? 0.8 : 0; /* 화났을 때(p1·p2)는 울부짖고 나서 말한다 */
+    Sound.say(S.boss, k, { at, pan: 0.3, vol: 1.7, echo: 0.4, duck: true, pri: low ? 0 : 1, gap: low ? 6 : 0 });
   }
+  /* 격투가의 목소리 (왼쪽에서) */
+  const speak = (line, o) => Sound.say(S.fighter, line, Object.assign({ pan: -0.4 }, o));
   /* 줄마다 금색 낱말 하나: 두 글자 이상인 낱말 가운데 고르되, 줄의 첫 낱말은 되도록 피한다(미리 보고 준비할 수 있게) */
   function pickGold(line) {
     const list = [];
@@ -266,6 +271,7 @@ const Raid = (() => {
     G.P.num(hx - 8, Math.max(hy - 56, 64), '급소!', { big: true, size: 24, color: 'gold', vy: -8, g: 0, life: 0.8, pop: true });
     G.shake(5, 0.22); G.hitstop(4);
     Sound.sfx.hit(1.8); Sound.sfx.coin();
+    speak(Sound.SHOUT, { gap: 0.4 });
     if (S.crits % 4 === 1) say('crit');
     damage(keys * 26 * perk('crit'), hx + 6, Math.max(hy - 14, 94), { big: true });
   }
@@ -316,6 +322,7 @@ const Raid = (() => {
     const kind = fighter().fx, fx = FX[kind];
     S.anim = { f: F.SA, t: 0.18, then: { f: F.SB, t: 0.35 } };
     Sound.sfx.special();
+    if (pure && S.pures++ % 3 === 0) speak('sp', { pri: 2, vol: 1.15, echo: 0.35 }); else speak(Sound.SHOUT);
     const x0 = S.x + 34, x1 = BX - 48;
     G.P.fx(fxs(), 'shock', S.x, FLOOR + 1, { life: 0.4 });
     G.P.add({
@@ -383,6 +390,7 @@ const Raid = (() => {
     /* 막아 낸 힘으로 달려들어, 닿는 순간에 터진다 */
     const mv = fighter().fin.b, d = 120 + S.enrage * 60;
     S.tx = NEAR; strike(mv, 0.4, 0.16);
+    speak(Sound.SHOUT, { pri: 1 });
     S.banner = { t: 1.3, txt: bySpecial ? '문장 강타로 공격을 끊었다! 약점 시간!' : '막고 반격! 약점 시간!', col: 'blue' };
     say('guard');
     Play.after(0.24, () => {
@@ -440,7 +448,7 @@ const Raid = (() => {
     G.P.fx(bossFx(), 'heavy', S.x + 4, FLOOR - 58, { life: 0.4 });
     G.P.num(S.x, FLOOR - 120, '-' + d, { big: true, size: 24, color: 'red', vy: -30, g: 40, life: 0.9, pop: true });
     say('hit');
-    if (S.php <= 0) playerDown();
+    if (S.php <= 0) playerDown(); else speak(Sound.CRY, { pri: 2 });
   }
 
   function bossDown() {
@@ -461,6 +469,7 @@ const Raid = (() => {
     say('down');
     for (let i = 0; i < 7; i++) Play.after(i * 0.15, () => { if (S) { G.P.fx(i % 2 ? bossFx() : fxs(), 'heavy', BX - 10 + rand(-60, 40), FLOOR - 60 + rand(-50, 30), { life: 0.36 }); Sound.sfx.hit(1.2); } });
     Play.after(0.9, () => { if (S) Sound.sfx.fanfare(); });
+    Play.after(1.2, () => { if (S) speak('win', { duck: true }); });
   }
   function playerDown() {
     S.phase = 'lose';
@@ -468,6 +477,7 @@ const Raid = (() => {
     Typer.stop();
     Sound.music.stop();
     Sound.sfx.lose();
+    speak('ko', { pri: 3, vol: 1.2, echo: 0.6 });
     S.banner = null;
     S.anim = { f: F.HEAVY, t: 0.5, then: { f: F.DOWN, t: 99 } };
     S.banim = { f: 5, t: 99 };
@@ -481,6 +491,7 @@ const Raid = (() => {
     S.atk = { st: 'wait', t: 0, next: 999 };
     S.banner = { t: 1.2, txt: '글을 다 쳤다! 마지막 일격!', col: 'gold' };
     Sound.sfx.swing();
+    speak('su', { pri: 2, vol: 1.15, echo: 0.35 });
     Play.after(0.32, () => {
       if (!S || S.phase !== 'fight') return;
       G.P.fx('elem', fighter().fx, BX - 44, fighter().fx === 'rock' ? FLOOR : FLOOR - 66, { life: 0.5 });
@@ -820,7 +831,8 @@ const Raid = (() => {
           const b = lineBox();
           if (`${Math.round(b.w)}/${b.px}` !== S.box) { layoutLines(); fillHp(); setLine(); Typer.lock(true); renderPanel(); G.fit(); }
         }
-        if (S.phaseT > 2.2) { S.phase = 'fight'; Typer.lock(false); Typer.focus(); Sound.sfx.go(); }
+        if (S.phaseT > 1.45 && !S.called) { S.called = true; Sound.announce('fight'); }
+        if (S.phaseT > 2.2) { S.phase = 'fight'; Typer.lock(false); Typer.focus(); Sound.sfx.go(); say('start'); }
         return;
       }
       if (S.phase === 'win' || S.phase === 'lose' || S.phase === 'timeup') {
