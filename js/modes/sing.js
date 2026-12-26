@@ -21,6 +21,8 @@ const Sing = (() => {
   const songMin = () => songLines().reduce((a, l) => a + Hangul.keysOf(l.text), 0) / SING_LEVELS[S.level].kpm;
   function pose(c, id, f, x, y, o) { G.frame(c, G.sheets[f < 8 ? id : id + '_b'], f % 8, x, y, o); }
   function setPose(f, t, next) { S.pose = { f, t, next }; }
+  /* 노랫말을 소리 나는 대로 적은 줄 (꽃이 → 꼬치). 글자 수는 노랫말과 같다 */
+  const spoken = (song, part, k) => SING_VOICE.songs[song.id].say[part][k];
 
   /* ---------- 고르기 ---------- */
   /* 이 노래의 소절이 모두 한 줄에 들어가는 글씨 크기. 두 줄로 꺾이면 칸이 커져서 치는 도중에 무대가 줄었다 늘었다 한다 */
@@ -79,6 +81,7 @@ const Sing = (() => {
     if (S.opts) S.opts.last = { singer: S.singer, song: S.song, level: S.level };
     Settings.set('singLv', S.level);
     const song = SING_SONGS[S.song];
+    Sound.loadSinger(song.id, S.singer);
     S.phase = 'intro';
     S.phaseT = 0;
     S.li = 0;
@@ -109,8 +112,10 @@ const Sing = (() => {
   function demo(wait) {
     const at = (S.demoAt = S.t + wait);
     S.demo = S.sung = null;
-    Play.after(wait, () => {
+    Sound.loadSinger(SING_SONGS[S.song].id, S.singer);
+    Play.after(wait, function go() {
       if (!S || S.phase !== 'select' || S.demoAt !== at) return;
+      if (Sound.waiting() && S.t < at + 1.5) { Play.after(0.1, go); return; } /* 가수의 녹음이 오는 중이면 조금 기다린다 */
       S.demo = Melody.preview(SING_SONGS[S.song]);
       Sound.music.play(S.demo.song, 1);
     });
@@ -119,7 +124,8 @@ const Sing = (() => {
     if (!S || S.phase !== 'select' || !S.demo) return;
     const e = S.demo.ev[st % S.demo.len];
     if (!e) return;
-    Sound.voice(e.n, e.len * Sound.music.stepDur * 0.9, at, e.ch, S.singer === 'doyun', 0.8);
+    const song = SING_SONGS[S.song], say = spoken(song, song.names ? 's1' : 'ch', e.li);
+    Sound.voice(e.n, e.len * Sound.music.stepDur * 0.9, at, say[e.ci], S.singer === 'doyun', 0.8, song.style, /[가-힣]/.test(say[e.ci - 1] || ''));
     /* 소리가 실제로 나는 때에 맞춰 글자와 입을 움직인다 */
     Play.after(Math.max(0, at - Sound.now()), () => {
       if (!S || S.phase !== 'select' || !S.demo) return;
@@ -154,15 +160,14 @@ const Sing = (() => {
   /* 반주에 악기를 더하는 정도: 후렴과 달아오른 관객이 한 단계씩, 피버는 모두 */
   function mood() { Sound.music.intensity = S.fever ? 2 : Math.min(2, (S.part === 'ch' ? 1 : 0) + (S.crowd >= 70 ? 1 : 0)); }
   /* 후렴 한 줄이 끝나면 관객이 한목소리로 외친다 (응원 판에도 뜬다) */
-  function chant(txt) {
+  function chant(txt, say) {
     if (!txt) return;
     const m = Sound.music, step = m.playing ? m.stepDur : 0.14, n = S.notes[S.notes.length - 1].n;
     let t = m.playing ? m.nextGrid(2) : Sound.now();
     S.say = { txt, t: 0 };
-    for (const ch of txt) {
+    for (const ch of say) {
       if (!Hangul.isSyl(ch)) continue;
-      Sound.voice(n, step * 1.5, t, ch, true, 0.4);
-      Sound.voice(n, step * 1.5, t + 0.018, ch, false, 0.25);
+      Sound.chant(n, step * 1.8, t, ch, S.singer === 'doyun');
       t += step * 2;
     }
   }
@@ -171,7 +176,7 @@ const Sing = (() => {
     const song = SING_SONGS[S.song], l = songLines()[S.li];
     if (!l) return;
     const line = l.text, notes = Melody.line(song, l);
-    S.notes = notes;
+    S.notes = notes; S.sayAs = spoken(song, l.part, l.k);
     if (S.phase === 'sing' && l.k === 0) enterPart(l);
     S.sylOf = [];
     let k = 0;
@@ -272,10 +277,10 @@ const Sing = (() => {
     const m = Sound.music, q = S.notes[si], last = si === S.notes.length - 1;
     const t = m.playing ? m.nextGrid(1) : Sound.now(), chord = chordAt(t);
     const note = q.head ? Melody.fit(q.n, chord) : q.n;
-    const song = SING_SONGS[S.song], hold = last ? HOLD[song.style] * 1.4 + 0.1 : HOLD[song.style];
-    hush(t);
-    S.vox = [Sound.voice(note, hold, t, ch, S.singer === 'doyun')];
-    if (S.part === 'ch' && song.style !== 'hiphop') S.vox.push(Sound.voice(q.head ? Melody.fit(q.h, chord) : q.h, hold, t, ch, S.singer === 'doyun', 0.4));
+    const song = SING_SONGS[S.song], hold = last ? HOLD[song.style] * 1.4 + 0.1 : HOLD[song.style], say = S.sayAs[i], low = S.singer === 'doyun';
+    hush(t - Sound.lead(say, !q.head));
+    S.vox = [Sound.voice(note, hold, t, say, low, 1, song.style, !q.head)];
+    if (S.part === 'ch' && song.style !== 'hiphop') S.vox.push(Sound.voice(q.head ? Melody.fit(q.h, chord) : q.h, hold, t, say, low, 0.4, song.style, !q.head));
     const high = note >= S.hi - 2;
     setPose(high ? (S.syl % 2 ? 15 : 3) : SINGP[song.style][S.syl % 4], high ? 0.42 : 0.3);
     /* 음표가 마이크에서 노래 막대의 제자리로 날아가 꽂힌다 */
@@ -317,7 +322,7 @@ const Sing = (() => {
     shout(word, { color: perfect ? 'gold' : S.lineErr === 0 ? 'pink' : 'white', life: 1 });
     if (S.lineErr === 0) { Sound.crowd(perfect ? 'wow' : 'ooh', 0.4); crowd(perfect ? 6 : 3); }
     if (perfect && done.part === 'ch') pyro();
-    chant(done.call);
+    chant(done.call, spoken(SING_SONGS[S.song], 'call', done.k));
     /* 한 바퀴 돌고 포즈 */
     setPose(12, 0.17, { f: ENDP[S.li % ENDP.length], t: 0.9 });
     for (let i = 0; i < (perfect ? 24 : 8); i++) confetti();
@@ -591,6 +596,7 @@ const Sing = (() => {
     S.singer = ids[(ids.indexOf(S.singer) + d + ids.length) % ids.length];
     Sound.sfx.move();
     S.pose = null;
+    demo(0.35);
   }
 
   /* 로비 카드 미리보기 */

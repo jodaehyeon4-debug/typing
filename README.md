@@ -39,10 +39,11 @@ js/modes/*.js       네 가지 모드
 js/data/texts.js    글 소재 (낱말 680개·사자성어와 뜻·속담·교과 연계 글·옛글)
 js/data/songs.js    노래 무대의 노랫말·가락과 배경음악 반주
 js/data/voice.js    목소리 파일 안에서 한마디마다의 위치
+js/data/singvoice.js 가수 목소리 파일 안에서 음절마다의 위치와, 노랫말을 소리 나는 대로 적은 것
 js/data/roster.js   캐릭터·보스·무대 정보
 js/data/titles.js   모으는 칭호 53개
 js/data/quests.js   오늘의 도전
-assets/             도트 그림 (캐릭터 시트·무대·초상화)과 목소리와 구경꾼 함성 (assets/voice, Supertonic 3으로 만든 합성 음성)
+assets/             도트 그림 (캐릭터 시트·무대·초상화)과 목소리와 구경꾼 함성 (assets/voice), 노래 모드의 가수 목소리 (assets/sing/voice). 목소리는 모두 Supertonic 3으로 만든 합성 음성
 fonts/              갈무리 도트 글꼴 (SIL OFL)
 ```
 
