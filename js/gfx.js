@@ -130,7 +130,7 @@ const G = (() => {
   function textCanvas(str, o = {}) {
     const font = o.font || 'Galmuri11';
     const size = o.size || 12;
-    const weight = o.bold ? 'bold ' : '';
+    const weight = (o.bold == null ? font === 'Galmuri11' && size <= 12 : o.bold) ? 'bold ' : ''; /* 작은 글씨는 굵게 찍어야 그림 위에서 읽힌다 */
     const color = o.color || '#fff';
     const outline = o.outline === undefined ? '#10101a' : o.outline;
     const ow = o.ow == null ? 1 : o.ow;
@@ -313,6 +313,67 @@ const G = (() => {
       c.fillRect(Math.round(cx - w), Math.round(cy + y), w * 2 + 1, 1);
     }
   }
+  /* 표시창: 까만 속을 쇠테가 두른다. (x, y, w, h)는 속의 자리이고 테는 바깥으로 3칸 나간다 */
+  const RIM = { brass: ['#fff0b8', '#c8963a', '#6e4310'], steel: ['#e6e2ea', '#8b8691', '#3d3844'] };
+  const panes = new Map();
+  function pane(c, x, y, w, h, o = {}) {
+    const key = [w, h, o.bg, o.rim].join();
+    let f = panes.get(key);
+    if (!f) {
+      const r = RIM[o.rim || 'brass'], O = '#0c0a0f', W = w + 6, H = h + 6;
+      f = document.createElement('canvas'); f.width = W; f.height = H;
+      const q = f.getContext('2d'), R = (a, b, n, m, col) => { q.fillStyle = col; q.fillRect(a, b, n, m); };
+      R(1, 0, W - 2, H, O); R(0, 1, W, H - 2, O);
+      R(1, 1, W - 2, H - 2, r[1]); R(1, 1, W - 3, 1, r[0]); R(1, 1, 1, H - 3, r[0]); R(2, H - 2, W - 3, 1, r[2]); R(W - 2, 2, 1, H - 3, r[2]);
+      R(2, 2, w + 2, h + 2, O); R(3, 3, w, h, o.bg || '#17131a');
+      panes.set(key, f);
+    }
+    c.drawImage(f, x - 3, y - 3);
+  }
+  /* 체력 막대: hp는 지금, lag는 방금 깎인 자리. cols는 위에서 아래로 가는 색 */
+  const HP = { ok: ['#fff9d8', '#ffe880', '#ffc93a', '#f0a01c', '#b8660c'], low: ['#ffe0c0', '#ffb070', '#ff7a35', '#d84a18', '#8a2208'], hit: ['#ffffff', '#ffb8a0', '#ee513c', '#b8281e', '#6e1010'], pow: ['#e8f8ff', '#9ad8ff', '#3f9cf0', '#2468c0', '#143a7c'], max: ['#ffffff', '#fff3a0', '#ffc93a', '#ff8a1f', '#b84a08'], foe: ['#ffe0d0', '#ff9a78', '#ee513c', '#b02a1c', '#661010'] };
+  function life(c, x, y, w, h, hp, lag, cols, o = {}) {
+    pane(c, x, y, w, h, { bg: o.bg || '#3a0d12', rim: o.rim });
+    const run = (v, cs) => {
+      const n = Math.round(w * clamp(v, 0, 1));
+      if (!n) return;
+      const X = o.rtl ? x + w - n : x;
+      for (let i = 0; i < h; i++) { c.fillStyle = cs[Math.min(cs.length - 1, Math.floor((i / h) * cs.length))]; c.fillRect(X, y + i, n, 1); }
+      if (n < w) { c.fillStyle = '#ffffff'; c.fillRect(o.rtl ? X : X + n - 1, y, 1, h); }
+    };
+    if (lag > hp) run(lag, HP.hit);
+    run(hp, cols);
+    if (o.marks) { c.fillStyle = '#0c0a0f'; for (const m of o.marks) c.fillRect(x + Math.round(w * m), y, 1, h); }
+  }
+  /* 이름표: 까만 판에 굵은 글씨. 돌려주는 값은 판의 너비 */
+  function tag(c, str, x, y, o = {}) {
+    const t = textCanvas(String(str), { bold: true, outline: null, color: o.color || '#f6ecd2' }), w = t.width + 8, h = 15, X = Math.round(o.align === 'r' ? x - w : o.align === 'c' ? x - w / 2 : x);
+    c.fillStyle = '#0c0a0f'; c.fillRect(X, y, w, h);
+    c.fillStyle = o.bg || '#2a2630'; c.fillRect(X + 1, y + 1, w - 2, h - 2);
+    c.fillStyle = o.trim || '#c8963a'; c.fillRect(X + 1, y + h - 2, w - 2, 1);
+    c.drawImage(t, X + 4, y + ((h - t.height) >> 1) + 1);
+    return w;
+  }
+  /* 글쇠: 누를 수 있는 것은 무대 안에서도 모두 이 모양이다. down이면 눌린 채 */
+  const KEYS = { plain: ['#e8dec4', '#fffdf2', '#a89a78'], red: ['#e0443a', '#ff9a80', '#8c1c1c'], gold: ['#ffcf4a', '#fff3b8', '#b8780f'], pink: ['#f07a9c', '#ffc4d4', '#9c3558'] };
+  function key(c, x, y, w, h, pal, down) {
+    const d = down ? 3 : 0, side = down ? 3 : 6, p = KEYS[pal] || pal;
+    c.fillStyle = '#1d1612'; c.fillRect(x + 1, y + d, w - 2, h - d); c.fillRect(x, y + d + 1, w, h - d - 2);
+    c.fillStyle = p[2]; c.fillRect(x + 1, y + d + 1, w - 2, h - d - 2);
+    c.fillStyle = p[0]; c.fillRect(x + 3, y + d + 1, w - 6, h - d - side - 1);
+    c.fillStyle = p[1]; c.fillRect(x + 3, y + d + 1, w - 6, 1); c.fillRect(x + 2, y + d + 2, 1, h - d - side - 3);
+  }
+  /* 화살표가 그려진 글쇠 (dir: -1 왼쪽, 1 오른쪽). x는 가운데 */
+  function arrowKey(c, x, y, dir, down, pal = 'plain') {
+    key(c, x - 10, y, 20, 21, pal, down);
+    c.fillStyle = '#2a2019';
+    for (let i = 0; i < 5; i++) c.fillRect(dir < 0 ? x + 2 - i : x - 3 + i, y + (down ? 3 : 0) + 3 + i, 1, 9 - i * 2);
+  }
+  /* 동그란 불: 켜짐·꺼짐 */
+  function lamp(c, x, y, on) {
+    disc(c, x, y, 5, '#0c0a0f'); disc(c, x, y, 4, '#8b6a2a'); disc(c, x, y, 3, on ? '#ffc93a' : '#2a1a14');
+    if (on) { c.fillStyle = '#fff9d8'; c.fillRect(x - 2, y - 2, 2, 2); } else { c.fillStyle = '#5a4030'; c.fillRect(x - 2, y - 2, 1, 1); }
+  }
   /* 도트 막대 (체력·게이지): 위쪽 밝은 줄, 아래 어두운 줄 */
   function bar(c, x, y, w, h, frac, cols, o = {}) {
     c.fillStyle = o.frame || '#0b0b14';
@@ -452,7 +513,7 @@ const G = (() => {
 
   return {
     W, H, init, fit, present, load, img, sheets, defSheet, frame, silhouette, text, textCanvas, num, letters, lettersWidth, big, BIG, fxFrame,
-    px, line, ring, disc, ellipse, bar, P, shake, flash, hitstop, slowmo, stepFx, shakeOffset, drawFlash, fx, tileMirror, tileX,
+    px, line, ring, disc, ellipse, pane, life, HP, tag, key, arrowKey, lamp, bar, P, shake, flash, hitstop, slowmo, stepFx, shakeOffset, drawFlash, fx, tileMirror, tileX,
     get ctx() { return ctx; }, get cv() { return cv; },
   };
 })();

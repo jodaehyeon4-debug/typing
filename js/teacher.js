@@ -95,11 +95,11 @@ async function loadRoster() {
     plays = Object.fromEntries(playsSnap.docs.map((d) => [d.id, d.data().plays || 0]));
   } catch (err) { console.warn(err); }
   el('count').textContent = `${roster.length}명`;
-  el('roster').innerHTML = roster.map((r, i) => `<tr><td>${r.no || i + 1}</td><td>${esc(r.name)}</td><td class="code">${r.code}</td><td>${plays[r.pid] || 0}판</td>
-    <td class="acts">${plays[r.pid] ? `<button class="ghost sm" data-resetplays="${r.code}">판 수 비우기</button> ` : ''}<button class="ghost sm" data-recode="${r.code}">코드 바꾸기</button> <button class="del" data-del="${r.code}">지우기</button></td></tr>`).join('')
+  el('roster').innerHTML = roster.map((r, i) => `<tr><td>${r.no || i + 1}</td><td>${esc(r.name)}</td><td class="code"><span>${r.code}</span></td><td>${plays[r.pid] || 0}판</td>
+    <td class="acts">${plays[r.pid] ? `<button class="sm" data-resetplays="${r.code}">판 수 비우기</button> ` : ''}<button class="sm" data-recode="${r.code}">코드 바꾸기</button> <button class="del" data-del="${r.code}">지우기</button></td></tr>`).join('')
     || '<tr><td colspan="5">아직 학생이 없어요. 위에서 코드를 만들어 주세요.</td></tr>';
   el('cards').innerHTML = roster.map((r, i) => `<div class="slip"><div class="t">타다닥! 키보드 파이터즈 · ${esc(cfg.CLASS_NAME || '우리 반')}</div>
-    <div class="n">${r.no || i + 1}번 ${esc(r.name)}</div><b>${r.code}</b><div class="h">게임 첫 화면에 이 네 자리 코드를 넣으세요</div></div>`).join('');
+    <div class="n">${r.no || i + 1}번 ${esc(r.name)}</div><div class="c">${[...r.code].map((x) => `<b>${x}</b>`).join('')}</div><div class="h">게임 첫 화면에 이 네 자리 코드를 넣으세요</div></div>`).join('');
   drawGrowth();
 }
 el('roster').addEventListener('click', async (e) => {
@@ -275,7 +275,7 @@ function drawGrowth() {
   el('g-sum').textContent = `이번 주에 기록을 남긴 학생은 ${rows.length}명 가운데 ${now.length}명입니다.`
     + (!both.length ? '' : ` 지난주에도 기록이 있는 ${both.length}명은 ${avg ? `평균 ${Math.abs(avg)}타 ${avg > 0 ? '빨라졌습니다' : '느려졌습니다'}` : '평균이 지난주와 같습니다'}.`);
   el('g-head').innerHTML = `<tr><th>번호</th><th>이름</th>${weekHead().map((x) => `<th>${x}</th>`).join('')}<th>늘어난 타수</th><th>8주 판 수</th></tr>`;
-  el('growth').innerHTML = rows.map((r) => `<tr><td>${r.no}</td><td>${esc(r.name)}</td>${r.v.map((x) => (x ? `<td class="v" style="--a:${(0.06 + 0.4 * x / max).toFixed(2)}">${x}</td>` : '<td></td>')).join('')}
+  el('growth').innerHTML = rows.map((r) => `<tr><td>${r.no}</td><td>${esc(r.name)}</td>${r.v.map((x) => (x ? `<td class="v" style="--a:${(0.06 + 0.44 * x / max).toFixed(2)}">${x}</td>` : '<td></td>')).join('')}
     <td class="${r.up > 0 ? 'up' : ''}">${signed(r.up)}</td><td>${r.plays}판</td></tr>`).join('') || failRow(WEEKS + 4, '아직 학생이 없어요. 위에서 코드를 만들어 주세요.');
 }
 el('g-mode').addEventListener('change', drawGrowth);

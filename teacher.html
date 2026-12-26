@@ -4,68 +4,98 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>타다닥! 선생님 화면</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect x='1' y='2' width='14' height='12' fill='%23ff2e63'/><rect x='3' y='4' width='10' height='6' fill='%23fff'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect x='1' y='1' width='14' height='14' fill='%232b2118'/><rect x='2' y='2' width='12' height='9' fill='%23f6ecd2'/><rect x='2' y='11' width='12' height='3' fill='%23c4ad7e'/><rect x='5' y='5' width='6' height='2' fill='%23b3261e'/><rect x='7' y='5' width='2' height='5' fill='%23b3261e'/></svg>">
 <style>
-  @font-face { font-family: 'Galmuri11'; src: url('fonts/Galmuri11.woff2') format('woff2'), url('https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/Galmuri11.woff2') format('woff2'); font-display: swap; }
-  @font-face { font-family: 'Galmuri14'; src: url('fonts/Galmuri14.woff2') format('woff2'), url('https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/Galmuri14.woff2') format('woff2'); font-display: swap; }
-  :root { --hot: #ff2e63; --ink: #1d2033; --dim: #667; --line: #e3e5f0; }
+  /* 재료는 게임과 같다: 단추는 글쇠, 읽을 것은 종이, 숫자는 까만 표시판. 바닥은 선생님 책상의 재단 매트 */
+  @font-face { font-family: 'Galmuri11'; src: url('fonts/Galmuri11.woff2') format('woff2'), url('https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/Galmuri11.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+  @font-face { font-family: 'Galmuri11'; src: url('fonts/Galmuri11-Bold.woff2') format('woff2'), url('https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/Galmuri11-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+  @font-face { font-family: 'NeoDGM'; src: url('fonts/neodgm.woff2') format('woff2'), url('https://cdn.jsdelivr.net/npm/@kfonts/neodgm@0.5.0/neodgm.woff2') format('woff2'); font-display: swap; }
+  @font-face { font-family: 'NeoDGM'; src: url(data:font/woff2;base64,d09GMgABAAAAAAHUAAoAAAAAA+gAAAGLAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAALAqBLIEwATYCJAMICwgABCAFglYHIBszAxHVi3+CLxJszhncelZ25ZLsWA6/t6UmTyl2su/9HA//3Zv3zcy2mooLmFp+ItQMNoDRCNXjWeBQuAOFfwC0kuU1uPoCNMlN2k7LTTUZdhHZ/iHgCaKTt3jD2Wz6fAD89uFw550nEkv0gn4a5YkMKN0m84gOGQUOEfF0X0niXoOkIPEAVdBO0eg0U5SUEQCwu++ksvFgVssCAmKRYgZCFugrZiiKwEZd+1vq9wCQQRMNnOACUABZ6rfby/1GLwZ6pasf3dvUCxhXermra8QN4NSVolsFmhwl1YNUeV5zcPc2v8ihbnEr0c/ndxX/CwTi4eGxU8vo5L/dK+Dzv/h78brKN8YSCLJagioWAgAQCSCQzWQQAABouJRF6QjrKJkMrY9LLpuc1e7U4OPkqay/nAB/SuVOThGqtFydux+7Iy4xMdbCOY6eSZwRFlOzoKlE82eSZcGOQ2IuEvTjQodzGVZ3TnkMST1HzqgQusF+8oZcEQ5eNIYpXFKaeYhtulRh4cJq0AH1yrA+) format('woff2'); unicode-range: U+30; } /* 0에 사선이 없는 모양(8과 헷갈리지 않게) */
+  :root { --ink: #2b2118; --ink2: #6b5235; --rule: #cdb987; --paper: #fffaea; --paper2: #f3e7c6; --t-red: #b3261e; --t-green: #2b7a35; --blk: #17131a; --amber: #ffcf4a; }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: 'Galmuri14', system-ui, sans-serif; font-size: 15px; background: #f4f5fb; color: var(--ink); }
-  header { background: #0b0a1a; color: #fff; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  header h1 { font-family: 'Galmuri11'; font-weight: 400; margin: 0; font-size: 24px; }
-  header h1 b { color: #ffd23f; font-weight: 400; }
-  header a { color: #9fe8ff; }
-  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
-  .card { background: #fff; padding: 18px 22px; margin-bottom: 18px; box-shadow: 0 0 0 2px var(--line), 0 4px 0 #d8dbea; }
-  h2 { font-family: 'Galmuri11'; font-weight: 400; font-size: 24px; margin: 0 0 12px; }
-  h2 small { font-size: 12px; color: var(--dim); margin-left: 8px; }
-  input, button, select, textarea { font: inherit; padding: 7px 12px; border: 2px solid #c9cde0; background: #fff; }
-  button { background: var(--hot); color: #fff; border-color: #c8104a; cursor: pointer; font-family: 'Galmuri11'; font-size: 12px; padding: 9px 14px; }
-  button:hover { filter: brightness(1.08); }
-  button.ghost { background: #eef0f8; color: var(--ink); border-color: #c9cde0; }
-  button.del { background: #fff; color: #c00; border-color: #f0b0b0; padding: 4px 10px; }
-  button.sm { padding: 4px 10px; }
-  td.acts { white-space: nowrap; text-align: right; }
-  .chk { color: var(--dim); font-size: 14px; display: inline-flex; gap: 6px; align-items: center; }
-  .chk input { width: 18px; height: 18px; }
-  button:disabled { opacity: .5; cursor: default; }
+  html { word-break: keep-all; overflow-wrap: anywhere; }
+  body { margin: 0; font: 16px/24px 'NeoDGM', system-ui, sans-serif; color: var(--ink); background: #2c5f55 url('assets/ui/k/mat.png') 0 0 / 160px 160px; image-rendering: pixelated; -webkit-font-smoothing: none; }
+  [hidden] { display: none !important; }
+  b { font-weight: 400; color: var(--t-red); }
+  header { background: #4a2716 url('assets/ui/k/beam.png') 0 100% / 256px 60px repeat-x; color: #f6ecd2; }
+  header > div { max-width: 1120px; min-height: 60px; margin: 0 auto; padding: 6px 20px 10px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; }
+  h1, h2 { font: 700 24px/28px 'Galmuri11', sans-serif; margin: 0; }
+  h1 { text-shadow: 2px 2px 0 #1d0f08; }
+  h1 b { font-weight: 700; color: var(--amber); }
+  #who { margin-right: 10px; }
+  header a { color: #ffe6a6; }
+  main { max-width: 1120px; margin: 0 auto; padding: 22px 20px 40px; }
+  .card { position: relative; padding: 18px 22px 20px; margin-bottom: 20px; background: var(--paper); border: 2px solid var(--ink); box-shadow: inset 0 0 0 2px #fff, inset 0 -4px 0 2px #ead9b0, 6px 6px 0 rgba(12,30,26,.45); }
+  h2 { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--t-red); }
+  h2 small { font: 12px/16px 'Galmuri11'; color: var(--ink2); margin-left: 8px; }
+  /* 글쇠 단추 */
+  button, .key {
+    --k: url('assets/ui/k/key-cream.png'); --kd: url('assets/ui/k/key-cream-dn.png');
+    display: inline-block; border: 1px solid transparent; border-image: var(--k) 6 6 9 fill / 12px 12px 18px stretch; image-rendering: pixelated; background: none; cursor: pointer;
+    padding: 9px 17px 18px; font: 700 12px/14px 'Galmuri11', sans-serif; letter-spacing: .5px; color: var(--ink); white-space: nowrap; text-decoration: none;
+  }
+  header .key { color: var(--ink); }
+  button:hover, .key:hover { filter: brightness(1.06); }
+  button:active, .key:active { border-image-source: var(--kd); padding-top: 13px; padding-bottom: 14px; }
+  button.go { --k: url('assets/ui/k/key-green.png'); --kd: url('assets/ui/k/key-green-dn.png'); }
+  button.sm, button.del { padding: 5px 11px 13px; }
+  button.sm:active, button.del:active { padding-top: 9px; padding-bottom: 9px; }
+  button.del { color: var(--t-red); }
+  button:disabled { filter: grayscale(1) opacity(.6); cursor: default; }
+  button:focus-visible, .key:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px dashed #1f5aa8; outline-offset: 2px; }
+  input, select, textarea { font: inherit; color: inherit; padding: 6px 10px; border: 2px solid var(--ink2); border-radius: 0; background: #fff; box-shadow: inset 0 3px 0 #efe6cf; }
+  textarea { display: block; width: 100%; resize: vertical; }
+  ::placeholder { color: #8a7654; opacity: 1; }
+  select { appearance: none; padding-right: 34px; background: #fff url('assets/ui/k/caret.png') right 11px center / 14px 8px no-repeat; image-rendering: pixelated; cursor: pointer; }
+  .chk { display: inline-flex; gap: 8px; align-items: center; color: var(--ink2); cursor: pointer; }
+  .chk input { appearance: none; width: 44px; height: 24px; margin: 0; padding: 0; border: 0; box-shadow: none; background: url('assets/ui/k/sw-off.png') 0 0 / 44px 24px no-repeat; image-rendering: pixelated; cursor: pointer; flex: none; }
+  .chk input:checked { background-image: url('assets/ui/k/sw-on.png'); }
+  /* 표 */
   table { width: 100%; border-collapse: collapse; }
-  th, td { padding: 7px 8px; border-bottom: 2px solid #eef0f6; text-align: left; }
-  th { font-family: 'Galmuri11'; font-size: 12px; color: var(--dim); font-weight: 400; }
-  .code { font-family: 'Galmuri11'; font-size: 24px; letter-spacing: 3px; color: var(--hot); }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .note { color: var(--dim); font-size: 15px; line-height: 1.7; margin: 0 0 10px; }
-  .msg { min-height: 1.5em; color: #c8104a; }
-  .ok { color: #1a8a3a; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  .bar { height: 18px; background: #eee; box-shadow: inset 0 0 0 2px #ddd; position: relative; }
-  .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#c49aff, #8a3dff); }
-  .setup { background: #fff8e0; box-shadow: 0 0 0 2px #f0d890, 0 4px 0 #e8c860; }
-  .setup ol { line-height: 1.9; }
-  code { background: #eef0f8; padding: 1px 5px; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--rule); text-align: left; }
+  th { font: 700 12px/16px 'Galmuri11', sans-serif; color: var(--ink2); background: var(--paper2); border-bottom: 2px solid var(--rule); white-space: nowrap; }
+  tbody tr:hover { background: #fdf1cf; }
+  td.acts { white-space: nowrap; text-align: right; padding-top: 4px; padding-bottom: 4px; }
+  .code { font: 700 24px/26px 'Galmuri11', sans-serif; letter-spacing: 4px; }
+  td.code { padding-top: 4px; padding-bottom: 4px; }
+  td.code span { display: inline-block; min-width: 96px; padding: 4px 4px 2px 8px; color: var(--amber); background: var(--blk); box-shadow: inset 0 2px 0 #000, 0 0 0 1px #5a5464; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .row + table, .row + .wide-table, .bar + table { margin-top: 12px; }
+  .note { margin: 0 0 10px; color: var(--ink2); }
+  .note:last-child { margin: 12px 0 0; }
+  .msg { min-height: 24px; margin: 6px 0 0; color: var(--t-red); }
+  span.msg { margin: 0; }
+  .ok { color: var(--t-green); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .bar { position: relative; height: 24px; padding: 4px; background: var(--blk); box-shadow: inset 0 2px 0 #000, inset 0 0 0 2px #5a5464; }
+  .bar i { display: block; height: 100%; background: linear-gradient(#d9c9f4 0 2px, #a98ee0 2px 6px, #7a62b0 6px 12px, #573f8c 12px); }
+  .setup ol { margin: 0; padding-left: 28px; line-height: 30px; }
+  code { padding: 1px 5px; background: var(--paper2); }
+  summary { margin: 12px 0 0; color: var(--ink2); cursor: pointer; }
   .wide-table { overflow-x: auto; }
   .heat th, .heat td { text-align: right; white-space: nowrap; }
   .heat th:nth-child(2), .heat td:nth-child(2) { text-align: left; }
-  .heat td.v { border-left: 2px solid #fff; background: rgba(42,120,214,var(--a)); }
-  .heat td.up { color: #1a8a3a; }
+  .heat td.v { border-left: 2px solid var(--paper); background: rgba(28,152,140,var(--a)); }
+  .heat td.up { color: var(--t-green); }
   .cards { display: none; }
-  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; gap: 0; } main { padding: 14px 10px 30px; } .card { padding: 14px 12px 16px; } td.acts { white-space: normal; } }
   @media print {
     @page { margin: 10mm; }
     body { background: #fff; }
     header, main > *:not(.cards) { display: none !important; }
     main { padding: 0; max-width: none; }
-    .cards { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .slip { border: 2px dashed #999; padding: 12px; text-align: center; break-inside: avoid; }
-    .slip .t { font-family: 'Galmuri11'; font-size: 12px; color: #555; }
-    .slip .n { font-size: 18px; margin-top: 4px; }
-    .slip b { display: block; font-family: 'Galmuri11'; font-size: 36px; letter-spacing: 8px; margin: 4px 0; font-weight: 400; }
-    .slip .h { font-size: 11px; color: #777; }
+    .cards { display: grid !important; grid-template-columns: repeat(3, 1fr); }
+    .slip { margin: -1px 0 0 -1px; padding: 14px 8px 12px; border: 1px dashed #777; text-align: center; break-inside: avoid; }
+    .slip .t { font: 12px/16px 'Galmuri11'; color: #444; }
+    .slip .n { font: 700 24px/30px 'Galmuri11'; margin: 6px 0 8px; }
+    .slip .c { display: flex; justify-content: center; gap: 6px; }
+    .slip .c b { width: 40px; padding: 7px 0 3px; border: 2px solid #000; border-bottom-width: 7px; border-radius: 5px; font: 700 24px/26px 'Galmuri11'; color: #000; }
+    .slip .h { margin-top: 9px; text-wrap: balance; font: 12px/16px 'Galmuri11'; color: #444; }
   }
 </style>
 </head>
 <body>
-<header><h1>⌨ <b>타다닥!</b> 선생님 화면</h1><span><span id="who"></span> · <a href="index.html">게임 화면 ↗</a></span></header>
+<header><div><h1><b>타다닥!</b> 선생님 화면</h1><span><span id="who"></span><a class="key" href="index.html">게임 화면 열기</a></span></div></header>
 <main>
   <section class="card setup" id="setup-card" hidden>
     <h2>Firebase를 아직 연결하지 않았어요</h2>
@@ -81,9 +111,9 @@
 
   <section class="card" id="login-card" hidden>
     <h2>선생님 로그인</h2>
-    <div class="row"><button id="g-login" type="button">Google 계정으로 로그인</button></div>
-    <details style="margin-top:8px"><summary class="note">이메일·비밀번호 계정으로 로그인</summary>
-    <form id="login" class="row" style="margin-top:6px">
+    <div class="row"><button class="go" id="g-login" type="button">Google 계정으로 로그인</button></div>
+    <details><summary>이메일·비밀번호 계정으로 로그인</summary>
+    <form id="login" class="row">
       <input id="email" type="email" placeholder="선생님 이메일" required autocomplete="username">
       <input id="pw" type="password" placeholder="비밀번호" required autocomplete="current-password">
       <button>로그인</button>
@@ -96,10 +126,10 @@
       <section class="card">
         <h2>학생 코드 만들기</h2>
         <p class="note">이름을 한 줄에 한 명씩 적으면 학생마다 다른 네 자리 코드가 만들어집니다. 학생은 게임 첫 화면에 그 코드만 넣으면 들어옵니다.</p>
-        <textarea id="names" rows="6" style="width:100%" placeholder="예)&#10;김하늘&#10;박바다 1234 (코드를 정해 두었으면 이름 뒤에)"></textarea>
-        <div class="row" style="margin-top:8px">
-          <button id="add">코드 만들기</button>
-          <button class="ghost" id="print">🖨 코드 쪽지 인쇄</button>
+        <textarea id="names" rows="6" placeholder="예)&#10;김하늘&#10;박바다 1234 (코드를 정해 두었으면 이름 뒤에)"></textarea>
+        <div class="row">
+          <button class="go" id="add">코드 만들기</button>
+          <button id="print">코드 쪽지 인쇄</button>
           <span class="msg" id="add-msg"></span>
         </div>
       </section>
@@ -107,8 +137,8 @@
         <h2>이번 주 공동 보스</h2>
         <p class="note" id="raid-info">불러오는 중…</p>
         <div class="bar"><i id="raid-bar" style="width:0%"></i></div>
-        <table style="margin-top:10px"><thead><tr><th>순위</th><th>이름</th><th>피해</th></tr></thead><tbody id="raid-top"></tbody></table>
-        <div class="row" style="margin-top:10px"><button class="ghost" id="raid-reset">이번 주 보스 다시 시작</button></div>
+        <table><thead><tr><th>순위</th><th>이름</th><th>피해</th></tr></thead><tbody id="raid-top"></tbody></table>
+        <div class="row"><button id="raid-reset">이번 주 보스 다시 시작</button></div>
       </section>
     </div>
 
@@ -125,10 +155,10 @@
           <option value="max">네 모드 가운데 가장 빠른 것</option><option value="runner">낱말 러너</option><option value="sing">노래 무대</option><option value="raid">보스 레이드</option><option value="fight">타자 격투</option>
         </select>
         <select id="g-sort" aria-label="차례"><option value="no">번호 순서</option><option value="up">많이 늘어난 순서</option><option value="idle">이번 주에 안 한 학생 먼저</option></select>
-        <button class="ghost" id="g-csv">CSV 내려받기</button>
+        <button id="g-csv">CSV 내려받기</button>
       </div>
-      <div class="wide-table"><table class="heat" style="margin-top:10px"><thead id="g-head"></thead><tbody id="growth"></tbody></table></div>
-      <p class="note" style="margin:10px 0 0">빈칸은 그 주에 기록이 없다는 뜻입니다. 칸이 진할수록 빠릅니다. '늘어난 타수'는 첫 기록과 마지막 기록의 차이이고, 정확도 80%를 넘긴 판만 셉니다.</p>
+      <div class="wide-table"><table class="heat"><thead id="g-head"></thead><tbody id="growth"></tbody></table></div>
+      <p class="note">빈칸은 그 주에 기록이 없다는 뜻입니다. 칸이 진할수록 빠릅니다. '늘어난 타수'는 첫 기록과 마지막 기록의 차이이고, 정확도 80%를 넘긴 판만 셉니다.</p>
     </section>
 
     <section class="card">
@@ -139,11 +169,11 @@
           <option value="runner">낱말 러너</option><option value="sing">노래 무대</option><option value="raid">보스 레이드</option><option value="fight">타자 격투</option>
         </select>
         <select id="r-period"><option value="week">이번 주</option><option value="month">이번 달</option><option value="all">전체</option></select>
-        <button class="ghost" id="r-load">불러오기</button>
-        <button class="ghost" id="r-csv">CSV 내려받기</button>
+        <button id="r-load">불러오기</button>
+        <button id="r-csv">CSV 내려받기</button>
         <label class="chk"><input type="checkbox" id="r-all" checked> 지울 때 이번 주·이번 달·전체 기록을 함께 지우기</label>
       </div>
-      <table style="margin-top:10px"><thead><tr><th>순위</th><th>이름</th><th>코드</th><th>타수</th><th>정확도</th><th>날짜</th><th></th></tr></thead><tbody id="records"></tbody></table>
+      <table><thead><tr><th>순위</th><th>이름</th><th>코드</th><th>타수</th><th>정확도</th><th>날짜</th><th></th></tr></thead><tbody id="records"></tbody></table>
     </section>
   </div>
   <div class="cards" id="cards"></div>
@@ -151,6 +181,6 @@
 
 <script src="js/config.js?v=2"></script>
 <script src="js/util.js?v=6"></script>
-<script src="js/teacher.js?v=5" type="module"></script>
+<script src="js/teacher.js?v=6" type="module"></script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 /* 앱: 시작 → 로그인 → 로비(모드 4개) → 게임 / 순위표 / 설정 */
 'use strict';
 const MODE_LIST = [
-  { id: 'runner', key: '1', tag: '낱말', name: '낱말 러너', color: '#29e7ff', desc: '박자에 맞춰 낱말을 치면 네모가 장애물을 훌쩍 뛰어넘어요.', get m() { return Runner; } },
-  { id: 'sing', key: '2', tag: '짧은글', name: '노래 무대', color: '#ff6fae', desc: '노랫말을 치는 대로 가수가 부르고, 후렴은 관객이 함께 외쳐요.', get m() { return Sing; } },
-  { id: 'raid', key: '3', tag: '긴글', name: '보스 레이드', color: '#b06aff', desc: '긴 글을 끝까지 쳐서 우리 반 공동 보스를 쓰러뜨려요.', get m() { return Raid; } },
-  { id: 'fight', key: '4', tag: '낱말+짧은글+긴글', name: '타자 격투', color: '#ff5a3c', desc: '캐릭터를 골라 낱말 → 짧은글 필살기 → 긴글 초필살기로 겨뤄요.', get m() { return Fight; } },
+  { id: 'runner', key: '1', tag: '낱말', name: '낱말 러너', color: '#1c988c', desc: '낱말을 치면 글쇠가 장애물을 훌쩍 뛰어넘어요.', get m() { return Runner; } },
+  { id: 'sing', key: '2', tag: '짧은글', name: '노래 무대', color: '#d8587f', desc: '노랫말을 치는 대로 가수가 노래를 불러요.', get m() { return Sing; } },
+  { id: 'raid', key: '3', tag: '긴글', name: '보스 레이드', color: '#7a62b0', desc: '긴 글을 쳐서 우리 반 공동 보스를 물리쳐요.', get m() { return Raid; } },
+  { id: 'fight', key: '4', tag: '낱말+짧은글+긴글', name: '타자 격투', color: '#cf342c', desc: '낱말, 짧은 글, 긴 글을 이어 쳐서 싸워요.', get m() { return Fight; } },
 ];
 
 const App = (() => {
@@ -112,13 +112,11 @@ const App = (() => {
   function setupLobby() {
     const grid = $('#mode-grid');
     grid.innerHTML = MODE_LIST.map((m) => `
-      <button class="mode-card" data-mode="${m.id}" style="--c:${m.color}">
-        <canvas width="240" height="135" aria-hidden="true"></canvas>
-        <span class="mc-key">${m.key}</span>
-        <span class="mc-tag">${m.tag}</span>
+      <button class="mode-card" data-mode="${m.id}">
         <span class="mc-name">${m.name}</span>
-        <span class="mc-desc">${m.desc}</span>
-        <span class="mc-best" data-best="${m.id}">내 최고 기록 —</span>
+        <canvas width="128" height="96" aria-hidden="true"></canvas><i class="mc-glass"></i>
+        <span class="mc-key">${m.key}</span>
+        <span class="mc-plate"><span class="mc-desc">${m.desc}</span><span class="mc-best" data-best="${m.id}">—</span></span>
       </button>`).join('');
     cards = $$('.mode-card', grid).map((el) => {
       const cv = $('canvas', el);
@@ -152,11 +150,11 @@ const App = (() => {
     const now = questNow(tot);
     $('#qs-list').innerHTML = now.map(({ q, v, done }) => {
       const m = MODE_LIST.find((x) => x.id === q.m);
-      return `<button class="qs ${done ? 'ok' : ''}" ${m ? `data-mode="${m.id}"` : 'tabindex="-1"'} style="--c:${m ? m.color : '#ffe14a'}">
-        <span>${esc(q.t)}</span><i><u style="width:${Math.round((v / q.n) * 100)}%"></u></i><b>${done ? '완료 ✓' : `${fmt(v)}/${fmt(q.n)}`}</b></button>`;
+      return `<button class="qs ${done ? 'ok' : ''}" ${m ? `data-mode="${m.id}"` : 'tabindex="-1"'} >
+        <span>${esc(q.t)}</span><i><u style="width:${Math.round((v / q.n) * 100)}%"></u></i><b>${done ? '해냈어요' : `${fmt(v)}/${fmt(q.n)}`}</b></button>`;
     }).join('');
     const all = now.every((x) => x.done), n = (tot && tot.st) || 0;
-    $('#qs-stamp').innerHTML = all ? `<b>오늘 도장 받았어요!</b> 모두 ${n}개` : n ? `도장 <b>${n}</b>개` : '셋을 다 하면 도장!';
+    $('#qs-stamp').innerHTML = all ? `<b>도장 받음!</b> ${n}개` : n ? `도장 <b>${n}</b>개` : '셋 다 하면 도장';
     $('#quest-strip').classList.toggle('all', all);
   }
 
@@ -187,7 +185,7 @@ const App = (() => {
       Store.myBest(m.id).then((b) => {
         if (Store.user !== u) return;
         const el = $(`[data-best="${m.id}"]`);
-        if (el) el.innerHTML = b ? `내 최고 기록 <b>${fmt(b)}</b>타` : '아직 기록이 없어요';
+        if (el) el.innerHTML = b ? `내 최고 <b>${fmt(b)}</b>타` : '아직 기록이 없어요';
       });
     }
     refreshRaid();
@@ -196,14 +194,14 @@ const App = (() => {
       drawQuests(a && a.tot);
       const mine = ts.filter((t) => u && t.pid === u.pid);
       const el = $('#me-title');
-      const parts = mine.map((t) => '👑 ' + t.title);
+      const parts = mine.map((t) => t.title);
       const T = a && a.sel && TITLE_BY_ID[a.sel];
-      if (T) parts.unshift('🏅 ' + T.name);
+      if (T) parts.unshift(T.name);
       /* 셋까지만 달고 나머지는 개수로 (이름이 밀려나지 않게) */
       if (parts.length) { el.textContent = parts.slice(0, 3).join(' · ') + (parts.length > 3 ? ` 외 ${parts.length - 3}개` : ''); el.title = parts.join(' · '); el.hidden = false; }
       const n = a ? a.ids.length : 0;
-      const b = $('[data-act="titles"]');
-      if (b) b.textContent = `🏅 칭호 ${n}/${TITLES.length}`;
+      const b = $('[data-act="titles"] span');
+      if (b) b.textContent = `칭호 ${n}/${TITLES.length}`;
     }).catch(() => {});
   }
 
@@ -214,40 +212,13 @@ const App = (() => {
     $('#rs-fill').style.width = (left * 100).toFixed(1) + '%';
     $('#raid-strip').dataset.boss = r.boss;
     $('#rs-text').textContent = r.dmg >= r.max
-      ? `${boss.name} 격파! 우리 반 승리 🎉 (총 피해 ${fmt(r.dmg)})`
-      : `${boss.name} · 남은 체력 ${Math.ceil(left * 100)}% · 우리 반 피해 ${fmt(r.dmg)} / ${fmt(r.max)}`;
+      ? `${boss.name} 격파! 우리 반이 이겼어요`
+      : `${boss.name} · 남은 체력 ${Math.ceil(left * 100)}%`;
   }
 
-  /* 로비 카드 움직이는 미리보기: 카드 폭에 맞춰 정수 배율(2배·3배)로 또렷하게 */
-  /* 카드 그림 크기: 글과 아래 도움말이 차지하는 높이를 재서, 창 안에 스크롤 없이 다 들어오게 한다 */
-  function sizeCards() {
-    if (!cards.length) return;
-    const grid = $('#mode-grid'), tip = $('.lobby-tip');
-    /* 처음 잴 때는 스크롤 막대가 폭을 먹고 있을 수 있어서 두 번 잰다 */
-    for (let pass = 0; pass < 2; pass++) {
-      const z = uiZoom(), gs = getComputedStyle(grid), top = grid.getBoundingClientRect().top / z;
-      const rows = Math.ceil(cards.length / gs.gridTemplateColumns.split(' ').length);
-      const text = Math.max(...cards.map((k) => k.el.offsetHeight - k.c.canvas.offsetHeight));
-      const foot = (tip ? tip.offsetHeight + 12 : 0) + 12;
-      const pad = parseFloat(gs.paddingTop) + parseFloat(gs.paddingBottom) + parseFloat(gs.rowGap || 0) * (rows - 1);
-      const availH = (window.innerHeight / z - top - foot - pad) / rows - text;
-      for (const k of cards) {
-        const cw = k.el.clientWidth;
-        const sc = cw >= 660 ? 3 : 2;
-        const w = Math.floor(cw / sc);
-        const h = clamp(Math.floor(availH / sc), 100, Math.round(w * 0.95));
-        const cv = k.c.canvas;
-        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; k.c.imageSmoothingEnabled = false; }
-        cv.style.width = w * sc + 'px';
-        cv.style.height = h * sc + 'px';
-      }
-    }
-  }
-  window.addEventListener('resize', () => { if (screen === 'lobby') sizeCards(); });
-
+  /* 오락기 화면에서 움직이는 미리보기 */
   function startPreviews() {
     stopPreviews();
-    sizeCards();
     const t0 = performance.now();
     const loop = (ts) => {
       previewRaf = requestAnimationFrame(loop);
@@ -276,11 +247,12 @@ const App = (() => {
   const PERIODS = { week: '이번 주', month: '이번 달', all: '전체' };
   function periodKey(p) { return p === 'week' ? weekKey() : p === 'month' ? monthKey() : 'all'; }
   function setupRank() {
-    $('#rank-mode-tabs').innerHTML = MODE_LIST.map((m) => `<button class="tab" data-m="${m.id}" style="--c:${m.color}">${MODES[m.id].icon} ${m.name}</button>`).join('');
+    $('#rank-mode-tabs').innerHTML = MODE_LIST.map((m) => `<button class="tab" data-m="${m.id}" style="--c:${m.color}">${m.name}</button>`).join('');
     $('#rank-period-tabs').innerHTML = Object.entries(PERIODS).map(([k, v]) => `<button class="tab" data-p="${k}">${v}</button>`).join('');
     $('#scr-rank').addEventListener('click', (e) => {
-      const t = e.target.closest('.tab, [data-act]');
+      const t = e.target.closest('.tab, [data-act], [data-play]');
       if (!t) return;
+      if (t.dataset.play) { startMode(t.dataset.play); return; }
       if (t.dataset.act === 'lobby') { Sound.sfx.back(); lobby(); return; }
       if (t.dataset.m) rankMode = t.dataset.m;
       if (t.dataset.p) rankPeriod = t.dataset.p;
@@ -307,16 +279,19 @@ const App = (() => {
     if (req !== rankReq) return;
     const me = Store.user && Store.user.pid;
     const tag = (r) => { const a = ach[Store.ownerOf(r)]; const T = a && a.sel && TITLE_BY_ID[a.sel]; return T ? `<i class="tt-chip r${T.r}">${esc(T.name)}</i>` : ''; };
+    /* 빈 자리는 줄만 그어 둔다. 오락기 순위 화면처럼 열 줄은 늘 보이게 */
+    const blank = (n, from) => Array.from({ length: Math.max(0, n) }, (_, i) => `<li class="none"><span class="rk">${from + i + 1}</span><span class="nm">비어 있어요</span><span class="kp">—</span><span class="ac">—</span></li>`).join('');
+    list.dataset.mode = rankMode;
     list.innerHTML = rows.length ? rows.map((r, i) => `
       <li class="${Store.ownerOf(r) === me ? 'me' : ''} ${i < 3 ? 'top top' + (i + 1) : ''}">
         <span class="rk">${i + 1}</span><span class="nm">${tag(r)}${esc(r.name)}</span>
         <span class="kp"><b>${fmt(r.kpm)}</b>타</span><span class="ac">${r.acc}%</span>
-      </li>`).join('')
-      : `<li class="empty">아직 ${PERIODS[rankPeriod]}${tier != null ? ' ' + tiers[tier] : ''} 기록이 없어요.<br>정확도 ${MIN_ACC}% 이상으로 한 판을 마치면 이곳에 올라가요!</li>`;
+      </li>`).join('') + blank(10 - rows.length, rows.length)
+      : `<li class="empty"><span>아직 ${PERIODS[rankPeriod]}${tier != null ? ' ' + tiers[tier] : ''} 기록이 없어요. 정확도 ${MIN_ACC}% 이상으로 한 판을 마치면 이곳에 올라가요!</span><button class="btn btn-hot" data-play="${rankMode}">${MODES[rankMode].name} 하러 가기</button></li>` + blank(7, 0);
     const ts = await Store.titlesCached();
     if (req !== rankReq) return;
     $('#titles').innerHTML = `<h3>이번 주 칭호</h3>` + (ts.length ? ts.map((t) => `
-      <div class="ttl ${t.pid === me ? 'me' : ''}"><span class="tt">👑 ${esc(t.title)}</span><b>${esc(t.name)}</b><small>${esc(t.val)}</small></div>`).join('')
+      <div class="ttl ${t.pid === me ? 'me' : ''}"><span class="tt">${esc(t.title)}</span><b>${esc(t.name)}</b><small>${esc(t.val)}</small></div>`).join('')
       : '<p class="empty">아직 칭호 주인이 없어요. 첫 주인공이 되어 보세요!</p>')
       + `<p class="ttl-help">모드별 이번 주 1등 · 성장왕(지난주보다 가장 많이 오른 사람) · 꾸준왕(가장 많이 한 사람, 3판 이상) · 정확왕(평균 정확도, 5판 이상)</p>`;
   }
@@ -332,9 +307,9 @@ const App = (() => {
       let pr = '';
       if (!on && T.prog && tot) { const [v, m] = T.prog(Object.assign({ m: {}, songs: 0, bosses: 0, fighters: 0 }, tot)); pr = `<small class="tb-prog">${fmt(Math.min(v, m))} / ${fmt(m)}</small>`; }
       return `<button class="tb-item ${on ? 'on' : ''} ${a.sel === T.id ? 'sel' : ''} r${T.r}" data-tid="${T.id}" ${on ? '' : 'disabled'}>
-        <span class="tb-rk">${TITLE_RANK[T.r]}</span><b>${esc(T.name)}</b><span class="tb-desc">${esc(T.desc)}</span>${pr}${a.sel === T.id ? '<em>달고 있음</em>' : ''}</button>`;
+        <span class="tb-rk" title="${TITLE_RANK[T.r]}메달"></span><b>${esc(T.name)}</b><span class="tb-desc">${esc(T.desc)}</span>${pr}${a.sel === T.id ? '<em>달고 있음</em>' : ''}</button>`;
     };
-    modal(`<h3>🏅 내 칭호 ${a.ids.length} / ${TITLES.length}</h3>
+    modal(`<h3>내 칭호 ${a.ids.length} / ${TITLES.length}</h3>
       <p class="set-help">얻은 칭호를 누르면 내 이름 옆과 순위표에 달려요. 칭호는 한 번 얻으면 계속 가져요.</p>
       <div class="tb-grid">${TITLES.map(row).join('')}</div>
       <div class="modal-btns">${a.sel ? '<button class="btn btn-ghost" data-tid="">칭호 떼기</button>' : ''}<button class="btn btn-hot" data-close>닫기 <kbd>Esc</kbd></button></div>`, (card) => {
@@ -380,7 +355,7 @@ const App = (() => {
   function settings() {
     Sound.sfx.select();
     const s = Settings.d;
-    modal(`<h3>⚙ 설정</h3>
+    modal(`<h3>설정</h3>
       <label class="rng">배경음악 <input type="range" min="0" max="1" step="0.05" data-k="music" value="${s.music}"></label>
       <label class="rng">효과음 <input type="range" min="0" max="1" step="0.05" data-k="sfx" value="${s.sfx}"></label>
       <label class="tog"><input type="checkbox" data-k="shake" ${s.shake ? 'checked' : ''}> 화면 흔들림</label>
@@ -427,6 +402,8 @@ const App = (() => {
       if (m && !e.repeat) { e.preventDefault(); startMode(m.id); return; }
       if (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ') { e.preventDefault(); rank(); }
       if (e.key === 'g' || e.key === 'G' || e.key === 'ㅎ') { e.preventDefault(); growthBox(); }
+      if (e.key === 't' || e.key === 'T' || e.key === 'ㅅ') { e.preventDefault(); titlesBox(); }
+      if (e.key === 's' || e.key === 'S' || e.key === 'ㄴ') { e.preventDefault(); settings(); }
     } else if (screen === 'rank') {
       if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); Sound.sfx.back(); lobby(); }
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {

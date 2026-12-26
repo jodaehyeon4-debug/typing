@@ -5,7 +5,7 @@ const Growth = (() => {
   const WEEKS = 8;
   const IDS = ['runner', 'sing', 'raid', 'fight'];
   const TOPS = [50, 100, 150, 200, 300, 400, 500, 600, 800, 1000, 1500];
-  const TINT = { runner: '#217390', sing: '#9f4a7c', raid: '#804fbf', fight: '#b6453b' }; /* 지난 주 막대 색: 모드 색을 어둡게 */
+  const TINT = { runner: '#74b5aa', sing: '#e59db4', raid: '#ab9dd2', fight: '#dc8f82' }; /* 지난 주들은 같은 색을 옅게 칠한다 */
   const when = (n) => (n === 0 ? '이번 주' : n === 1 ? '지난주' : `${n}주 전`);
   /* 이번 주 기록과, 그 앞에서 기록이 있는 가장 가까운 주 */
   function pair(weeks, m) {
@@ -53,7 +53,7 @@ const Growth = (() => {
     const alive = t.day === dayKey() || t.day === dayKey(new Date(Date.now() - 86400000));
     const wk = weeks[weeks.length - 1];
     const cell = (k, v, u) => `<div><span>${k}</span><b>${v}</b><i>${u}</i></div>`;
-    return `<h3>📈 내 기록</h3>
+    return `<h3>내 기록</h3>
       <p class="gw-line">${line(weeks)}</p>
       <div class="gw-grid">${IDS.map((m) => chart(weeks, m, top)).join('')}</div>
       <div class="gw-low">

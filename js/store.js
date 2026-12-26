@@ -1,10 +1,10 @@
 /* 기록 저장: Firebase(학급 순위) 또는 이 기기(연습 모드) */
 'use strict';
 const MODES = {
-  runner: { name: '낱말 러너', title: '리듬 러너 왕', icon: '◆' },
-  sing: { name: '노래 무대', title: '무대의 주인공', icon: '♪' },
-  raid: { name: '보스 레이드', title: '보스 슬레이어', icon: '⚔' },
-  fight: { name: '타자 격투', title: '격투왕', icon: '✊' },
+  runner: { name: '낱말 러너', title: '리듬 러너 왕' },
+  sing: { name: '노래 무대', title: '무대의 주인공' },
+  raid: { name: '보스 레이드', title: '보스 슬레이어' },
+  fight: { name: '타자 격투', title: '격투왕' },
 };
 /* 난이도별 순위표 (레이드는 하나) */
 const TIERS = {

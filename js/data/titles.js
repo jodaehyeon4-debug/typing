@@ -29,7 +29,7 @@ const TITLES = [
   /* 낱말 러너 */
   { id: 'rn1', name: '첫 결승선', desc: '낱말 러너 완주', r: 1, ok: (c) => c.mode === 'runner' && c.a.clear },
   { id: 'rn_safe', name: '무사고 질주', desc: '한 번도 안 부딪히고 낱말 러너 완주', r: 2, ok: (c) => c.mode === 'runner' && c.a.clear && c.a.crashes === 0 },
-  { id: 'rn_clutch', name: '아슬아슬 생존자', desc: '방패 하나만 남기고 완주', r: 1, ok: (c) => c.mode === 'runner' && c.a.clear && c.a.crashes === 2 },
+  { id: 'rn_clutch', name: '아슬아슬 생존자', desc: '기회를 하나만 남기고 완주', r: 1, ok: (c) => c.mode === 'runner' && c.a.clear && c.a.crashes === 2 },
   { id: 'rn_coin', name: '별 사냥꾼', desc: '별 코인 처음 얻기', r: 1, ok: (c) => c.mode === 'runner' && c.a.coins >= 1 },
   { id: 'rn_coin3', name: '별 세 개', desc: '한 판에 별 코인 모두 얻고 완주', r: 2, ok: (c) => c.mode === 'runner' && c.a.clear && c.a.coins >= c.a.coinMax && c.a.coinMax > 0 },
   { id: 'rn_coin30', name: '별 수집가', desc: '별 코인 모두 30개', r: 3, ok: (c, t) => t.coins >= 30, prog: (t) => [t.coins, 30] },
