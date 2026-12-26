@@ -70,7 +70,7 @@ async function boot() {
   });
 }
 
-async function loadAll() { await loadRoster(); loadRecords(); loadRaid(); }
+async function loadAll() { await loadRoster(); loadGrowth(); loadRecords(); loadRaid(); }
 
 /* ---------- 명단 ---------- */
 async function loadRoster() {
@@ -100,6 +100,7 @@ async function loadRoster() {
     || '<tr><td colspan="5">아직 학생이 없어요. 위에서 코드를 만들어 주세요.</td></tr>';
   el('cards').innerHTML = roster.map((r, i) => `<div class="slip"><div class="t">타다닥! 키보드 파이터즈 · ${esc(cfg.CLASS_NAME || '우리 반')}</div>
     <div class="n">${r.no || i + 1}번 ${esc(r.name)}</div><b>${r.code}</b><div class="h">게임 첫 화면에 이 네 자리 코드를 넣으세요</div></div>`).join('');
+  drawGrowth();
 }
 el('roster').addEventListener('click', async (e) => {
   /* 이번 주 판 수·평균 정확도·칭호용 최고 기록만 비운다 (순위표 기록은 '기록 지우기'에서) */
@@ -110,6 +111,7 @@ el('roster').addEventListener('click', async (e) => {
     try { await fb.deleteDoc(fb.doc(db, 'plays', weekKey(), 'students', r.pid)); }
     catch (err) { console.warn(err); alert('비우지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.'); }
     loadRoster();
+    loadGrowth();
     return;
   }
   const rc = e.target.closest('[data-recode]');
@@ -219,15 +221,69 @@ el('records').addEventListener('click', async (e) => {
   } catch (err) { console.warn(err); alert('기록을 지우지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.'); }
   loadRecords();
 });
-el('r-csv').addEventListener('click', () => {
-  const m = el('r-mode').value;
-  const head = ['순위', '이름', '코드', '타수', '정확도', '날짜'];
-  const rows = lastRows.map((r, i) => [i + 1, r.name, codeOf(r), r.kpm, r.acc, new Date(r.ts).toLocaleDateString('ko-KR')]);
-  const csv = '\uFEFF' + [head, ...rows].map((x) => x.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+function saveCsv(rows, name) {
+  const csv = '\uFEFF' + rows.map((x) => x.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  a.download = `타다닥_${MODE_NAMES[m]}_${el('r-period').selectedOptions[0].text}.csv`;
+  a.download = name;
   a.click();
+}
+el('r-csv').addEventListener('click', () => {
+  const head = ['순위', '이름', '코드', '타수', '정확도', '날짜'];
+  const rows = lastRows.map((r, i) => [i + 1, r.name, codeOf(r), r.kpm, r.acc, new Date(r.ts).toLocaleDateString('ko-KR')]);
+  saveCsv([head, ...rows], `타다닥_${MODE_NAMES[el('r-mode').value]}_${el('r-period').selectedOptions[0].text}.csv`);
+});
+
+/* ---------- 우리 반 성장: 지난 8주 동안 주마다 가장 빠른 타수 ---------- */
+const WEEKS = 8;
+let weekPlays = null; /* 오래된 주부터 [{ 공개 번호: 그 주 기록 }] */
+async function loadGrowth() {
+  const { collection, getDocs } = fb;
+  try {
+    weekPlays = await Promise.all(Array.from({ length: WEEKS }, async (_, i) => {
+      const s = await getDocs(collection(db, 'plays', weekKey(new Date(Date.now() - (WEEKS - 1 - i) * 7 * 86400000)), 'students'));
+      return Object.fromEntries(s.docs.map((d) => [d.id, d.data()]));
+    }));
+  } catch (err) {
+    console.warn(err);
+    weekPlays = null;
+    el('g-sum').textContent = '기록을 불러오지 못했어요. 인터넷 연결을 확인하고 새로 고침해 주세요.';
+    return;
+  }
+  drawGrowth();
+}
+function growthRows() {
+  const m = el('g-mode').value, sort = el('g-sort').value;
+  const rows = roster.map((r, i) => {
+    const docs = weekPlays.map((w) => w[r.pid]);
+    const v = docs.map((d) => { const b = (d && d.best) || {}; return (m === 'max' ? Math.max(0, ...Object.values(b)) : b[m]) || 0; });
+    const has = v.filter(Boolean);
+    return { no: r.no || i + 1, name: r.name, v, up: has.length > 1 ? has[has.length - 1] - has[0] : null, plays: docs.reduce((a, d) => a + ((d && d.plays) || 0), 0) };
+  });
+  const last = WEEKS - 1;
+  if (sort === 'up') rows.sort((a, b) => (b.up == null ? -1e9 : b.up) - (a.up == null ? -1e9 : a.up) || a.no - b.no);
+  if (sort === 'idle') rows.sort((a, b) => !!a.v[last] - !!b.v[last] || a.no - b.no);
+  return rows;
+}
+const weekHead = () => Array.from({ length: WEEKS }, (_, i) => (i === WEEKS - 1 ? '이번 주' : `${weekSpan(WEEKS - 1 - i)[0]}~`));
+const signed = (n) => (n == null ? '' : n > 0 ? `+${n}` : String(n));
+function drawGrowth() {
+  if (!weekPlays) return;
+  const rows = growthRows(), last = WEEKS - 1, max = Math.max(1, ...rows.flatMap((r) => r.v));
+  const now = rows.filter((r) => r.v[last]), both = now.filter((r) => r.v[last - 1]);
+  const avg = both.length ? Math.round(both.reduce((a, r) => a + r.v[last] - r.v[last - 1], 0) / both.length) : 0;
+  el('g-sum').textContent = `이번 주에 기록을 남긴 학생은 ${rows.length}명 가운데 ${now.length}명입니다.`
+    + (!both.length ? '' : ` 지난주에도 기록이 있는 ${both.length}명은 ${avg ? `평균 ${Math.abs(avg)}타 ${avg > 0 ? '빨라졌습니다' : '느려졌습니다'}` : '평균이 지난주와 같습니다'}.`);
+  el('g-head').innerHTML = `<tr><th>번호</th><th>이름</th>${weekHead().map((x) => `<th>${x}</th>`).join('')}<th>늘어난 타수</th><th>8주 판 수</th></tr>`;
+  el('growth').innerHTML = rows.map((r) => `<tr><td>${r.no}</td><td>${esc(r.name)}</td>${r.v.map((x) => (x ? `<td class="v" style="--a:${(0.06 + 0.4 * x / max).toFixed(2)}">${x}</td>` : '<td></td>')).join('')}
+    <td class="${r.up > 0 ? 'up' : ''}">${signed(r.up)}</td><td>${r.plays}판</td></tr>`).join('') || failRow(WEEKS + 4, '아직 학생이 없어요. 위에서 코드를 만들어 주세요.');
+}
+el('g-mode').addEventListener('change', drawGrowth);
+el('g-sort').addEventListener('change', drawGrowth);
+el('g-csv').addEventListener('click', () => {
+  if (!weekPlays) return;
+  saveCsv([['번호', '이름', ...weekHead(), '늘어난 타수', '8주 판 수'], ...growthRows().map((r) => [r.no, r.name, ...r.v.map((x) => x || ''), signed(r.up), r.plays])],
+    `타다닥_우리반성장_${el('g-mode').selectedOptions[0].text}.csv`);
 });
 
 /* ---------- 공동 보스 ---------- */

@@ -43,6 +43,11 @@
   .setup { background: #fff8e0; box-shadow: 0 0 0 2px #f0d890, 0 4px 0 #e8c860; }
   .setup ol { line-height: 1.9; }
   code { background: #eef0f8; padding: 1px 5px; }
+  .wide-table { overflow-x: auto; }
+  .heat th, .heat td { text-align: right; white-space: nowrap; }
+  .heat th:nth-child(2), .heat td:nth-child(2) { text-align: left; }
+  .heat td.v { border-left: 2px solid #fff; background: rgba(42,120,214,var(--a)); }
+  .heat td.up { color: #1a8a3a; }
   .cards { display: none; }
   @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
   @media print {
@@ -113,6 +118,20 @@
     </section>
 
     <section class="card">
+      <h2>우리 반 성장 <small>지난 8주, 주마다 가장 빠른 타수</small></h2>
+      <p class="note" id="g-sum">불러오는 중…</p>
+      <div class="row">
+        <select id="g-mode" aria-label="모드">
+          <option value="max">네 모드 가운데 가장 빠른 것</option><option value="runner">낱말 러너</option><option value="sing">노래 무대</option><option value="raid">보스 레이드</option><option value="fight">타자 격투</option>
+        </select>
+        <select id="g-sort" aria-label="차례"><option value="no">번호 순서</option><option value="up">많이 늘어난 순서</option><option value="idle">이번 주에 안 한 학생 먼저</option></select>
+        <button class="ghost" id="g-csv">CSV 내려받기</button>
+      </div>
+      <div class="wide-table"><table class="heat" style="margin-top:10px"><thead id="g-head"></thead><tbody id="growth"></tbody></table></div>
+      <p class="note" style="margin:10px 0 0">빈칸은 그 주에 기록이 없다는 뜻입니다. 칸이 진할수록 빠릅니다. '늘어난 타수'는 첫 기록과 마지막 기록의 차이이고, 정확도 80%를 넘긴 판만 셉니다.</p>
+    </section>
+
+    <section class="card">
       <h2>기록 관리</h2>
       <p class="note">잘못된 기록(친구 코드로 대신 친 경우 등)을 지울 수 있습니다. 코드가 친구에게 알려졌다면 명단에서 <b>코드 바꾸기</b>를 누르세요. 기록은 그대로 이어집니다. 칭호 계산에 쓰는 이번 주 판 수만 비우려면 명단의 <b>판 수 비우기</b>를 누르세요. 표를 CSV로 내려받아 성적 참고 자료로 쓸 수 있습니다.</p>
       <div class="row">
@@ -131,7 +150,7 @@
 </main>
 
 <script src="js/config.js?v=2"></script>
-<script src="js/util.js?v=4"></script>
-<script src="js/teacher.js?v=3" type="module"></script>
+<script src="js/util.js?v=5"></script>
+<script src="js/teacher.js?v=4" type="module"></script>
 </body>
 </html>

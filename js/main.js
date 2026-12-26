@@ -2,7 +2,7 @@
 'use strict';
 const MODE_LIST = [
   { id: 'runner', key: '1', tag: '낱말', name: '낱말 러너', color: '#29e7ff', desc: '박자에 맞춰 낱말을 치면 네모가 장애물을 훌쩍 뛰어넘어요.', get m() { return Runner; } },
-  { id: 'sing', key: '2', tag: '짧은글', name: '노래 무대', color: '#ff6fae', desc: '짧은 글을 치는 대로 가수가 한 음절씩 노래를 불러요.', get m() { return Sing; } },
+  { id: 'sing', key: '2', tag: '짧은글', name: '노래 무대', color: '#ff6fae', desc: '노랫말을 치는 대로 가수가 부르고, 후렴은 관객이 함께 외쳐요.', get m() { return Sing; } },
   { id: 'raid', key: '3', tag: '긴글', name: '보스 레이드', color: '#b06aff', desc: '긴 글을 끝까지 쳐서 우리 반 공동 보스를 쓰러뜨려요.', get m() { return Raid; } },
   { id: 'fight', key: '4', tag: '낱말+짧은글+긴글', name: '타자 격투', color: '#ff5a3c', desc: '캐릭터를 골라 낱말 → 짧은글 필살기 → 긴글 초필살기로 겨뤄요.', get m() { return Fight; } },
 ];
@@ -139,6 +139,7 @@ const App = (() => {
       const act = a.dataset.act;
       if (act === 'rank') rank();
       if (act === 'titles') titlesBox();
+      if (act === 'growth') growthBox();
       if (act === 'settings') settings();
       if (act === 'logout') logout();
     });
@@ -158,12 +159,12 @@ const App = (() => {
     $('#quest-strip').classList.toggle('all', all);
   }
 
-  function startMode(id) {
+  function startMode(id, o = {}) {
     const m = MODE_LIST.find((x) => x.id === id);
     if (!m || !m.m) return;
     Sound.ensure();
     Sound.sfx.select();
-    Play.start(m.m, {});
+    Play.start(m.m, o);
   }
 
   async function lobby() {
@@ -349,6 +350,30 @@ const App = (() => {
     });
   }
 
+  /* ---------- 내 기록 ---------- */
+  async function growthBox() {
+    if (busy) return;
+    busy = true;
+    Sound.sfx.select();
+    /* 학교 인터넷이 느리면 누른 것이 먹었는지 알 수 있게 */
+    const slow = setTimeout(() => toast('기록을 불러오는 중이에요…', 9000), 300);
+    let d = null;
+    try { d = await Promise.all([Store.growth(Growth.WEEKS), Store.achLoad()]); } catch (e) { console.warn(e); }
+    clearTimeout(slow);
+    $('#toast').hidden = true;
+    busy = false;
+    if (screen !== 'lobby' || modalClose) return;
+    if (!d) { toast('기록을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', 3200); return; }
+    modal(Growth.html(d[0], d[1] && d[1].tot, Coach.weakList()), (card) => {
+      const prev = card.onclick;
+      card.onclick = (e) => {
+        prev(e);
+        if (e.target.closest('[data-weak]')) { modalClose(); startMode('runner', { weak: true }); }
+      };
+      card.classList.add('wide');
+    });
+  }
+
   /* ---------- 설정 ---------- */
   function settings() {
     Sound.sfx.select();
@@ -387,17 +412,19 @@ const App = (() => {
     card.onclick = (e) => { if (e.target.closest('[data-close]')) { Sound.sfx.back(); close(); } };
     m.onclick = (e) => { if (e.target === m) close(); };
     if (setup) setup(card);
-    const f = $('button, input', card);
+    const f = $('[data-focus]', card) || $('button, input', card);
     if (f) f.focus();
   }
 
   /* ---------- 키보드 ---------- */
   document.addEventListener('keydown', (e) => {
     if (modalClose) { if (e.key === 'Escape') { e.preventDefault(); modalClose(); } return; }
+    if (e.ctrlKey || e.altKey || e.metaKey) return; /* 새로 고침(Ctrl+R) 같은 브라우저 단축키는 그대로 둔다 */
     if (screen === 'lobby') {
       const m = MODE_LIST.find((x) => x.key === e.key);
       if (m && !e.repeat) { e.preventDefault(); startMode(m.id); return; }
       if (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ') { e.preventDefault(); rank(); }
+      if (e.key === 'g' || e.key === 'G' || e.key === 'ㅎ') { e.preventDefault(); growthBox(); }
     } else if (screen === 'rank') {
       if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); Sound.sfx.back(); lobby(); }
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {

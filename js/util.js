@@ -51,6 +51,12 @@ function weekKey(d = new Date()) {
 /* 한국 시각으로 오늘 (YYYYMMDD) */
 function dayKey(d = new Date()) { const k = kstDate(d); return `${k.getUTCFullYear()}${String(k.getUTCMonth() + 1).padStart(2, '0')}${String(k.getUTCDate()).padStart(2, '0')}`; }
 function prevWeekKey() { return weekKey(new Date(Date.now() - 7 * 86400000)); }
+/* n주 전 월요일과 일요일 (한국 시각). 화면에 적을 때만 쓴다 */
+function weekSpan(n = 0) {
+  const k = kstDate(new Date(Date.now() - n * 7 * 86400000));
+  const mon = new Date(k.getTime() - ((k.getUTCDay() || 7) - 1) * 86400000);
+  return [mon, new Date(mon.getTime() + 6 * 86400000)].map((x) => `${x.getUTCMonth() + 1}월 ${x.getUTCDate()}일`);
+}
 function monthKey(d = new Date()) { const k = kstDate(d); return `m${k.getUTCFullYear()}-${String(k.getUTCMonth() + 1).padStart(2, '0')}`; }
 
 const LS = {
@@ -69,7 +75,8 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function fmt(n) { return Math.round(n).toLocaleString('ko-KR'); }
+const NUM = new Intl.NumberFormat('ko-KR'); /* 매 프레임 쓰므로 한 번만 만들어 둔다 */
+function fmt(n) { return NUM.format(Math.round(n)); }
 
 /* 짧은 알림 */
 let toastTimer = 0;

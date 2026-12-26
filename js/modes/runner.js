@@ -16,8 +16,9 @@ const Runner = (() => {
   const BPM = 128;
   const BEAT = 60 / BPM;
   const GEARS = [1, 1.5, 2, 3];
+  const WAITS = [1, 0.85, 0.7, 0.55, 0.42, 0.32]; /* 입문에서 손을 기다려 주는 정도 */
   const SPEEDS = [
-    { name: '입문', kpm: 60, px: 64 },
+    { name: '입문', kpm: 60, px: 64, tag: '내 속도' },
     { name: '1단', kpm: 90, px: 72 },
     { name: '2단', kpm: 150, px: 84 },
     { name: '3단', kpm: 220, px: 96 },
@@ -90,17 +91,18 @@ const Runner = (() => {
   }
 
   /* ---------- 길 만들기 ---------- */
-  /* 한 구간의 낱말 수: 천천히 치는 속도에서는 한 판이 너무 길어지지 않게 여섯 개 */
-  const perSec = () => (S.speed <= 1 ? 6 : 8);
+  /* 한 구간의 낱말 수: 천천히 치는 속도에서는 한 판이 너무 길어지지 않게 여섯 개, 아직 손이 느린 학생은 네 개 */
+  const perSec = () => (S.speed > 1 ? 8 : !S.speed && S.best > 0 && S.best < (LEVELS[S.level].hole ? 60 : 35) ? 4 : 6);
   function pickWords(n) {
     const lv = LEVELS[S.level];
     const pool = wordsFor(lv.words - (S.speed === 0 ? 1 : 0));
     let list = shuffle(pool);
     while (list.length < n) list = list.concat(shuffle(pool));
     list = list.slice(0, n);
-    /* 자주 틀린 글자가 든 낱말을 몇 개 섞는다 */
+    /* '내 기록'에서 연습하러 왔으면 자주 틀린 글자가 든 말로 길을 채우고, 보통 때는 그런 낱말을 몇 개만 섞는다 */
+    const weak = S.opts.weak ? Coach.weakRun(n, S.speed ? 12 : 9) : Coach.weakWords(pool, 4);
     let k = n - 1;
-    for (const w of Coach.weakWords(pool, 4)) if (!list.includes(w)) list[k--] = w;
+    for (const w of weak) if (!list.includes(w)) list[k--] = w;
     /* 뒤 구간으로 갈수록 긴 낱말이 나온다. 구간 안에서는 섞는다 */
     list.sort((a, b) => Hangul.keysOf(a) - Hangul.keysOf(b));
     const out = [];
@@ -172,7 +174,9 @@ const Runner = (() => {
   function curObs() { return S.obs.find((o) => !o.armed); }
   function nextUnpassed() { return S.obs.find((o) => !o.passed); }
   /* 지금 속도(px/초)와, 앞 낱말의 장애물에 부딪힐 때까지 남은 초 */
-  const speed = () => S.px * S.slow * GEARS[S.gi];
+  const speed = () => S.px * S.slow * S.wait * GEARS[S.gi];
+  /* 천천히 달릴 때는 곡도 함께 느려져서, 뛰는 자리가 늘 박자 위에 놓인다 */
+  const tempo = () => Sound.music.tempo(Math.max(0.5, S.slow * S.wait));
   function timeLeft(o = curObs()) { return o ? Math.max(0, (o.x + TYPES[o.type].hit - S.cx) / speed()) : Infinity; }
 
   function setWord() {
@@ -186,6 +190,7 @@ const Runner = (() => {
       complete(res) { armed(o, res); },
     }));
     S.st = Typer.state;
+    S.wordT = S.t;
     renderPanel();
   }
 
@@ -195,7 +200,10 @@ const Runner = (() => {
     o.armT = S.t;
     S.calm = false;
     S.stats.add(res);
-    const fast = res.keys / (res.time / 1000) >= (SPEEDS[S.speed].kpm / 60) * 0.95;
+    /* 입문의 PERFECT는 60타 또는 내 평소 빠르기를 넘기면 된다 */
+    const kps = res.keys / (res.time / 1000), aim = SPEEDS[S.speed].kpm / 60;
+    const fast = kps >= (S.speed ? aim : Math.min(aim, S.pace)) * 0.95;
+    S.pace += (clamp(kps, 0.2, 3) - S.pace) * 0.4;
     let rate, pts;
     if (res.errors === 0 && fast) { rate = 'PERFECT'; pts = 300; Sound.sfx.perfect(); S.perfects++; }
     else if (res.errors === 0) { rate = 'GREAT'; pts = 200; Sound.sfx.coin(); }
@@ -207,7 +215,7 @@ const Runner = (() => {
     if (o.clean) {
       S.clean++;
       if (S.slow < 1 && ++S.easyN >= 3) {
-        S.easyN = 0; S.slow = S.slow < 0.8 ? 0.85 : 1;
+        S.easyN = 0; S.slow = S.slow < 0.8 ? 0.85 : 1; tempo();
         G.P.num(200, 118, S.slow === 1 ? '원래 속도로!' : '조금 빠르게!', { size: 12, color: '#b8ffb0', vy: -8, g: 0, life: 1.1 });
       }
       if (S.clean >= 8 && !S.fever) {
@@ -238,14 +246,35 @@ const Runner = (() => {
     G.P.num(200, 64, '피버 끝', { size: 12, color: '#c8c8e8', vy: -8, g: 0, life: 0.8 });
   }
 
+  /* 입문은 치는 손을 기다려 준다. 박자마다 남은 글자를 이 학생의 빠르기로 다 칠 시간이 있는지 보고, 모자라면 한 단씩 천천히 달린다.
+     여유가 넉넉해지면 새 낱말에서 한 단씩 되돌린다(곡이 낱말마다 들쭉날쭉하지 않게). 손을 아예 멈추면 기다리지 않고 부딪힌다 */
+  function easeOff() {
+    if (S.speed) return;
+    const o = curObs();
+    let k = 1;
+    if (o) {
+      const p = S.st ? S.st.prog : 0, all = Hangul.keysOf(o.w), left = Hangul.keysOf(o.w.slice(p)), t = S.t - S.wordT;
+      const kps = Math.min(S.pace, Math.max(0.25, t > 2 ? (all - left + 2) / t : 9));
+      k = (o.x + TYPES[o.type].hit - S.cx) / (S.px * S.slow * (left / kps + (p ? 0.6 : 1.1)));
+    }
+    let i = WAITS.findIndex((w) => w <= k);
+    if (i < 0) i = WAITS.length - 1;
+    const now = WAITS.indexOf(S.wait), next = i > now ? i : i < now && o !== S.waitObs && k >= WAITS[now - 1] * 1.12 ? now - 1 : now;
+    S.waitObs = o;
+    if (next === now) return;
+    S.wait = WAITS[next];
+    if (S.wait < 1) S.gi = 0;
+    tempo();
+  }
+
   /* 부스터: 박자마다 앞에 남은 여유를 보고 단을 올리거나 내린다.
      올릴 때는 빨라진 뒤에도 다음 낱말을 치고 2초가 남을 때만 올려서, 부스터 때문에 부딪히는 일이 없게 한다 */
   function shiftGear() {
-    if (S.calm) return; /* 부딪힌 뒤 첫 낱말을 마칠 때까지는 부스터를 켜지 않는다 */
+    if (S.calm || S.wait < 1) return; /* 부딪힌 뒤 첫 낱말을 마칠 때까지, 그리고 손을 기다리는 동안에는 부스터를 켜지 않는다 */
     const o = curObs();
     const base = S.px * S.slow;
     const lead = o ? (o.x + TYPES[o.type].hit - S.cx) / base : Infinity;
-    const kps = Math.max(SPEEDS[S.speed].kpm, S.stats.kpm * 0.9) / 60;
+    const kps = S.speed ? Math.max(SPEEDS[S.speed].kpm, S.stats.kpm * 0.9) / 60 : S.pace * 0.9;
     const need = o ? 1 + o.keys / kps : 0;
     let g = S.gi;
     if (g < GEARS.length - 1 && lead / GEARS[g + 1] >= need + 2) g++;
@@ -322,6 +351,7 @@ const Runner = (() => {
     S.cam = S.cx - S.sx;
     G.P.num(200, 100, `${S.attempt}번째 도전 · 조금 느리게!`, { size: 12, color: '#fff7a8', vy: -6, g: 0, life: 1.5 });
     Sound.music.play(SONGS.runner, Math.min(2, S.sec));
+    tempo();
     Typer.lock(false);
     Typer.focus();
   }
@@ -350,18 +380,20 @@ const Runner = (() => {
     const score = clear ? 40 + acc * 0.4 + Math.min(20, st.kpm / SPEEDS[S.speed].kpm * 20) - S.crashes * 4 : prog * 0.6;
     const next = SPEEDS[S.speed + 1];
     let tip = '';
-    if (!clear) tip = S.speed > 0 ? `${SPEEDS[S.speed - 1].name} 속도로 낮추면 끝까지 달리기 쉬워요. 미리 쳐 둘수록 안전해요!` : '장애물이 멀리 있을 때 미리 쳐 두면 부딪히지 않아요!';
-    else if (next && st.kpm >= next.kpm * 0.9 && acc >= 92) tip = `손이 아주 빨라졌어요. 이제 ${next.name}(${next.kpm}타)에 도전해 봐요!`;
+    /* 낱말을 읽는 시간 때문에 잰 타수는 달리는 속도보다 낮다. 0.74배면 다음 속도도 거의 완주한다 */
+    const faster = clear && next && st.kpm >= next.kpm * 0.74 && acc >= 92, course = LEVELS[S.level + 1];
+    if (!clear) tip = S.speed > 0 ? `${SPEEDS[S.speed - 1].name} 속도로 낮추면 끝까지 달리기 쉬워요. 미리 쳐 둘수록 안전해요!` : '입문은 치는 손을 기다려 줘요. 멈추지 말고 한 글자씩 이어서 치면 끝까지 갈 수 있어요!';
+    else if (faster) tip = `손이 아주 빨라졌어요. 이제 ${next.name}(${next.kpm}타)에 도전해 봐요!`;
     else if (S.coins < S.coinMax) tip = '별 코인은 그 낱말을 한 번도 틀리지 않고 쳐야 먹을 수 있어요.';
-    const faster = clear && next && st.kpm >= next.kpm * 0.9 && acc >= 92, course = LEVELS[S.level + 1];
     const alt = !clear ? (S.speed > 0 ? { key: 'ArrowDown', label: `${SPEEDS[S.speed - 1].name}으로 낮추기`, last: { speed: S.speed - 1 } } : null)
       : faster ? { key: 'ArrowUp', label: `${next.name}에 도전`, last: { speed: S.speed + 1 } }
-        : course ? { key: 'ArrowRight', label: `다음 코스 「${course.name}」`, last: { level: S.level + 1 } } : null;
+        : course ? { key: 'ArrowRight', label: `다음 코스 「${course.name}」`, last: { level: S.level + 1 } }
+          : next && st.kpm >= next.kpm * 0.62 ? { key: 'ArrowRight', label: `「${LEVELS[0].name}」 ${next.name}으로`, last: { level: 0, speed: S.speed + 1 } } : null;
     Play.end({
       head: clear ? 'LEVEL COMPLETE!' : 'GAME OVER',
       lose: !clear, alt,
-      sub: `${LEVELS[S.level].name} · ${SPEEDS[S.speed].name} (${SPEEDS[S.speed].kpm}타)`,
-      grade: clear ? gradeOf(score) : 'D',
+      sub: `${LEVELS[S.level].name} · ${SPEEDS[S.speed].name}${S.speed ? ` (${SPEEDS[S.speed].kpm}타)` : ''}`,
+      grade: clear ? gradeOf(score) : prog >= 75 ? 'C' : 'D',
       kpm: st.kpm, acc, keys: st.keys,
       score: st.score,
       extra: [['진행', prog, '%'], ['점수', fmt(st.score), ''], ['별 코인', `${S.coins}/${S.coinMax}`, ''], ['최고 콤보', st.maxCombo, ''], ['퍼펙트', S.perfects, '번'], ['최고 부스터', `×${GEARS[S.maxGear]}`, '']],
@@ -374,7 +406,8 @@ const Runner = (() => {
   function renderPanel() {
     const p = $('#type-panel');
     if (!S || S.phase === 'select') {
-      p.innerHTML = `<div class="tp-guide"><b>낱말 러너</b> — 낱말을 치고 <kbd>Space</kbd>를 누르면 발판이 켜지고, 네모가 저절로 뛰어넘어요.<br>
+      const weak = S && S.opts.weak ? Coach.weakList().map((w) => w.ch).join(' ') : '';
+      p.innerHTML = `<div class="tp-guide">${weak ? `<b>자주 틀린 글자 연습</b> — <b>${esc(weak)}</b> 글자가 든 말이 많이 나와요.` : '<b>낱말 러너</b> — 낱말을 치고 <kbd>Space</kbd>를 누르면 발판이 켜지고, 네모가 저절로 뛰어넘어요.'}<br>
         <kbd>←</kbd><kbd>→</kbd> 속도 · <kbd>↑</kbd><kbd>↓</kbd> 무대 · <kbd>Enter</kbd> 시작 · <kbd>Esc</kbd> 나가기 · 마우스로 눌러도 돼요</div>`;
       return;
     }
@@ -749,7 +782,7 @@ const Runner = (() => {
     for (let i = 0; i < 3; i++) tri(c, gx + i * 11, gy, 9, 14, '#05040f');
     for (let i = 0; i < 3; i++) if (i < S.gi) tri(c, gx + 1 + i * 11, gy, 7, 10, ['#ffe14a', '#ff9a1f', '#ff4a6a'][i]); else tri(c, gx + 1 + i * 11, gy, 7, 10, '#3a3560');
     if (S.gi > 0) G.text(c, `부스터 ×${GEARS[S.gi]}`, gx + 40, gy, { valign: 'm', color: ['#fff', '#ffe14a', '#ffb060', '#ff8a9a'][S.gi], bold: true });
-    else if (S.slow < 1) G.text(c, '천천히 달리는 중', gx + 40, gy, { valign: 'm', color: '#b8ffb0' });
+    else if (S.slow * S.wait < 1) G.text(c, S.wait < 1 ? '손에 맞춰 천천히' : '천천히 달리는 중', gx + 40, gy, { valign: 'm', color: '#b8ffb0' });
     else G.text(c, '미리 치면 부스터!', gx + 40, gy, { valign: 'm', color: '#a8a4d8' });
   }
 
@@ -757,7 +790,8 @@ const Runner = (() => {
   function recommended() {
     if (!S.best) return 0;
     let r = 0;
-    SPEEDS.forEach((sp, i) => { if (S.best * 0.85 >= sp.kpm) r = i; });
+    /* 낱말을 찾아 읽는 시간이 있어서 잰 타수는 달리는 속도보다 2할쯤 낮다 */
+    SPEEDS.forEach((sp, i) => { if (S.best >= sp.kpm * 0.8) r = i; });
     return r;
   }
   function drawSelect(c) {
@@ -795,7 +829,7 @@ const Runner = (() => {
       const hopY = on ? -Math.round(Math.abs(Math.sin(S.t * 5)) * 5) : 0;
       part(c, on ? 'cube1' : 'cube0', x + 5, y + 12 + hopY, pi, on ? null : { a: 0.6 });
       G.text(c, sp.name, x + 49, y + 15, { align: 'c', valign: 'm', color: on ? '#ffffff' : '#c8c8e8', bold: on });
-      G.text(c, `${sp.kpm}타`, x + 49, y + 31, { align: 'c', valign: 'm', color: on ? pal[1] : '#a29ed0' });
+      G.text(c, sp.tag || `${sp.kpm}타`, x + 49, y + 31, { align: 'c', valign: 'm', color: on ? pal[1] : '#a29ed0' });
       if (i === rec) {
         c.fillStyle = '#05040f'; c.fillRect(x + 20, y - 11, 31, 14); c.fillStyle = '#ff2e63'; c.fillRect(x + 21, y - 10, 29, 12);
         G.text(c, '추천', x + 36, y - 2, { align: 'c', valign: 'm', color: '#fff', outline: null });
@@ -810,18 +844,18 @@ const Runner = (() => {
     G.text(c, '출발!  Enter', 213, by + 11, { align: 'c', valign: 'm', color: '#fff', bold: true, outline: '#5a0020' });
     S.hit.push({ x: 146, y: by - 3, w: 134, h: 28, f: () => startRun() });
     G.text(c, S.best ? `내 최고 ${S.best}타` : '첫 도전이면 입문부터!', 14, by + 11, { valign: 'm', color: '#ffe14a' });
-    G.text(c, `목표 ${SPEEDS[S.speed].kpm}타`, 386, by + 11, { align: 'r', valign: 'm', color: PAL[spPal(S.speed)][1] });
+    G.text(c, S.speed ? `목표 ${SPEEDS[S.speed].kpm}타` : '손을 기다려 줘요', 386, by + 11, { align: 'r', valign: 'm', color: PAL[spPal(S.speed)][1] });
   }
 
   function startRun() {
     Sound.ensure();
-    if (S.opts) S.opts.last = { speed: S.speed, level: S.level };
+    S.opts.last = { speed: S.speed, level: S.level };
     Settings.set('rspeed', S.speed);
     build();
     S.phase = 'ready';
     S.phaseT = 0;
     S.cx = START; S.sx = START; S.cy = 0; S.rot = 0; S.jump = null; S.px = SPEEDS[S.speed].px;
-    S.gi = 0; S.calm = false; S.maxGear = 0; S.slow = 1; S.easyN = 0; S.beatT = 0; S.trail = []; S.squash = 0; S.happyT = 0; S.bub = null;
+    S.gi = 0; S.calm = false; S.maxGear = 0; S.slow = 1; S.wait = 1; S.waitObs = null; S.pace = S.best ? clamp(S.best / 60, 0.3, 3) : 0.5; S.easyN = 0; S.beatT = 0; S.trail = []; S.squash = 0; S.happyT = 0; S.bub = null;
     S.shields = 3; S.crashes = 0; S.perfects = 0; S.sec = 0; S.bestX = START; S.inv = 0;
     S.mode = modeOf(0); S.baseY = S.baseT = restY(S.mode); S.shipY = S.shipT = GY - 40; S.shipVy = 0;
     S.ceilH = S.mode === 'cube' ? 0 : CEIL;
@@ -888,11 +922,10 @@ const Runner = (() => {
     autoPause: true,
     howto: ['낱말을 치고 <kbd>Space</kbd>를 누르면 발판이 켜져요', '켜진 발판에서 네모가 <b>저절로</b> 뛰어요', '미리 쳐 두면 <b>부스터</b>로 더 빨리 달려요', '한 번도 안 틀리면 <b>★ 코인</b>과 피버!'],
     init(o) {
-      S = { phase: 'select', t: 0, speed: clamp(Settings.get('rspeed') ?? 0, 0, SPEEDS.length - 1), level: 0, hit: [], st: null, wrongT: 0, hop: 0, obs: [], portals: [], orbs: [], oi: 0, trail: [], cam: 0, sx: START, gi: 0, slow: 1, px: 72, happyT: 0, squash: 0, sec: 0, best: null };
+      S = { phase: 'select', t: 0, speed: clamp(Settings.get('rspeed') ?? 0, 0, SPEEDS.length - 1), level: 0, hit: [], st: null, wrongT: 0, hop: 0, obs: [], portals: [], orbs: [], oi: 0, trail: [], cam: 0, sx: START, gi: 0, slow: 1, wait: 1, px: 72, happyT: 0, squash: 0, sec: 0, best: null, opts: o };
       Store.myBest('runner').then((b) => { if (S) { S.best = b; if (Settings.get('rspeed') == null) S.speed = recommended(); } });
       Sound.music.play(SONGS.lobby, 0);
       renderPanel();
-      S.opts = o;
       if (o.retry && o.last) { S.speed = o.last.speed; S.level = o.last.level; Play.after(0, () => { if (S && S.phase === 'select') startRun(); }); }
       G.cv.onclick = (e) => {
         if (S.phase !== 'select') { Typer.focus(); return; }
@@ -947,7 +980,7 @@ const Runner = (() => {
       }
       if (S.phase !== 'run') return;
       S.beatT += dt;
-      if (S.beatT >= BEAT) { S.beatT -= BEAT; shiftGear(); }
+      if (S.beatT >= BEAT) { S.beatT -= BEAT; easeOff(); shiftGear(); }
       S.cx += speed() * dt;
       S.sx = lerp(S.sx, START + S.gi * 11, Math.min(1, dt * 4));
       S.cam = S.cx - S.sx;

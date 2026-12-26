@@ -230,6 +230,26 @@ const Store = (() => {
     } catch (e) { return []; }
   }
 
+  /* 내 지난 n주: 주마다 판 수·평균 정확도·모드별 가장 빠른 타수. 오래된 주부터 이번 주까지 차례로 돌려준다.
+     지난 주의 기록은 더 바뀌지 않으니 한 번 읽으면 기억해 둔다 */
+  const growCache = {};
+  async function growth(n) {
+    await idle();
+    const me = user;
+    if (!me) return [];
+    const read = async (k, wk) => {
+      if (mode === 'local') return local.db().plays[k] || null;
+      const s = await fb.getDoc(fb.doc(fb.db, 'plays', wk, 'students', me.pid));
+      return s.exists() ? s.data() : null;
+    };
+    return Promise.all(Array.from({ length: n }, async (_, i) => {
+      const ago = n - 1 - i, wk = weekKey(new Date(Date.now() - ago * 7 * 86400000)), k = `${wk}_${me.pid}`;
+      const p = growCache[k] !== undefined ? growCache[k] : await read(k, wk);
+      if (ago) growCache[k] = p;
+      return { ago, wk, plays: p ? p.plays : 0, acc: p && p.plays ? p.accSum / p.plays : null, best: (p && p.best) || {} };
+    }));
+  }
+
   /* 이번 주 칭호 */
   async function titles() {
     const wk = weekKey(), pw = prevWeekKey();
@@ -377,7 +397,7 @@ const Store = (() => {
   }
 
   return {
-    init, login, logout, forget, idle, save, board, myBest, titles, titlesCached, raid, addRaid, ownerOf,
+    init, login, logout, forget, idle, save, board, myBest, growth, titles, titlesCached, raid, addRaid, ownerOf,
     achLoad, award, equip, achAll,
     get mode() { return mode; }, get user() { return user; },
   };

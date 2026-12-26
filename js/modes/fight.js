@@ -63,12 +63,15 @@ const Fight = (() => {
     S.lastWord = S.queue.shift();
     return S.lastWord;
   }
-  /* 필살기 글: 이 학생 빠르기로 11초쯤에 칠 수 있는 속담 */
+  /* 필살기 글: 이 학생 빠르기로 11초쯤에 칠 수 있는 것. 천천히 치면 네 글자 사자성어, 빨라질수록 긴 속담이 나온다.
+     길이가 비슷한 것끼리는 섞고, 한 대결에서 같은 글은 되도록 다시 내지 않는다 */
   function pickSpecial() {
-    const budget = clamp(((S.stats.live() || 60) / 60) * 11, 16, 47);
-    const far = (t) => Math.abs(Hangul.keysOf(t) - budget);
-    S.lastSpecial = pick(S.specialTexts.filter((t) => t !== S.lastSpecial).sort((a, b) => far(a) - far(b)).slice(0, 9));
-    return S.lastSpecial;
+    const budget = clamp(((S.stats.live() || 60) / 60) * 11, 9, 47);
+    const far = (t) => Math.round(Math.abs(Hangul.keysOf(t) - budget) / 3);
+    const fresh = S.specialTexts.filter((t) => !S.usedSpecials.includes(t));
+    const t = pick(shuffle(fresh.length > 9 ? fresh : S.specialTexts).sort((a, b) => far(a) - far(b)).slice(0, 9));
+    S.usedSpecials.push(t);
+    return t;
   }
 
   /* ---------- 선수 ---------- */
@@ -130,7 +133,7 @@ const Fight = (() => {
     } else if (S.kind === 'special') {
       const acc = res.okChars / Math.max(1, res.chars);
       const ok = acc >= 0.7;
-      p1Attack(ok ? 'special' : 'word', ok ? (10 + res.keys * 0.55) * might() * acc : 4, res.keys, acc);
+      p1Attack(ok ? 'special' : 'word', ok ? (10 + res.keys * 0.55) * might() * f.sp * acc : 4, res.keys, acc);
       S.p1.pow = Math.min(100, S.p1.pow + 25 * f.pow);
       if (ok) S.specialsN++;
       setTarget('word');
@@ -711,12 +714,13 @@ const Fight = (() => {
         ? `남은 시간 <b id="ft-time">${Math.max(0, S.superMax - S.superT).toFixed(1)}</b>초`
         : powFull ? '<span class="ft-maxs">MAX! <kbd>↑</kbd> 또는 <kbd>Tab</kbd> 초필살기</span>'
           : `POW <span class="ft-pow sm"><i style="width:${S.p1.pow}%"></i></span>`;
+      const mean = kind === 'special' && TEXTS.idioms[S.target]; /* 사자성어는 치는 동안 뜻을 보여 준다 */
       p.innerHTML = `<div class="ft-panel sent ${kind}">
         <div class="ft-head"><span class="ft-tag">${kind === 'special' ? '필살기 · ' + esc(f.special) + ` <span class="ft-pow gather"><i style="width:${Math.round(prog() * 100)}%"></i></span> 기 모으는 중` : '초필살기 · ' + esc(f.super)}</span><span class="ft-headr">${right}</span></div>
         <div class="ft-line ${S.wrongT > 0 ? 'shake' : ''}">${charsHTML(S.target, S.st)}</div>
         <div class="ft-typed">${typedHTML(S.target, S.st)}</div>
       </div>
-      <div class="tp-hint">${kind === 'special' ? '다 치면 저절로 발동 · 하나도 안 틀리면 최대 위력 · 모으는 동안은 맞아도 절반만 아파요' : '한 글자마다 한 대! 상대가 풀려나기 전에 다 치면 마지막 일격이 가장 세요'} · <kbd>Esc</kbd> 멈춤</div>`;
+      <div class="tp-hint">${mean ? `<b class="c-y">${esc(S.target)}</b> ${esc(mean)} · 다 치면 저절로 발동` : kind === 'special' ? '다 치면 저절로 발동 · 하나도 안 틀리면 최대 위력 · 모으는 동안은 맞아도 절반만 아파요' : '한 글자마다 한 대! 상대가 풀려나기 전에 다 치면 마지막 일격이 가장 세요'} · <kbd>Esc</kbd> 멈춤</div>`;
       return;
     }
     const last = S.chain >= f.chain - 1;
@@ -1307,7 +1311,8 @@ const Fight = (() => {
     S.stageId = FIGHTERS[S.cpuPick].stage;
     S.words = wordsFor(S.lv.words);
     S.queue = [];
-    S.specialTexts = TEXTS.proverbs.filter((x) => x.length <= 22);
+    S.specialTexts = [...Object.keys(TEXTS.idioms), ...TEXTS.proverbs.filter((x) => x.length <= 22)];
+    S.usedSpecials = [];
     S.supers = superTexts();
     S.usedSupers = [];
     S.superCut = 0;

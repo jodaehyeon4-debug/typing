@@ -75,7 +75,7 @@ const Raid = (() => {
     if (!S) return;
     if (S.phase === 'select') {
       p.innerHTML = `<div class="rd-pick">${TEXTS.long.map((x, i) => `<button class="rd-text ${i === S.text ? 'on' : ''}" data-t="${i}">
-        <span class="rd-len">${x.t.length}자 · 약 ${minutes(x)}분</span><span class="rd-tt">${esc(x.title)}</span></button>`).join('')}</div>
+        <span class="rd-len">${esc(x.subj)} · 약 ${minutes(x)}분</span><span class="rd-tt">${esc(x.title)}</span></button>`).join('')}</div>
         <div class="tp-hint"><kbd>↑</kbd><kbd>↓</kbd> 글 고르기 · <kbd>←</kbd><kbd>→</kbd> 캐릭터 · <kbd>Enter</kbd> 레이드 시작 · <kbd>Esc</kbd> 나가기</div>`;
       p.onclick = (e) => {
         const a = e.target.closest('[data-t]');
@@ -200,6 +200,7 @@ const Raid = (() => {
 
   /* ---------- 싸움 ---------- */
   const fighter = () => FIGHTERS[S.fighter];
+  const perk = (k) => fighter().raid[k] || 1; /* 격투가마다 하나씩 다른 특기. 합친 힘은 비슷하다 */
   const bossDef = () => BOSSES[S.boss];
   const bossSheet = () => G.sheets[S.boss];
   const COMBO_ANIM = [[F.PA, F.PB], [F.KA, F.KB], [F.PA, F.PB], [F.UA, F.UB]]; /* 준비 → 때리기 */
@@ -235,7 +236,7 @@ const Raid = (() => {
         G.P.fx(fxs(), 'light', hx, hy, { life: 0.2, flip: S.hits % 2 === 0 });
         Sound.sfx.hit(0.4);
       } else { G.P.spark(S.x + 24, FLOOR - 62 + rand(-16, 16), 0, FX[fighter().fx]); Sound.sfx.hit(0.25); }
-      damage(k * 10 * mult * fighter().dmg, hx, hy - 10);
+      damage(k * 10 * mult * perk('hit'), hx, hy - 10);
       if (S.stats.combo === 50 || S.stats.combo === 100) { S.banner = { t: 1.3, txt: S.stats.combo === 50 ? '50콤보! 힘이 솟는다!' : '100콤보! 최고 위력!', col: 'gold' }; Sound.sfx.combo(9); }
     }
     if (S.phase !== 'fight') return;
@@ -258,7 +259,7 @@ const Raid = (() => {
     G.shake(5, 0.22); G.hitstop(4);
     Sound.sfx.hit(1.8); Sound.sfx.coin();
     if (S.crits % 4 === 1) say('crit');
-    damage(keys * 26 * fighter().dmg, hx + 6, hy - 14, { big: true });
+    damage(keys * 26 * perk('crit'), hx + 6, hy - 14, { big: true });
   }
 
   function miss() {
@@ -293,7 +294,7 @@ const Raid = (() => {
     if (S.phase === 'fight' && S.hp > 0) {
       const lineKeys = res.keys;
       const pure = res.errors === 0;
-      const dmg = lineKeys * 6 * (pure ? 1.5 : 1) * fighter().dmg;
+      const dmg = lineKeys * 6 * (pure ? 1.5 : 1) * perk('line');
       if (pure && S.php < 100) { S.php = Math.min(100, S.php + 4); G.P.num(S.x, FLOOR - 126, '체력 +4', { color: '#9dff6a', size: 12, vy: -20, g: 0, life: 0.9 }); }
       special(dmg, pure);
     }
@@ -363,7 +364,7 @@ const Raid = (() => {
   /* 막으면 보스가 비틀거리고 그동안 약점 시간(피해 2배)이 된다 */
   function counter(bySpecial) {
     if (S.atk.st !== 'windup') return;
-    const dur = clamp(4.2 * (150 / clamp(S.paceKpm, 60, 300)), 3.4, 7);
+    const dur = clamp(4.2 * (150 / clamp(S.paceKpm, 60, 300)), 3.4, 7) * perk('weak');
     S.atk = { st: 'stagger', t: 0, dur, next: 0 };
     S.guard = 0;
     S.counters++;
@@ -670,9 +671,9 @@ const Raid = (() => {
     c.fillStyle = f.color; c.fillRect(6, 70, 2, 86);
     G.text(c, f.name, 13, 81, { valign: 'm', color: f.color, bold: true });
     G.text(c, f.style, 92, 81, { align: 'r', valign: 'm', color: '#fff' });
-    G.text(c, `공격력 ×${f.dmg.toFixed(2)}`, 13, 99, { valign: 'm', color: '#fff' });
-    G.text(c, '문장 강타', 13, 121, { valign: 'm', color: '#c8c0e8' });
-    G.text(c, f.special, 13, 139, { valign: 'm', color: '#ffe14a', size: G.textCanvas(f.special, {}).width > 84 ? 10 : 12, font: G.textCanvas(f.special, {}).width > 84 ? 'Galmuri9' : 'Galmuri11' });
+    G.text(c, '특기', 13, 101, { valign: 'm', color: '#c8c0e8' });
+    G.text(c, f.raid.t, 13, 118, { valign: 'm', color: '#fff' });
+    G.text(c, f.raid.n, 13, 137, { valign: 'm', color: '#ffe14a', bold: true });
     /* 아래 띠: 고른 글 */
     const x0 = TEXTS.long[S.text];
     c.fillStyle = 'rgba(6,4,18,.86)'; c.fillRect(0, 195, G.W, 29);

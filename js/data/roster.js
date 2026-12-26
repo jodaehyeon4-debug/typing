@@ -1,4 +1,6 @@
-/* 등장인물: 모두 이 게임을 위해 새로 만든 캐릭터 */
+/* 등장인물: 모두 이 게임을 위해 새로 만든 캐릭터.
+   격투: chain 필살기까지 낱말 수, dmg 낱말 공격, sp 필살기 공격, pow 게이지 차는 빠르기. 레이드: raid 특기
+   숫자는 가상의 학생으로 수백 판씩 대결시켜, 누구를 골라도 이길 확률이 비슷하게 맞춘 값이다 */
 'use strict';
 /* 격투가 16동작 칸 번호 */
 const F = { IDLE: [0, 1, 0, 2], WALK: 3, PA: 4, PB: 5, KA: 6, KB: 7, SA: 8, SB: 9, UA: 10, UB: 11, HIT: 12, HEAVY: 13, DOWN: 14, WIN: 15 };
@@ -11,28 +13,32 @@ const FX = {
 const FIGHTERS = {
   hanbit: {
     id: 'hanbit', name: '한빛', en: 'HANBIT', style: '태권도', color: '#4aa8ff', fx: 'wind', stage: 'rooftop', portrait: 0,
-    meta: { cw: 180, ch: 122 }, stats: { 힘: 3, 속도: 4, 기술: 4 }, chain: 3, dmg: 1.0, pow: 1.0,
+    meta: { cw: 180, ch: 122 }, stats: { 힘: 3, 속도: 4, 기술: 4 }, chain: 3, dmg: 1.065, sp: 1, pow: 1.0,
+    raid: { hit: 1.12, t: '글자 공격', n: '+12%' },
     special: '바람 초승달차기', super: '회오리 백열각',
     desc: '빠르고 균형 잡힌 태권도 소년. 발끝에서 파란 바람이 인다.',
     win: '바람은 손끝에서 시작돼. 좋은 승부였어!', cheer: '한 판 더 할래? 이번에는 네가 이길 것 같아.',
   },
   seori: {
     id: 'seori', name: '서리', en: 'SEORI', style: '부채 무예', color: '#6ae0ff', fx: 'ice', stage: 'hanok', portrait: 1,
-    meta: { cw: 158, ch: 120 }, stats: { 힘: 2, 속도: 3, 기술: 5 }, chain: 3, dmg: 0.92, pow: 1.25,
+    meta: { cw: 158, ch: 120 }, stats: { 힘: 2, 속도: 3, 기술: 5 }, chain: 3, dmg: 0.93, sp: 1, pow: 1.25,
+    raid: { weak: 1.5, t: '보스 약점 시간', n: '+50%' },
     special: '서리꽃 부채바람', super: '한겨울 눈보라',
     desc: '강철 부채로 얼음 바람을 일으킨다. 얼린 상대는 잠깐 느려지고 게이지가 빨리 찬다.',
     win: '차분한 손이 가장 빠른 손이야.', cheer: '조금만 더 차분하게. 곧 나를 따라잡겠는걸?',
   },
   musoe: {
     id: 'musoe', name: '무쇠', en: 'MUSOE', style: '씨름', color: '#ff8a3d', fx: 'rock', stage: 'market', portrait: 2,
-    meta: { cw: 158, ch: 124 }, stats: { 힘: 5, 속도: 2, 기술: 3 }, chain: 4, dmg: 1.32, pow: 0.9,
+    meta: { cw: 158, ch: 124 }, stats: { 힘: 5, 속도: 2, 기술: 3 }, chain: 4, dmg: 1.01, sp: 1.6, pow: 0.9,
+    raid: { line: 1.35, t: '문장 강타', n: '+35%' },
     special: '땅울림 들배지기', super: '백두 뒤집기',
     desc: '힘이 장사인 씨름꾼. 필살기까지 낱말 네 번이 필요하지만 한 방이 무겁다.',
     win: '허허, 낱말 하나하나가 천 근이구먼!', cheer: '어깨에 힘을 빼고 치게나. 그러면 더 세진다네!',
   },
   beongae: {
     id: 'beongae', name: '번개', en: 'BEONGAE', style: '복싱', color: '#ffe14a', fx: 'elec', stage: 'market', portrait: 3,
-    meta: { cw: 152, ch: 121 }, stats: { 힘: 3, 속도: 5, 기술: 2 }, chain: 2, dmg: 0.86, pow: 1.0,
+    meta: { cw: 152, ch: 121 }, stats: { 힘: 3, 속도: 5, 기술: 2 }, chain: 2, dmg: 1.05, sp: 0.87, pow: 1.0,
+    raid: { crit: 1.7, t: '급소 공격', n: '+70%' },
     special: '벼락 스트레이트', super: '천둥 연타',
     desc: '번개처럼 빠른 주먹. 낱말 두 번만 맞혀도 필살기가 이어진다.',
     win: '번쩍! 봤지? 이게 번개 타자야!', cheer: '아슬아슬했어! 다음 판에 또 붙자!',

@@ -216,6 +216,19 @@ const Coach = (() => {
     return shuffle(pool).map((s) => [s, [...s].reduce((a, ch) => a + (w[ch] || 0) + Hangul.jamo(ch).slice(1).reduce((q, j) => q + (jam[j] || 0), 0), 0) / s.length])
       .filter((x) => x[1] > 0.12).sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]);
   }
+  /* 자주 틀린 글자 연습: 글자마다 돌아가며 그 글자가 든 말을 하나씩 꺼내 n개까지 모은다 */
+  function weakRun(n, maxKeys) {
+    const words = shuffle(wordBank()).filter((s) => Hangul.keysOf(s) <= maxKeys), out = [];
+    const piles = weakList(8).map((w) => words.filter((s) => s.includes(w.ch)));
+    for (let i = 0; out.length < n && piles.some((p) => p[i]); i++) for (const p of piles) if (p[i] && out.length < n && !out.includes(p[i])) out.push(p[i]);
+    return out;
+  }
+  /* 요즘 가장 자주 틀린 글자와, 그 글자를 칠 때 누르는 글쇠 */
+  function weakList(n = 6) {
+    return Object.entries(LS.get(weakKey(), {})).sort((a, b) => b[1] - a[1]).slice(0, n).map(([ch]) => ({
+      ch, keys: Hangul.keySeq(ch).map((q) => { const f = byKey[SHIFT[q] || q][2]; return { ch: q, f, text: (SHIFT[q] ? `${f < 4 ? '오른쪽' : '왼쪽'} Shift + ` : '') + FINGER[f] }; }),
+    }));
+  }
   function gameMiss() { return game ? Object.entries(game).sort((a, b) => b[1] - a[1]).slice(0, 6) : []; }
 
   /* ---------- 연결 ---------- */
@@ -243,5 +256,5 @@ const Coach = (() => {
     wrap('char', fly);
     return h;
   }
-  return { attach, detach, refresh, layout, hook, weakWords, gameMiss, saveWeak, forget(id) { delete topCache[id]; }, top5, get best() { return best; }, get shown() { return shown; } };
+  return { attach, detach, refresh, layout, hook, weakWords, weakRun, weakList, gameMiss, saveWeak, forget(id) { delete topCache[id]; }, top5, get best() { return best; }, get shown() { return shown; } };
 })();
