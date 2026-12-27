@@ -811,7 +811,7 @@ const Raid = (() => {
         /* 달려들고 물러나기 (시작할 때는 화면 밖에서 뛰어 들어온다) */
         const d = S.tx - S.x, v = (S.phase === 'intro' ? 190 : 420) * dt;
         if (Math.abs(d) > v) { S.x += Math.sign(d) * v; if (S.phase === 'fight') S.trail.push({ x: Math.round(S.x), f: d > 0 ? F.RUN[Math.floor(S.t * 15) % 4] : F.WALK, t: 0 }); }
-        else if (S.x !== S.tx) { S.x = S.tx; if (S.phase === 'intro') S.anim = { f: F.POSE, t: 1.1 }; }
+        else if (S.x !== S.tx) { S.x = S.tx; if (S.phase === 'intro') S.anim = { f: F.POSE, t: 0.66 }; }
         for (const q of S.trail) q.t += dt;
         S.trail = S.trail.filter((q) => q.t < 0.16);
       }

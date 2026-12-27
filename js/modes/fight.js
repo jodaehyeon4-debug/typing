@@ -1312,7 +1312,7 @@ const Fight = (() => {
         if (p.enter > 0) {
           p.enter = Math.max(0, p.enter - dt);
           p.dx += Math.round((p.enter / ENTER) * 190) * (p.side === 0 ? -1 : 1);
-          if (!p.enter) { setAnim(p, [{ f: F.POSE, t: 1 }]); G.P.burst(p.x, FLOOR, { n: 8, cols: ['#e8dcc8', '#b0a090'], max: 90, g: 120, dir: -Math.PI / 2, spread: 1.4, type: 'px' }); Sound.sfx.swing(); }
+          if (!p.enter) { setAnim(p, [{ f: F.POSE, t: 0.52 }]); G.P.burst(p.x, FLOOR, { n: 8, cols: ['#e8dcc8', '#b0a090'], max: 90, g: 120, dir: -Math.PI / 2, spread: 1.4, type: 'px' }); Sound.sfx.swing(); }
         }
         p.walk = false;
         if (p.push > 0) { const d = Math.min(p.push, dt * 160); p.x += (p.side === 0 ? -d : d); p.push -= d; }

@@ -24,7 +24,7 @@ function stepIn(id, f) { const m = FIGHTERS[id].meta2, r = m && m.reach && m.rea
 const FIGHTERS = {
   hanbit: {
     id: 'hanbit', name: '한빛', style: '태권도', color: '#4aa8ff', fx: 'wind', stage: 'rooftop', portrait: 0,
-    meta: { cw: 182, ch: 120, ay: 119 }, meta2: { cw: 118, ch: 118, ay: 117, n: 8, reach: [46, 53, 51, 35, 45, 26, 23, 45] }, stats: { 힘: 3, 속도: 4, 기술: 4 }, chain: 3, dmg: 1.065, sp: 1, pow: 1.0,
+    meta: { cw: 182, ch: 120, ay: 119 }, meta2: { cw: 118, ch: 118, ay: 117, reach: [46, 53, 51, 35, 45, 26, 23, 45] }, stats: { 힘: 3, 속도: 4, 기술: 4 }, chain: 3, dmg: 1.065, sp: 1, pow: 1.0,
     combo: [[F.PA, F.PB, 76], [F.PA, F.X, 34], [F.KA, F.X + 2, 72], [F.PA, F.X + 1, 52], [F.X + 3, F.X + 4, 96], [F.KA, F.KB, 88], [F.X + 5, F.X + 6, 100]],
     fin: { s: [F.X + 3, F.X + 4, 96, 0], l: [F.X + 5, F.X + 6, 100, 0], b: [F.X + 5, F.X + 7, 70, 16] }, spin: F.X + 3,
     raid: { hit: 1.12, t: '글자 공격', n: '+12%' },
@@ -34,7 +34,7 @@ const FIGHTERS = {
   },
   seori: {
     id: 'seori', name: '서리', style: '부채 무예', color: '#6ae0ff', fx: 'ice', stage: 'hanok', portrait: 1,
-    meta: { cw: 156, ch: 113, ay: 112 }, meta2: { cw: 138, ch: 129, ay: 128, n: 8, reach: [65, 50, 46, 42, 66, 30, 29, 50] }, stats: { 힘: 2, 속도: 3, 기술: 5 }, chain: 3, dmg: 0.93, sp: 1, pow: 1.25,
+    meta: { cw: 156, ch: 113, ay: 112 }, meta2: { cw: 138, ch: 129, ay: 128, reach: [65, 50, 46, 42, 66, 30, 29, 50] }, stats: { 힘: 2, 속도: 3, 기술: 5 }, chain: 3, dmg: 0.93, sp: 1, pow: 1.25,
     combo: [[F.PA, F.X, 66], [F.X + 5, F.X + 1, 28], [F.X + 5, F.X + 2, 100], [F.KA, F.KB, 90], [F.PA, F.PB, 78], [F.X + 3, F.X + 4, 86]],
     fin: { s: [F.X + 3, F.X + 4, 86, 0], l: [F.X + 5, F.X + 6, 96, 18], b: [F.X + 5, F.X + 7, 74, 18] }, spin: F.X + 3,
     raid: { weak: 1.5, t: '보스 약점 시간', n: '+50%' },
