@@ -103,7 +103,7 @@ const BOSSES = {
     say: { start: '글을 모두 먹물로 지워 주마!', p1: '내 먹물이 번지고 있잖아!', p2: '두루마리를 몽땅 적셔 주마!', guard: '내 먹구름을 걷어 내다니!', hit: '먹물 맛이 어떠냐!', miss: '틀린 글자가 나를 키운다!', crit: '앗, 거기는 급소야!', down: '글이… 다시 맑아졌구나…' },
   },
   fox: {
-    id: 'fox', name: '붓꼬리 여우 말꼬리', short: '말꼬리', stage: 'grove', color: '#3fe0a0', meta: { cw: 196, ch: 155, ay: 149, cols: 4, rows: 2 },
+    id: 'fox', name: '붓꼬리 여우 말꼬리', short: '말꼬리', stage: 'grove', color: '#3fe0a0', meta: { cw: 178, ch: 159, ay: 153, cols: 4, rows: 2 },
     sheet: 'fx_fox', shot: 'wisp', big: 'green', fx: ['#ffffff', '#c8ffe8', '#3fe0a0', '#0a7a5a'], desc: '문장의 끝말만 훔쳐 가는 여우. 끝까지 맺은 문장 앞에서는 꼬리를 내린다.',
     say: { start: '네 글의 끝말은 내가 가져갈게!', p1: '앗, 내 붓꼬리가 엉켰잖아!', p2: '여우불로 몽땅 태워 버릴 테다!', guard: '내 여우불을 꺼 버리다니!', hit: '어때, 여우불 맛이?', miss: '틀린 글자는 내 간식이야!', crit: '아야, 꼬리는 안 돼!', down: '끝말은… 다 돌려줄게…' },
   },
@@ -114,7 +114,7 @@ const ASSETS = {
   hanbit_b: 'assets/fighters/hanbit_b.png', seori_b: 'assets/fighters/seori_b.png', musoe_b: 'assets/fighters/musoe_b.png', beongae_b: 'assets/fighters/beongae_b.png',
   st_rooftop: 'assets/stages/rooftop.png', st_hanok: 'assets/stages/hanok.png', st_market: 'assets/stages/market.png',
   cr_rooftop: 'assets/stages/rooftop-crowd.png', cr_hanok: 'assets/stages/hanok-crowd.png', cr_market: 'assets/stages/market-crowd.png',
-  otar: 'assets/raid/golem.png', serpent: 'assets/raid/imugi.png', library: 'assets/raid/library.png', palace: 'assets/raid/palace.png', paper: 'assets/raid/library-paper.png', bolt_off: 'assets/raid/palace-dark.png',
+  otar: 'assets/raid/golem.png', serpent: 'assets/raid/imugi.png', fox: 'assets/raid/fox.png', grove: 'assets/raid/grove.png', library: 'assets/raid/library.png', palace: 'assets/raid/palace.png', paper: 'assets/raid/library-paper.png', bolt_off: 'assets/raid/palace-dark.png',
   haram: 'assets/sing/haram.png', doyun: 'assets/sing/doyun.png', rd_books: 'assets/raid/books.png', rd_case: 'assets/raid/bookcase.png', sg_jackets: 'assets/sing/jackets.png', sg_shelf: 'assets/sing/shelf.png', concert: 'assets/sing/concert.png',
   haram_b: 'assets/sing/haram-b.png', doyun_b: 'assets/sing/doyun-b.png',
   hero: 'assets/runner/hero.png', parts: 'assets/runner/parts.png', hole: 'assets/runner/hole.png', rn_rocks: 'assets/runner/rocks.png',
