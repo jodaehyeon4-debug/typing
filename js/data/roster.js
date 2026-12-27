@@ -44,7 +44,7 @@ const FIGHTERS = {
   },
   musoe: {
     id: 'musoe', name: '무쇠', style: '씨름', color: '#ff8a3d', fx: 'rock', stage: 'market', portrait: 2,
-    meta: { cw: 166, ch: 125, ay: 117 }, meta2: { cw: 120, ch: 115, ay: 114, n: 8, reach: [58, 33, 38, 36, 51, 45, 39, 24] }, stats: { 힘: 5, 속도: 2, 기술: 3 }, chain: 4, dmg: 1.01, sp: 1.6, pow: 0.9,
+    meta: { cw: 166, ch: 125, ay: 117 }, meta2: { cw: 120, ch: 115, ay: 114, reach: [58, 33, 38, 36, 51, 45, 39, 24] }, stats: { 힘: 5, 속도: 2, 기술: 3 }, chain: 4, dmg: 1.01, sp: 1.6, pow: 0.9,
     combo: [[F.PA, F.X, 62], [F.X + 5, F.X + 1, 48], [F.PA, F.PB, 84], [F.PA, F.X + 2, 66], [F.KA, F.KB, 88], [F.X + 3, F.X + 4, 40]],
     fin: { s: [F.X + 3, F.X + 4, 40, 0], l: [F.X + 5, F.X + 6, 40, 0, 'lift'], b: [F.X + 3, F.X + 7, 64, 24] },
     raid: { line: 1.35, t: '문장 강타', n: '+35%' },
@@ -53,8 +53,8 @@ const FIGHTERS = {
     win: '허허, 낱말 하나하나가 천 근이구먼!', cheer: '어깨에 힘을 빼고 치게나. 그러면 더 세진다네!',
   },
   beongae: {
-    id: 'beongae', name: '번개', style: '복싱', color: '#ffe14a', fx: 'elec', stage: 'market', portrait: 3,
-    meta: { cw: 152, ch: 121, ay: 120 }, meta2: { cw: 136, ch: 124, ay: 123, n: 8, reach: [55, 48, 49, 34, 31, 38, 30, 51] }, stats: { 힘: 3, 속도: 5, 기술: 2 }, chain: 2, dmg: 1.05, sp: 0.87, pow: 1.0,
+    id: 'beongae', name: '번개', style: '복싱', color: '#ffe14a', fx: 'elec', stage: 'gym', portrait: 3,
+    meta: { cw: 152, ch: 121, ay: 120 }, meta2: { cw: 136, ch: 124, ay: 123, reach: [55, 48, 49, 34, 31, 38, 30, 51] }, stats: { 힘: 3, 속도: 5, 기술: 2 }, chain: 2, dmg: 1.05, sp: 0.87, pow: 1.0,
     combo: [[F.PA, F.X, 84], [F.PA, F.PB, 83], [F.X + 3, F.X + 1, 50], [F.X + 5, F.X + 2, 84], [F.PA, F.X, 84], [F.X + 3, F.X + 4, 100]],
     fin: { s: [F.X + 3, F.X + 4, 100, 0], l: [F.X + 3, F.X + 6, 104, 20], b: [F.X + 5, F.X + 7, 78, 14] },
     raid: { crit: 1.7, t: '급소 공격', n: '+70%' },
@@ -77,6 +77,11 @@ const STAGES = {
     lamps: [[125, 3, 22, 32], [155, 11, 20, 29], [182, 20, 21, 27], [212, 28, 20, 26], [240, 33, 19, 24], [326, 29, 20, 24], [356, 22, 22, 28], [389, 14, 22, 31], [423, 4, 24, 36]],
     glow: [[36, 87, 30, 0], [126, 97, 28, 0], [381, 99, 28, 0], [435, 97, 28, 0], [97, 157, 20, 1], [410, 136, 22, 1]],
     steam: [[78, 128, 16], [405, 130, 10]],
+  },
+  gym: {
+    name: '동네 체육관', img: 'st_gym', song: 'fight2', floor: 192, crowd: { img: 'cr_gym', y: 114, h: 44, sp: 4, hop: 3, arm: 1, snap: [132, 160, 118] },
+    bags: { img: 'bags_gym', at: [[40, 0, 28, 165, 0], [80, 12, 22, 144, 1.9]] },
+    glow: [[114, 20, 30, 0, '255,190,90'], [335, 20, 30, 0, '255,190,90'], [150, 54, 22, 0, '255,190,90'], [297, 54, 22, 0, '255,190,90'], [171, 75, 16, 0, '255,190,90'], [277, 75, 16, 0, '255,190,90'], [366, 90, 12, 1, '200,90,255'], [381, 80, 14, 0, '200,90,255']],
   },
   library: {
     name: '잠든 도서관', img: 'library',
@@ -112,8 +117,8 @@ const BOSSES = {
 const ASSETS = {
   hanbit: 'assets/fighters/hanbit_a.png', seori: 'assets/fighters/seori_a.png', musoe: 'assets/fighters/musoe_a.png', beongae: 'assets/fighters/beongae_a.png',
   hanbit_b: 'assets/fighters/hanbit_b.png', seori_b: 'assets/fighters/seori_b.png', musoe_b: 'assets/fighters/musoe_b.png', beongae_b: 'assets/fighters/beongae_b.png',
-  st_rooftop: 'assets/stages/rooftop.png', st_hanok: 'assets/stages/hanok.png', st_market: 'assets/stages/market.png',
-  cr_rooftop: 'assets/stages/rooftop-crowd.png', cr_hanok: 'assets/stages/hanok-crowd.png', cr_market: 'assets/stages/market-crowd.png',
+  st_rooftop: 'assets/stages/rooftop.png', st_hanok: 'assets/stages/hanok.png', st_market: 'assets/stages/market.png', st_gym: 'assets/stages/gym.png',
+  cr_rooftop: 'assets/stages/rooftop-crowd.png', cr_hanok: 'assets/stages/hanok-crowd.png', cr_market: 'assets/stages/market-crowd.png', cr_gym: 'assets/stages/gym-crowd.png', bags_gym: 'assets/stages/gym-bags.png',
   otar: 'assets/raid/golem.png', serpent: 'assets/raid/imugi.png', fox: 'assets/raid/fox.png', grove: 'assets/raid/grove.png', library: 'assets/raid/library.png', palace: 'assets/raid/palace.png', paper: 'assets/raid/library-paper.png', bolt_off: 'assets/raid/palace-dark.png',
   haram: 'assets/sing/haram.png', doyun: 'assets/sing/doyun.png', rd_books: 'assets/raid/books.png', rd_case: 'assets/raid/bookcase.png', sg_jackets: 'assets/sing/jackets.png', sg_shelf: 'assets/sing/shelf.png', concert: 'assets/sing/concert.png',
   haram_b: 'assets/sing/haram-b.png', doyun_b: 'assets/sing/doyun-b.png',

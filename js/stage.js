@@ -15,6 +15,7 @@ const Stage = (() => {
     if (st.bolts) bolts(c, st, X, t, o.stir);
     if (st.crowd) crowd(c, st, X, t, o);
     if (st.lamps) lamps(c, st, X, t);
+    if (st.bags) bags(c, st, X, t, o.hot);
     if (st.papers) papers(c, st, X, t, o.stir);
     if (st.glow) glows(c, st, X, t);
     if (st.flames) for (const [fx, fy, w] of st.flames) flame(c, X + fx, fy, w, t, st.flameCols, o.stir);
@@ -49,6 +50,21 @@ const Stage = (() => {
       for (let i = 0; i < 4; i++) {
         const a = Math.round((h * i) / 4), b = Math.round((h * (i + 1)) / 4);
         c.drawImage(im, x, y0 + y + a, w, b - a, X + x + Math.round((s * (i + 0.3)) / 3), y + a, w, b - a);
+      }
+    }
+  }
+  /* 사슬에 매달린 샌드백: 매단 곳에서 멀수록 크게 흔들리고, 큰 기술이 터지면 더 흔들린다 */
+  function bags(c, st, X, t, hot) {
+    const im = G.img[st.bags.img];
+    if (!im) return;
+    for (const [x, y, w, h, ph] of st.bags.at) {
+      const s = REDUCED ? 0 : Math.sin(t * 1.5 + ph) * (hot ? 3.4 : 1.8);
+      /* 옆으로 밀린 만큼이 같은 줄끼리 한 번에 옮긴다 */
+      for (let a = 0; a < h;) {
+        const d = Math.round((s * a) / h); let b = a + 1;
+        while (b < h && Math.round((s * b) / h) === d) b++;
+        c.drawImage(im, x, y + a, w, b - a, X + x + d, y + a, w, b - a);
+        a = b;
       }
     }
   }

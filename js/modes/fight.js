@@ -1038,7 +1038,7 @@ const Fight = (() => {
     }
     c.globalAlpha = 1;
   }
-  /* 무대마다 흩날리는 것: 한옥 꽃잎, 장터 불티, 옥상 나뭇잎 */
+  /* 무대마다 흩날리는 것: 한옥 꽃잎, 장터 불티, 옥상 나뭇잎, 체육관 불빛 속 먼지 */
   function drawAmbient(c) {
     const t = S.t, id = S.stageId;
     for (let i = 0; i < 16; i++) {
@@ -1046,6 +1046,9 @@ const Fight = (() => {
       if (id === 'market') {
         const y = 205 - ((t * sp + i * 41) % h), x = (i * 83) % 400 + Math.sin(t + i) * 10;
         c.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(t * 2 + i)); G.px(c, x, y, i % 3 ? '#ffb04a' : '#ffe9a0', i % 5 ? 1 : 2);
+      } else if (id === 'gym') {
+        const y = 24 + ((t * (2 + i % 4) + i * 29) % 150), x = ((i * 61) % 400) + Math.sin(t * 0.5 + i * 2) * 9;
+        c.globalAlpha = 0.2 + 0.4 * Math.abs(Math.sin(t * 0.8 + i)); G.px(c, x, y, i % 3 ? '#e8c890' : '#fff0c8', 1);
       } else {
         const y = (t * sp * 1.4 + i * 37) % h, x = ((i * 67 + t * (id === 'hanok' ? 14 : 34) + Math.sin(t * 1.6 + i) * 12) % 430) - 15, f = Math.floor(t * 5 + i) % 2;
         c.globalAlpha = 0.85; const col = id === 'hanok' ? (i % 3 ? '#ffb7d0' : '#fff0f6') : (i % 3 ? '#8ad06a' : '#e0e86a');
