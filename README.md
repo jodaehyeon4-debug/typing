@@ -43,7 +43,7 @@ js/data/singvoice.js 가수 목소리 파일 안에서 음절마다의 위치와
 js/data/roster.js   캐릭터·보스·무대 정보
 js/data/titles.js   모으는 칭호 54개
 js/data/quests.js   오늘의 도전
-assets/             도트 그림 (캐릭터 시트·무대·초상화)과 목소리와 구경꾼 함성 (assets/voice), 노래 모드의 가수 목소리 (assets/sing/voice). 목소리는 모두 Supertonic 3으로 만든 합성 음성
+assets/             도트 그림 (캐릭터 시트·무대·초상화)과 목소리와 구경꾼 함성 (assets/voice), 노래 모드의 가수 목소리 (assets/sing/voice). 심판·격투가·보스는 인공지능으로 더빙한 목소리, 구경꾼과 가수는 Supertonic 3으로 만든 합성 음성
 fonts/              도트 글꼴 갈무리와 둥근모 (SIL OFL)
 ```
 
