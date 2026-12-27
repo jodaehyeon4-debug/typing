@@ -691,7 +691,7 @@ const Raid = (() => {
     drawMotes(c, S.t);
     const TOP = 118, SF = 190 + Math.round(Math.sin(S.t * 1.6) * 2), X = 56, f = fighter(), B = bossDef();
     for (const d of [-40, 40]) G.fxFrame(c, bossFx(), 'aura', (Math.floor(S.t * 9) + (d > 0 ? 2 : 0)) % 4, BX + 8 + d, TOP + 14, { alpha: 0.5, flip: d > 0 });
-    G.frame(c, bossSheet(), Math.floor(S.t * 2) % 2, BX + 8, SF);
+    G.frame(c, bossSheet(), Math.floor(S.t * 2) % 2, BX + 8, SF - (bossDef().lift || 0)); /* 키가 작은 보스는 얼굴이 책꽂이에 가리지 않게 올린다 */
     /* 공동 보스의 체력 */
     const w = S.week, left = Math.max(0, 1 - w.dmg / w.max);
     G.tag(c, `이번 주 공동 보스 ${B.name}`, 393, 4, { align: 'r', trim: B.fx[2] });

@@ -85,7 +85,7 @@ const STAGES = {
     flames: [[38, 116, 20], [415, 117, 20]], flameCols: ['#fff0f4', '#e08aff', '#8a2ad8'],
   },
   palace: { name: '번개 치는 궁궐', img: 'palace', glow: [[338, 25, 38, 0, '110,140,255']], bolts: { img: 'bolt_off', h: 98, at: [[0, 142, 5.3, 1.2], [180, 94, 4.1, 3.1], [392, 56, 6.7, 5]] } },
-  grove: { name: '달빛 대숲', img: 'grove', mist: [148, 34, '#b8e6e0'], leaves: ['#6fc48a', '#3f9a72', '#b6e08a'], flies: [20, 70, 400, 90, 12] },
+  grove: { name: '달빛 대숲', img: 'grove', glow: [[95, 155, 20, 1, '255,170,80'], [277, 118, 26, 1, '255,170,80'], [344, 132, 34, 0, '255,180,90'], [369, 145, 14, 1, '255,190,90'], [224, 34, 44, 0, '190,220,230']], mist: [148, 34, '#b8e6e0'], leaves: ['#6fc48a', '#3f9a72', '#b6e08a'], flies: [20, 70, 400, 90, 12] },
 };
 const SINGERS = {
   haram: { id: 'haram', name: '하람', color: '#ff6fae', meta: { cw: 80, ch: 108, cols: 4, rows: 2 }, desc: '반짝이 무대 재킷이 트레이드마크인 노래 요정' },
@@ -103,7 +103,7 @@ const BOSSES = {
     say: { start: '글을 모두 먹물로 지워 주마!', p1: '내 먹물이 번지고 있잖아!', p2: '두루마리를 몽땅 적셔 주마!', guard: '내 먹구름을 걷어 내다니!', hit: '먹물 맛이 어떠냐!', miss: '틀린 글자가 나를 키운다!', crit: '앗, 거기는 급소야!', down: '글이… 다시 맑아졌구나…' },
   },
   fox: {
-    id: 'fox', name: '붓꼬리 여우 말꼬리', short: '말꼬리', stage: 'grove', color: '#3fe0a0', meta: { cw: 178, ch: 159, ay: 153, cols: 4, rows: 2 },
+    id: 'fox', name: '붓꼬리 여우 말꼬리', short: '말꼬리', stage: 'grove', color: '#3fe0a0', lift: 30, meta: { cw: 178, ch: 159, ay: 153, cols: 4, rows: 2 },
     sheet: 'fx_fox', shot: 'wisp', big: 'green', fx: ['#ffffff', '#c8ffe8', '#3fe0a0', '#0a7a5a'], desc: '문장의 끝말만 훔쳐 가는 여우. 끝까지 맺은 문장 앞에서는 꼬리를 내린다.',
     say: { start: '네 글의 끝말은 내가 가져갈게!', p1: '앗, 내 붓꼬리가 엉켰잖아!', p2: '여우불로 몽땅 태워 버릴 테다!', guard: '내 여우불을 꺼 버리다니!', hit: '어때, 여우불 맛이?', miss: '틀린 글자는 내 간식이야!', crit: '아야, 꼬리는 안 돼!', down: '끝말은… 다 돌려줄게…' },
   },
