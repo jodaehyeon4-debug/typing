@@ -59,7 +59,7 @@ fonts/              도트 글꼴 갈무리와 둥근모 (SIL OFL)
 3. 프로젝트 설정 → 내 앱 → 웹 앱(</>) 추가 → 나오는 `firebaseConfig` 값을 `js/config.js`의 `firebase` 칸에 붙여 넣고, `TEACHER_EMAIL`에 2번 이메일, `CLASS_NAME`에 반 이름 적기
 4. `firestore.rules`의 `TEACHER_EMAIL_HERE`를 같은 이메일로 바꿔서 Firestore → 규칙에 통째로 붙여 넣고 **게시**
 5. Authentication → 설정 → 승인된 도메인에 게임 주소(예: `아이디.github.io`) 추가
-6. `teacher.html`에 로그인 → 학생 이름을 한 줄에 한 명씩 넣어 **코드 만들기** → **코드 쪽지 인쇄**
+6. `teacher.html`에 로그인 → 학생 별명을(진짜 이름은 쓰지 않기) 한 줄에 한 명씩 넣어 **코드 만들기** → **코드 쪽지 인쇄**
 
 순위표 정렬에 색인이 필요하다는 안내가 콘솔에 뜨면, 안내 링크를 한 번 눌러 만들면 됩니다.
 

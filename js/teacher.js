@@ -96,7 +96,7 @@ async function loadRoster() {
   } catch (err) { console.warn(err); }
   el('count').textContent = `${roster.length}명`;
   el('roster').innerHTML = roster.map((r, i) => `<tr><td>${r.no || i + 1}</td><td>${esc(r.name)}</td><td class="code"><span>${r.code}</span></td><td>${plays[r.pid] || 0}판</td>
-    <td class="acts">${plays[r.pid] ? `<button class="sm" data-resetplays="${r.code}">판 수 비우기</button> ` : ''}<button class="sm" data-recode="${r.code}">코드 바꾸기</button> <button class="del" data-del="${r.code}">지우기</button></td></tr>`).join('')
+    <td class="acts">${plays[r.pid] ? `<button class="sm" data-resetplays="${r.code}">판 수 비우기</button> ` : ''}<button class="sm" data-nick="${r.code}">별명 바꾸기</button> <button class="sm" data-recode="${r.code}">코드 바꾸기</button> <button class="del" data-del="${r.code}">지우기</button></td></tr>`).join('')
     || '<tr><td colspan="5">아직 학생이 없어요. 위에서 코드를 만들어 주세요.</td></tr>';
   el('cards').innerHTML = roster.map((r, i) => `<div class="slip"><div class="t">타다닥! 키보드 파이터즈 · ${esc(cfg.CLASS_NAME || '우리 반')}</div>
     <div class="n">${r.no || i + 1}번 ${esc(r.name)}</div><div class="c">${[...r.code].map((x) => `<b>${x}</b>`).join('')}</div><div class="h">게임 첫 화면에 이 네 자리 코드를 넣으세요</div></div>`).join('');
@@ -135,15 +135,64 @@ el('roster').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-del]');
   if (!b) return;
   const r = roster.find((x) => x.code === b.dataset.del);
-  if (!r || !confirm(`${r.name} (${r.code}) 학생을 명단에서 지울까요? 이 코드로는 더 이상 들어올 수 없습니다. 지난 기록은 남습니다.`)) return;
-  try { await fb.deleteDoc(fb.doc(db, 'students', r.code)); }
+  if (!r || !confirm(`${r.name} (${r.code}) 학생을 명단에서 지울까요?\n이 코드로는 더 이상 들어올 수 없고, 순위·판 수·칭호 기록도 모두 지웁니다. 되돌릴 수 없습니다.`)) return;
+  try {
+    const recs = await recordDocs(r.pid);
+    await eachBatch(recs, (bt, d) => bt.delete(d.ref));
+    await fb.deleteDoc(fb.doc(db, 'students', r.code));
+  }
   catch (err) { console.warn(err); alert('지우지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.'); }
-  loadRoster();
+  await loadRoster(); loadGrowth(); loadRecords(); loadRaid();
+});
+
+/* ---------- 별명 바꾸기와 기록 지우기 ---------- */
+/* 한 학생(pid)의 기록, pid가 없으면 반 전체의 기록. 명단 문서는 넣지 않는다 */
+async function recordDocs(pid) {
+  const { collectionGroup, collection, getDocs } = fb;
+  const [a, b, c] = await Promise.all([getDocs(collectionGroup(db, 'entries')), getDocs(collectionGroup(db, 'students')), getDocs(collection(db, 'achv'))]);
+  return [...a.docs, ...b.docs.filter((d) => d.ref.parent.parent), ...c.docs].filter((d) => !pid || d.id === pid);
+}
+async function eachBatch(docs, fn) {
+  for (let i = 0; i < docs.length; i += 400) {
+    const bt = fb.writeBatch(db);
+    docs.slice(i, i + 400).forEach((d) => fn(bt, d));
+    await bt.commit();
+  }
+}
+/* 명단과 지난 기록에 적힌 별명을 함께 바꾼다. names: { pid: 새 별명 } */
+async function renameAll(names) {
+  const recs = (await recordDocs()).filter((d) => names[d.id]);
+  await eachBatch(recs, (bt, d) => bt.update(d.ref, { name: names[d.id] }));
+  await eachBatch(roster.filter((r) => names[r.pid]), (bt, r) => bt.update(fb.doc(db, 'students', r.code), { name: names[r.pid] }));
+}
+async function manage(msg, work) {
+  el('m-msg').className = 'msg'; el('m-msg').textContent = '바꾸는 중…';
+  try { await work(); el('m-msg').className = 'msg ok'; el('m-msg').textContent = msg; }
+  catch (err) { console.warn(err); el('m-msg').textContent = '끝까지 하지 못했어요. Firestore 규칙이 새것인지와 인터넷 연결을 확인하고 다시 눌러 주세요.'; }
+  await loadRoster(); loadGrowth(); loadRecords(); loadRaid();
+}
+el('roster').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-nick]');
+  const r = b && roster.find((x) => x.code === b.dataset.nick);
+  if (!r) return;
+  const n = (prompt('순위표에 보일 별명을 적어 주세요. 진짜 이름은 쓰지 않습니다.', r.name) || '').trim().slice(0, 20);
+  if (n && n !== r.name) manage('별명을 바꿨어요.', () => renameAll({ [r.pid]: n }));
+});
+el('m-number').addEventListener('click', () => {
+  if (!roster.length || !confirm(`명단과 지난 기록에 적힌 ${roster.length}명의 이름을 모두 '1번 선수', '2번 선수'처럼 번호로 바꿀까요?\n원래 이름은 이 화면에서 사라지니, 번호와 이름을 적은 종이를 먼저 만들어 두세요. 학생 코드는 그대로입니다.`)) return;
+  manage('모두 번호로 바꿨어요.', () => renameAll(Object.fromEntries(roster.map((r, i) => [r.pid, `${r.no || i + 1}번 선수`]))));
+});
+el('m-wipe').addEventListener('click', () => {
+  if (prompt('순위, 판 수, 칭호, 공동 보스 기록을 모두 지웁니다. 되돌릴 수 없습니다.\n계속하려면 지우기 라고 적어 주세요.') !== '지우기') return;
+  manage('기록을 모두 지웠어요. 명단과 코드는 남아 있어요.', async () => {
+    await eachBatch(await recordDocs(), (bt, d) => bt.delete(d.ref));
+    await eachBatch((await fb.getDocs(fb.collection(db, 'raid'))).docs, (bt, d) => bt.delete(d.ref));
+  });
 });
 
 el('add').addEventListener('click', async () => {
   const names = el('names').value.split('\n').map((x) => x.trim()).filter(Boolean);
-  if (!names.length) { el('add-msg').textContent = '이름을 적어 주세요.'; return; }
+  if (!names.length) { el('add-msg').textContent = '별명을 적어 주세요.'; return; }
   el('add').disabled = true;
   el('add-msg').textContent = '만드는 중…';
   const used = new Set(roster.map((r) => r.code));
@@ -151,7 +200,7 @@ el('add').addEventListener('click', async () => {
   let no = roster.reduce((m, r) => Math.max(m, r.no || 0), 0);
   let made = 0;
   try {
-    /* 한 줄에 '이름', '이름 코드', '번호 이름 코드' 어느 꼴로 적어도 된다. 코드를 적으면 그 코드로 만든다 */
+    /* 한 줄에 '별명', '별명 코드', '번호 별명 코드' 어느 꼴로 적어도 된다. 코드를 적으면 그 코드로 만든다 */
     for (const line of names) {
       const m = line.match(/^(?:(\d{1,2})[.)\s]+)?(.+?)(?:\s+(\d{4}))?$/);
       const name = (m ? m[2] : line).trim();
@@ -229,7 +278,7 @@ function saveCsv(rows, name) {
   a.click();
 }
 el('r-csv').addEventListener('click', () => {
-  const head = ['순위', '이름', '코드', '타수', '정확도', '날짜'];
+  const head = ['순위', '별명', '코드', '타수', '정확도', '날짜'];
   const rows = lastRows.map((r, i) => [i + 1, r.name, codeOf(r), r.kpm, r.acc, new Date(r.ts).toLocaleDateString('ko-KR')]);
   saveCsv([head, ...rows], `타다닥_${MODE_NAMES[el('r-mode').value]}_${el('r-period').selectedOptions[0].text}.csv`);
 });
