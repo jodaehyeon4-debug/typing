@@ -83,11 +83,13 @@ const Stage = (() => {
     const key = r + col;
     if (halos[key]) return halos[key];
     const cv = document.createElement('canvas'), n = r * 2 + 1; cv.width = cv.height = n;
-    const x = cv.getContext('2d');
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    /* 점을 하나씩 칠하면 큰 빛을 처음 켤 때 화면이 멈칫하므로 한꺼번에 찍는다 */
+    const x = cv.getContext('2d'), d = x.createImageData(n, n), q = d.data, [R, G0, B] = col.split(',').map(Number);
+    for (let j = 0, o = 0; j < n; j++) for (let i = 0; i < n; i++, o += 4) {
       const v = Math.max(0, 1 - Math.hypot(i - r, j - r) / r) * 5, lv = Math.floor(v) + (v % 1 > ((i + j) % 2 ? 0.66 : 0.33) ? 1 : 0);
-      if (lv > 0) { x.fillStyle = `rgba(${col},${(lv * 0.075).toFixed(3)})`; x.fillRect(i, j, 1, 1); }
+      if (lv > 0) { q[o] = R; q[o + 1] = G0; q[o + 2] = B; q[o + 3] = Math.round(lv * 19.1); }
     }
+    x.putImageData(d, 0, 0);
     return (halos[key] = cv);
   }
   /* 불빛 하나: [x, y, 반지름, 깜빡임(0 은은히, 1 불꽃처럼), 빛깔] */
@@ -188,5 +190,5 @@ const Stage = (() => {
     }
     c.globalAlpha = 1;
   }
-  return { draw };
+  return { draw, halo };
 })();

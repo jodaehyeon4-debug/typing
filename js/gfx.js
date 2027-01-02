@@ -34,7 +34,8 @@ const G = (() => {
   }
   function present() {
     dctx.imageSmoothingEnabled = false;
-    dctx.drawImage(off, 0, 0, cv.width, cv.height);
+    const v = typeof Juice !== 'undefined' && Juice.view(); /* 타격 카메라: 화면 점 크기로 키우므로 살짝만 다가가도 도트가 고르다 */
+    if (v) dctx.drawImage(off, v[0], v[1], v[2], v[3], 0, 0, cv.width, cv.height); else dctx.drawImage(off, 0, 0, cv.width, cv.height);
   }
 
   /* 화면 크기에 맞춰 확대 */

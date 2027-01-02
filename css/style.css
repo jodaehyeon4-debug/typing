@@ -269,6 +269,7 @@ body.big-text .rd-line.next { font-size: calc(12px * var(--fs, 2)); line-height:
 .ft-max { font: 700 24px/1.3 'Galmuri11'; color: var(--t-red); text-align: right; animation: pulse .6s ease-in-out infinite; }
 .ft-max kbd { font-size: 12px; }
 .ft-word { text-align: center; font: 700 48px/1.25 'Galmuri11'; letter-spacing: 3px; min-width: 0; overflow: hidden; }
+.ft-panel.rest > * { visibility: hidden; }
 .ft-panel.sent { display: flex; flex-direction: column; gap: 2px; justify-content: center; align-items: stretch; }
 .ft-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; height: 26px; }
 .ft-tag { font: 700 12px/14px 'Galmuri11'; color: #fff; background: var(--c1d); padding: 3px 8px 2px; }

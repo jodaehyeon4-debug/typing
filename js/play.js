@@ -55,7 +55,7 @@ const Play = (() => {
     $('#ime-warn').hidden = true;
     $('#focus-warn').hidden = true;
     G.P.clear();
-    G.fx.shake = 0; G.fx.flash = 0; G.fx.stop = 0; G.fx.slow = 1;
+    G.fx.shake = 0; G.fx.flash = 0; G.fx.stop = 0; G.fx.slow = 1; Juice.clear();
     Typer.stop();
     Typer.lock(false);
     mode.init(o);
@@ -98,6 +98,7 @@ const Play = (() => {
         runTimers(d);
         if (!mode) return;
         G.P.update(d);
+        Juice.update(d);
       }
     }
     const c = G.ctx;
@@ -113,6 +114,7 @@ const Play = (() => {
       c.fillRect(0, 0, G.W, G.H);
     }
     G.present();
+    Juice.endFrame();
   }
 
   function pause(b = true) {
@@ -196,7 +198,7 @@ const Play = (() => {
       ${r.tip ? `<div class="res-tip">${esc(r.tip)}</div>` : ''}
       <div class="res-save" id="res-save">기록 저장 중…</div>
       <div class="res-btns">
-        <button class="btn btn-hot" data-r="retry">다시 하기 <kbd>Enter</kbd></button>
+        <button class="btn btn-hot" data-r="retry">${esc(r.again || '다시 하기')} <kbd>Enter</kbd></button>
         ${alt ? `<button class="btn btn-alt" data-r="alt">${esc(alt.label)} <kbd>${ARROW[alt.key]}</kbd></button>` : ''}
         <button class="btn btn-ghost" data-r="quit">모드 고르기 <kbd>Esc</kbd></button>
       </div></div>`;

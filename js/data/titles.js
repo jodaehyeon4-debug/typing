@@ -61,6 +61,7 @@ const TITLES = [
   { id: 'ft_super', name: '오의 전수자', desc: '한 판에 초필살기 3번', r: 3, ok: (c) => c.mode === 'fight' && c.a.supers >= 3 },
   { id: 'ft_counter', name: '카운터 마스터', desc: '한 판에 카운터 5번', r: 2, ok: (c) => c.mode === 'fight' && c.a.counters >= 5 },
   { id: 'ft_all', name: '모든 파이터', desc: '네 캐릭터로 모두 이겨 보기', r: 3, ok: (c, t) => bits(t.fighters) >= 4, prog: (t) => [bits(t.fighters), 4] },
+  { id: 'ft_tour', name: '도장 깨기', desc: '한 선수로 네 상대를 차례로 꺾고 엔딩 보기', r: 3, ok: (c) => c.mode === 'fight' && c.a.tour },
   { id: 'ft_champ', name: '격투 챔피언', desc: '타자 격투 모두 20승', r: 3, ok: (c, t) => t.fWins >= 20, prog: (t) => [t.fWins, 20] },
 ];
 const TITLE_BY_ID = Object.fromEntries(TITLES.map((x) => [x.id, x]));

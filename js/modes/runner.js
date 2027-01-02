@@ -78,6 +78,7 @@ const Runner = (() => {
     if (o.a != null) c.globalAlpha = o.a;
     c.translate(Math.round(x), Math.round(y));
     if (o.fy) c.scale(1, -1);
+    if (o.sy) c.transform(2 - o.sy, 0, 0, o.sy, 0, 0);
     if (o.rot) { c.translate(0, -16); c.rotate(o.rot * Math.PI / 2); c.drawImage(im, sx, sy, HW, HH, -22, -24, HW, HH); }
     else c.drawImage(im, sx, sy, HW, HH, -22, -HF, HW, HH);
     c.restore();
@@ -216,6 +217,7 @@ const Runner = (() => {
     renderPanel();
   }
 
+  function dropRate() { const q = G.P.list; for (let i = q.length - 1; i >= 0; i--) if (q[i].o && q[i].o.rate) q.splice(i, 1); }
   function armed(o, res) {
     const t = (o.takeoff - S.cx) / speed();
     o.armed = true;
@@ -252,7 +254,9 @@ const Runner = (() => {
     const mult = (1 + Math.min(4, Math.floor(S.stats.combo / 5)) * 0.5) * (S.fever ? 2 : 1) * (1 + S.gi * 0.25);
     S.stats.score += Math.round(pts * mult * (1 + S.speed * 0.25));
     if (o.coin && o.clean) { o.jh += 18; tell('별 스티커 길이 열렸다!', { color: 'gold' }); }
-    G.P.num(S.sx + 40, GY - 62 - (S.popY = ((S.popY || 0) + 13) % 39), rate, { big: true, size: 12, color: rate === 'PERFECT' ? 'gold' : rate === 'GREAT' ? 'blue' : rate === 'OK' ? 'white' : 'pink', vy: -16, g: 0, life: 0.8, pop: true });
+    dropRate(); /* 판정 글씨는 늘 하나만, 타닥이 머리 바로 위에 */
+    G.P.num(S.sx + 30, GY - 60, rate, { rate: true, big: true, size: 12, color: rate === 'PERFECT' ? 'gold' : rate === 'GREAT' ? 'blue' : rate === 'OK' ? 'white' : 'pink', vy: -16, g: 0, life: 0.8, pop: true });
+    Juice.light(S.sx, cubeY(), rate === 'PERFECT' ? 78 : 54, rate === 'PERFECT' ? '#ffd23f' : '#7ad8ff', 0.75, 0.3);
     if (S.stats.combo > 0 && S.stats.combo % 10 === 0) { Sound.sfx.combo(S.stats.combo); tell(`${S.stats.combo} 콤보!`, { color: 'green' }); }
     /* 켜진 발판에서 빛이 튄다 */
     const px = (o.type === 'gate' ? o.x + 18 : o.takeoff) - S.cam, py = o.type === 'gate' ? o.gapY : o.mode === 'grav' ? CEIL + 6 : GY - 6;
@@ -339,7 +343,7 @@ const Runner = (() => {
     Sound.sfx.coin(); Sound.sfx.perfect();
     S.stats.score += 1000;
     const [cx, cy] = coinPos(o);
-    G.P.fx('fx_elec', 'heavy', cx - S.cam, cy, { life: 0.36 });
+    G.P.fx('fx_elec', 'heavy', cx - S.cam, cy, { life: 0.36 }); Juice.light(cx - S.cam, cy, 110, '#ffe14a', 1, 0.5); Juice.punch(cx - S.cam, cy, 0.05, 0.3); G.hitstop(4);
     for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; G.P.add({ x: cx - S.cam, y: cy, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120, drag: 3, life: 0.5, col: i % 2 ? '#ffd04a' : '#fff5c8', s: 2 }); }
     G.P.num(cx - S.cam, cy - 18, '별 스티커 +1000', { big: true, size: 12, color: 'gold', vy: -20, g: 0, life: 1, pop: true });
   }
@@ -362,7 +366,7 @@ const Runner = (() => {
     Sound.sfx.crash();
     Sound.music.stop();
     Typer.lock(true);
-    G.hitstop(5);
+    G.hitstop(10); Juice.punch(S.sx + 30, cubeY(), 0.34, 0.75, 0.5); Juice.light(S.sx, cubeY(), 120, '#ff8a5a', 1, 0.5);
     G.shake(6, 0.4);
     G.flash('#fff', 0.6, 4);
     const sx = S.sx, sy = cubeY(), cols = ['#fffdf2', '#f1e3c0', '#ffd04a', PAL[S.sec % 4][0]];
@@ -371,7 +375,7 @@ const Runner = (() => {
       const a = rand(0, Math.PI * 2), sp = rand(40, 220);
       G.P.add({ x: sx, y: sy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, g: 380, life: rand(0.5, 1.1), col: pick(cols), s: pick([1, 2, 3]), type: 'px', floor: GY, drag: 0.5 });
     }
-    S.crashObs = o;
+    S.crashObs = o; dropRate();
   }
 
   function respawn() {
@@ -795,7 +799,7 @@ const Runner = (() => {
       c.restore();
     } else {
       const t = S.jump ? clamp((S.cx - S.jump.x0) / (S.jump.x1 - S.jump.x0), 0, 1) : 0;
-      hero(c, f, sx, sy + foot, f === 20 ? { fy: grav, rot: S.jump ? Math.floor(clamp((t - 0.26) / 0.46, 0, 0.99) * 4) : Math.floor(S.t * 16) % 4 } : grav ? { fy: true } : null);
+      hero(c, f, sx, sy + foot, f === 20 ? { fy: grav, rot: S.jump ? Math.floor(clamp((t - 0.26) / 0.46, 0, 0.99) * 4) : Math.floor(S.t * 16) % 4 } : S.squash > 0 || t > 0 ? { fy: grav, sy: S.squash > 0 ? 0.86 : t < 0.26 ? 1.1 : 1.05 } : grav ? { fy: true } : null);
     }
     if (danger && Math.floor(S.t * 8) % 2) G.text(c, '!', sx + 20, sy + (grav ? 20 : -20), { align: 'c', valign: 'm', color: '#ff7a6a', bold: true, size: 24, ow: 2, outline: INK });
     for (const p of S.portals) if (Math.abs(p.x - S.cx) < 40) drawPortal(c, p, false);
@@ -996,7 +1000,7 @@ const Runner = (() => {
         return;
       }
       if (S.phase === 'crash') {
-        if (S.phaseT > 1.1) { if (S.shields <= 0) { S.phase = 'over'; results(false); } else respawn(); }
+        if (S.phaseT > 1.5) { if (S.shields <= 0) { S.phase = 'over'; results(false); } else respawn(); }
         return;
       }
       if (S.phase === 'finish') {
@@ -1086,6 +1090,8 @@ const Runner = (() => {
       drawGround(c);
       drawOrbs(c);
       drawObs(c);
+      if (S.fever && S.phase === 'run') Juice.light(S.sx, cubeY(), 84, RAINBOW[Math.floor(S.t * 7) % 5], 0.5);
+      Juice.drawLights(c, GY);
       drawCube(c);
       G.P.draw(c);
       drawBubble(c);
@@ -1098,7 +1104,7 @@ const Runner = (() => {
         G.big(c, txt, 200, 88, { size: 36, color: k === 3 ? 'green' : 'blue', scale: 1 + (1 - f) * 0.3 });
         if (k < 3) note(c, '첫 낱말을 미리 보고 준비해요', 200, 122, { bg: CREAM });
       }
-      if (S.phase === 'crash') {
+      if (S.phase === 'crash' && S.phaseT > 0.5) { /* 화면이 제자리로 돌아온 뒤에 글을 보여 준다 */
         G.big(c, S.shields > 0 ? '쿵!' : 'GAME OVER', 200, 80, { size: 24, color: 'red' });
         if (S.shields > 0) note(c, `기회 ${S.shields}번 남음 · 조금 뒤에서 다시!`, 200, 107, { bg: CREAM });
         G.big(c, `${S.crashPct}%`, 200, 132, { size: 24, color: S.crashNew ? 'gold' : 'white' });

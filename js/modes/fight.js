@@ -78,32 +78,58 @@ const Fight = (() => {
   function mkF(id, side) {
     return { id, side, x: HOME[side], hp: 100, shownHp: 100, pow: 0, f: F.IDLE[0], anim: null, dx: 0, push: 0, wins: 0, flash: 0, sm: 0, hop: 0, hopT: 0, held: null };
   }
-  const def = (p) => FIGHTERS[p.id];
+  const def = (p) => p.alt || FIGHTERS[p.id];
+  const look = (p) => skinSheet(p.id, p.skin);
+  /* ---------- 도장 깨기 ----------
+     선수마다 다른 세 사람을 차례로 꺾고 나면 자기 그림자와 겨룬다. n은 지금 몇 번째 상대인지, c는 끝까지 간 횟수.
+     끝까지 가면 이야기의 끝을 보고 새 옷을 얻는다 (한 번이면 다른 색 옷, 두 번이면 그림자 옷). 이 기기에만 적어 둔다 */
+  const tourKey = () => `ftt_${Store.user ? Store.user.pid : 'x'}`;
+  const tourOf = (id) => Object.assign({ n: 0, c: 0, skin: 0 }, (LS.get(tourKey(), {}) || {})[id]);
+  function setTour(id, o) { const all = LS.get(tourKey(), {}) || {}; all[id] = Object.assign(tourOf(id), o); LS.set(tourKey(), all); }
+  const ladder = (id) => { const i = FIGHTER_IDS.indexOf(id); return [1, 2, 3].map((k) => FIGHTER_IDS[(i + k) % 4]).concat('shadow'); };
+  const nextFoe = (id) => { const x = ladder(id)[tourOf(id).n]; return x === 'shadow' ? `그림자 ${FIGHTERS[id].name}` : FIGHTERS[x].name; };
+  const wear = (id) => Math.min(tourOf(id).skin, Math.min(2, tourOf(id).c));
   const foe = (p) => (p.side === 0 ? S.cpu : S.p1);
 
   /* sm: 이 칸으로 바뀔 때 뒤로 색 잔상을 남긴다 (칸 사이가 이어져 보이게) */
-  function setAnim(p, seq) { p.anim = { seq, i: 0, t: seq[0].t }; p.f = seq[0].f; p.sm = seq[0].sm ? SM : 0; }
+  function setAnim(p, seq) { p.anim = { seq, i: 0, t: seq[0].t }; p.f = seq[0].f; p.ft = 0; p.sm = seq[0].sm ? SM : 0; if (seq[0].fn) seq[0].fn(); }
   function stepAnim(p, dt) {
     if (!p.anim) return;
-    p.anim.t -= dt;
+    p.anim.t -= dt; p.ft += dt;
     while (p.anim && p.anim.t <= 0) {
       p.anim.i++;
       if (p.anim.i >= p.anim.seq.length) { p.anim = null; break; }
       const s = p.anim.seq[p.anim.i];
-      p.f = s.f; p.anim.t += s.t; p.sm = s.sm ? SM : 0;
+      p.f = s.f; p.ft = 0; p.anim.t += s.t; p.sm = s.sm ? SM : 0;
       if (s.fn) s.fn();
     }
   }
 
   /* 때리기: 준비 칸을 스치듯 보여 주고 때리는 칸으로. mv = [준비 칸, 때리는 칸, 높이, 뛰는 높이]. pre가 0이면 곧바로 때린다 */
   const SM = 0.08, HOP = 0.32;
-  function strike(p, mv, t, pre) {
-    setAnim(p, [...(pre ? [{ f: mv[0], t: pre }] : []), { f: mv[1], t, sm: 1 }]);
+  function strike(p, mv, t, pre, big) {
+    const w = (def(p).sw || {})[mv[1]];
+    setAnim(p, [...(pre ? [{ f: mv[0], t: pre }] : []), { f: mv[1], t, sm: 1, hit: 1, fn: () => { if (w) Juice.swoosh(p, w[0], w[1], w[2], FX[def(p).fx], big); } }, ...(big ? [{ f: mv[0], t: 0.07 }] : [])]);
     if (mv[3]) { p.hop = mv[3]; p.hopT = HOP; }
     p.step = stepIn(p.id, mv[1]); p.stepT = (pre || 0) + t;
   }
   /* 다음 글자를 기다리는 자세: 다음 기술의 준비 칸 (빙글 도는 순간에 멈춰 서지는 않게) */
   function ready(p, n) { const f = def(p), a = f.combo[n % f.combo.length][0]; return a === f.spin ? F.PA : a; }
+  /* 몸의 탄력: 때리는 순간 팔다리가 튀어 나갔다 되돌아오고, 맞으면 허리가 꺾이고, 뛰고 내릴 때 눌린다 */
+  function spring(p) {
+    const s = p.anim && p.anim.seq[p.anim.i], t = p.ft || 0, o = { reach: 1, sy: 1, lean: 0 };
+    if (s && s.hit) {
+      const w = (def(p).sw || {})[p.f];
+      o.up = !!w && w[0] === 'up' && w[1] < 40;
+      o.reach = t < 0.02 ? 0.7 : t < 0.055 ? 1.13 : t < 0.09 ? 1.05 : 1;
+      if (!o.up) o.lean = t < 0.02 ? -3 : t < 0.07 ? 3 : 1;
+    } else if (p.anim && (p.f === F.HIT || p.f === F.GUT || p.f === F.HEAVY)) { o.lean = -Math.round(7 * Math.max(0, 1 - t / 0.17)); if (t < 0.035) o.sy = 0.96; }
+    else if (p.anim && p.f === F.GUARD) o.lean = -Math.round(4 * Math.max(0, 1 - t / 0.14));
+    else if (p.anim && p.f === F.DOWN && !p.held) o.sy = t < 0.04 ? 0.8 : t < 0.09 ? 1.1 : 1;
+    if (p.hopT > 0) { const u = 1 - p.hopT / HOP; o.sy *= u < 0.12 ? 0.93 : u < 0.5 ? 1.05 : 1; }
+    if (p.land > 0) o.sy *= p.land > 0.06 ? 0.9 : 0.95;
+    return o;
+  }
   /* 맞은 자세: 센 공격은 넘어졌다가 일어나고, 낮은 공격은 배를, 높은 공격은 얼굴을 맞는다 */
   const lying = (p) => !!p.anim && p.f === F.DOWN;
   function reel(p, y, o = {}) {
@@ -183,6 +209,7 @@ const Fight = (() => {
     S.near = 1.1;
     /* 글쇠를 누르는 동안 이미 준비 자세를 잡고 있으므로 바로 때린다. 빙글 도는 기술만 도는 칸을 스친다 */
     strike(S.p1, mv, 0.17, mv[0] === f.spin ? 0.04 : 0);
+    Juice.light(p.x + p.dx - 18, FLOOR - y, 40, FX[f.fx][1], 0.55, 0.1);
     const d = 0.15 * Hangul.keysOf(ch) * might();
     p.hp = Math.max(0.5, p.hp - d);
     S.dmgDone += d;
@@ -470,12 +497,22 @@ const Fight = (() => {
   function drawShot(c, q, kind, dir, big) {
     const fx = FX[kind], rock = kind === 'rock', y = rock ? FLOOR - 26 : q.y;
     for (let i = 5; i >= 1; i--) G.disc(c, q.x - dir * i * 12, y + Math.sin(S.t * 34 + i) * 5, 8 - i, fx[Math.min(3, i - 1)]);
+    if (kind === 'dark') { G.fxFrame(c, 'fx_dark', 'heavy', Math.floor(S.t * 18) % 2, q.x, y, { flip: dir < 0 }); return; }
     G.fxFrame(c, 'elem', kind, big && Math.floor(S.t * 18) % 3 ? 1 : 0, q.x, rock ? FLOOR + 2 : y, { flip: dir < 0 });
   }
   /* 원소가 터진다 */
+  /* 바닥에서 튀어 오르는 돌조각과 먼지 */
+  function rubble(x, n) {
+    for (let i = 0; i < n; i++) G.P.add({ x: x + rand(-14, 14), y: FLOOR - 2, vx: rand(-130, 130), vy: rand(-230, -70), g: 620, drag: 0.4, floor: FLOOR + rand(0, 12), life: rand(0.5, 1), col: pick(['#4a4048', '#8d7a80', '#c8b8a8', '#2a2430']), s: i % 3 ? 2 : 3 });
+    dust(x, n >> 1);
+  }
+  function dust(x, n = 6) {
+    for (let i = 0; i < n; i++) { const d = i % 2 ? 1 : -1, r0 = rand(2, 4), v = rand(20, 70); G.P.add({ type: 'fn', x: x + d * rand(2, 14), y: FLOOR + 1, vx: d * v, vy: rand(-14, -3), drag: 3, life: rand(0.25, 0.5), fn: (c, q, k) => { c.globalAlpha = 0.5 * (1 - k); G.disc(c, q.x, q.y, Math.round(r0 + k * 3), '#d8c8b4'); c.globalAlpha = 1; } }); }
+  }
   function blast(kind, x, y) {
-    G.P.fx('elem', kind, x, kind === 'rock' ? FLOOR + 2 : y, { life: 0.5 });
+    if (kind === 'dark') G.P.fx('fx_dark', 'heavy', x, y, { life: 0.5 }); else G.P.fx('elem', kind, x, kind === 'rock' ? FLOOR + 2 : y, { life: 0.5 });
     G.P.fx('fx_' + kind, 'shock', x, FLOOR + 2, { life: 0.45 });
+    Juice.light(x, y, 120, FX[kind][1], 1, 0.5); Juice.punch(x, y, 0.1, 0.45, 0.3); rubble(x, 16);
     G.P.add({ x, y, type: 'ringx', life: 0.35, r: 6, r2: 70, col: FX[kind][1] });
     G.P.add({ x, y, type: 'ringx', life: 0.5, r: 10, r2: 110, col: '#ffffff' });
   }
@@ -491,7 +528,7 @@ const Fight = (() => {
       const o = { counter: countered, big: keys >= 10, y: mv[2] };
       o.block = guards(S.cpu, d, o);
       const lift = mv[4] === 'lift' && !o.block;
-      if (lift) { toss(p, S.cpu); o.slam = true; } else strike(p, mv, 0.24, 0.09);
+      if (lift) { toss(p, S.cpu); o.slam = true; } else strike(p, mv, 0.24, 0.09, true);
       p.lunge = 0.26;
       Sound.sfx.swing();
       shout(p, keys >= 10 ? 1 : keys >= 7 ? 0.7 : 0.4);
@@ -524,7 +561,7 @@ const Fight = (() => {
               if (fx === 'ice') chill(3);
               return;
             }
-            drawShot(c, q, fx, 1, full);
+            Juice.light(q.x, q.y, 90, FX[fx][1], 0.9); drawShot(c, q, fx, 1, full);
           },
         });
       });
@@ -577,9 +614,13 @@ const Fight = (() => {
     G.P.fx('fx_' + fxk, strong ? 'heavy' : 'light', hx, hy, { life: strong ? 0.34 : 0.22, flip: !isCpu });
     G.P.burst(hx, hy, { n: strong ? 18 : 9, cols: FX[fxk], max: strong ? 260 : 170 });
     if (o.heavy || o.slam) G.P.fx('fx_' + fxk, 'shock', p.x, FLOOR + 2, { life: 0.4 });
+    Juice.light(hx, hy, strong ? 90 : 60, FX[fxk][1], strong ? 1 : 0.7, strong ? 0.26 : 0.16);
+    if (strong || o.slam) Juice.punch(hx, hy, o.heavy ? 0.1 : 0.05, o.heavy ? 0.4 : 0.24);
+    if (o.slam || o.heavy) rubble(p.x, o.slam ? 14 : 8);
+    p.vib = strong || o.slam ? 2 : 1;
     if (o.heavy) cheer(1.5, 'wow', 0.5); else if (strong || o.slam) cheer(1, 'ooh', 0.5);
     G.shake(o.heavy ? 6 : o.slam ? 5 : 3, o.heavy ? 0.3 : o.slam ? 0.22 : 0.12);
-    G.hitstop(o.heavy ? 7 : 3);
+    G.hitstop(o.heavy ? 9 : strong || o.slam ? 7 : 4);
     Sound.sfx.hit(o.heavy ? 2.5 : 1);
     if (p.hp > 0) cry(p, strong || o.slam);
     G.P.num(p.x + rand(-6, 6), FLOOR - 116, Math.round(dmg * 10), strong ? { big: true, size: 24, color: isCpu ? 'gold' : 'red', vy: -40, g: 60, life: 0.8, pop: true } : { size: 12, color: isCpu ? '#fff7a8' : '#ff8a8a', vy: -40, g: 60, life: 0.7 });
@@ -635,13 +676,13 @@ const Fight = (() => {
       G.P.add({
         type: 'fn', x: c.x - 40, y: FLOOR - 62, vx: -360, vy: 0, life: 0.9, fn: (cx, q) => {
           if (q.x <= S.p1.x + 30 && !q.done) { q.done = true; q.life = q.t + 0.01; blast(f.fx, S.p1.x + 20, FLOOR - 62); hurt(S.p1, cpuDmg() * 1.8, { heavy: true }); return; }
-          drawShot(cx, q, f.fx, -1, false);
+          Juice.light(q.x, q.y, 80, FX[f.fx][1], 0.85); drawShot(cx, q, f.fx, -1, false);
         },
       });
     } else {
       /* 기를 모으며 버티는 사람은 들어 올리지 못한다 */
       const mv = a.mv, lift = mv[4] === 'lift' && S.kind !== 'special';
-      if (lift) toss(c, S.p1); else strike(c, mv, 0.22, 0.08);
+      if (lift) toss(c, S.p1); else strike(c, mv, 0.22, 0.08, true);
       c.lunge = 0.26;
       Sound.sfx.swing();
       shout(c, 0.6);
@@ -689,13 +730,14 @@ const Fight = (() => {
   function ko(p, slam) {
     if (S.phase !== 'fight') return;
     S.phase = 'ko';
-    S.phaseT = 0;
+    S.phaseT = 0; S.koT = null;
     S.loser = p;
     Typer.lock(true);
     if (S.kind === 'super') { S.kind = 'word'; S.freeze = false; }
     S.cut = null; S.banner = null; S.hold = 0;
     if (S.ougi && S.ougi.ph !== 'final') { S.ougi = null; S.zoom = null; }
-    G.slowmo(0.25, 1.4);
+    G.slowmo(0.25, 1.4); G.hitstop(14); p.vib = 3; S.neg = 0.05;
+    Juice.light(p.x, FLOOR - 60, 130, '#ffffff', 1, 0.5); Juice.punch(p.x, FLOOR - 62, 0.3, 0.9, 0.55);
     G.flash('#ffffff', 0.9, 2);
     G.shake(8, 0.8);
     cheer(4, 'roar', 0.9, 1.2); /* 쓰러지는 소리, K.O., 함성 차례로 */
@@ -741,6 +783,11 @@ const Fight = (() => {
     if (win) { Sound.music.play(SONGS.victory, 0); } else Sound.sfx.lose();
     S.matchWin = win;
     Play.after(0.7, () => { if (S) speak(win ? S.p1 : S.cpu, win ? 'win' : 'cheer', { duck: true }); });
+    if (win) {
+      const t = tourOf(S.pick), n = t.n + 1;
+      S.cleared = n >= 4;
+      if (S.cleared) { S.gain = t.c < 2 ? t.c + 1 : 0; setTour(S.pick, { n: 0, c: t.c + 1, skin: S.gain || t.skin }); } else setTour(S.pick, { n });
+    }
     /* 연승은 이 기기에만 적어 둔다 */
     S.streak = win ? (LS.get(streakKey(), 0) || 0) + 1 : 0;
     LS.set(streakKey(), S.streak);
@@ -757,16 +804,18 @@ const Fight = (() => {
           : win && up != null && st.kpm * 0.95 >= LV_NEED[up] ? `잘했어요! 다음에는 '${CPU_LV[up].name}' 상대에게 도전해 봐요.` : null;
     const alt = !win && down != null ? { key: 'ArrowDown', label: `${CPU_LV[down].name} 상대와 대결`, last: { lvI: down } }
       : win && up != null && st.kpm * 0.95 >= LV_NEED[up] ? { key: 'ArrowUp', label: `${CPU_LV[up].name} 상대에게 도전`, last: { lvI: up } } : null;
+    const left = 4 - tourOf(S.pick).n;
     Play.end({
-      head: win ? 'YOU WIN!' : 'YOU LOSE',
+      head: S.cleared ? '도장 깨기 성공!' : win ? 'YOU WIN!' : 'YOU LOSE',
+      again: S.cleared ? '처음부터 다시' : win ? `다음 상대 ${nextFoe(S.pick)}` : '다시 겨루기',
       lose: !win, alt,
       sub: `${def(S.p1).name} vs ${def(S.cpu).name} · ${S.lv.name} · ${S.p1.wins} : ${S.cpu.wins}${S.streak >= 2 ? ` · ${S.streak}연승!` : ''}`,
       grade: gradeOf(score100),
       kpm: st.kpm, acc: st.acc, keys: st.keys, score: Math.round(S.dmgDone * 10) + (win ? 5000 : 0),
       extra: [['결과', `${S.p1.wins}:${S.cpu.wins}`, win ? '승' : '패'], ['카운터', S.counters, '번'], ['필살기', S.specialsN, '번'], ['초필살기', S.superN, '번']],
-      tip,
+      tip: S.gain ? `${FIGHTERS[S.pick].name}의 ${S.gain === 2 ? '그림자 옷' : '새 옷'}을 얻었어요! 선수를 고를 때 Tab 키로 갈아입어요.` : win && !S.cleared && !tip ? `마지막 상대까지 ${left}명 남았어요.` : tip,
       tier: S.lvI,
-      ach: { win, perfect: win && S.cpu.wins === 0, counters: S.counters, specials: S.specialsN, supers: S.superN, fighter: S.pick, lv: S.lvI, maxCombo: st.maxCombo },
+      ach: { win, tour: !!S.cleared, perfect: win && S.cpu.wins === 0, counters: S.counters, specials: S.specialsN, supers: S.superN, fighter: S.pick, lv: S.lvI, maxCombo: st.maxCombo },
     });
   }
 
@@ -778,7 +827,7 @@ const Fight = (() => {
       const f = FIGHTERS[S.pick];
       p.innerHTML = `<div class="ft-pick"><p class="ft-desc"><b class="ft-nm" style="--c:${f.color}">${f.name}</b> ${esc(f.desc)}</p>
         <div class="sg-levels">${LV_ORDER.map((i) => `<button class="sg-lv ${i === S.lvI ? 'on' : ''}" data-lv="${i}">${CPU_LV[i].name} 상대${i === recommended() ? '<em>추천</em>' : ''}</button>`).join('')}<button class="ft-go" data-go="1">대결 시작 <kbd>Enter</kbd></button></div></div>
-      <div class="tp-hint"><kbd>←</kbd><kbd>→</kbd> 캐릭터 · <kbd>↑</kbd><kbd>↓</kbd> 상대 실력 · <kbd>Enter</kbd> 결정 · <kbd>Esc</kbd> 나가기</div>`;
+      <div class="tp-hint"><kbd>←</kbd><kbd>→</kbd> 캐릭터 · <kbd>↑</kbd><kbd>↓</kbd> 상대 실력 · ${tourOf(S.pick).c ? '<kbd>Tab</kbd> 옷 갈아입기 · ' : ''}<kbd>Enter</kbd> 결정 · <kbd>Esc</kbd> 나가기</div>`;
       p.onclick = (e) => {
         if (S.phase !== 'select') return;
         const b = e.target.closest('[data-lv]');
@@ -894,8 +943,12 @@ const Fight = (() => {
     const up = hop ? Math.round(Math.sin(k * Math.PI) * hop) : 0;
     if (fx === 'gather' || fx === 'elem') G.fxFrame(c, 'fx_' + f.fx, 'aura', Math.floor(S.t * 10) % 4, x, fl + 1, { alpha: fx === 'elem' ? 1 - k : k });
     G.ellipse(c, x, fl, 22 - (up >> 2), 4, 'rgba(0,0,0,.45)');
-    if (hit && t < SM) G.frame(c, G.sheets[S.pick], fr, x - 5, fl - up, { sil: FX[f.fx][1], alpha: 0.5 });
-    G.frame(c, G.sheets[S.pick], fr < 0 ? F.IDLE[Math.floor(S.t * 5) % 4] : fr, x + (hit || fx === 'elem' ? 4 : 0), fl - up);
+    const sh = skinSheet(S.pick, wear(S.pick)), w = hit && f.sw[fr], X = x + (hit || fx === 'elem' ? 4 : 0), rim = STAGES[f.stage].rim;
+    if (w && S.demoI !== i) Juice.swoosh('demo', w[0], w[1], w[2], FX[f.fx], fx === 'heavy');
+    S.demoI = i;
+    if (hit && t < SM) Juice.actor(c, sh, fr, x - 5, fl - up, { sil: FX[f.fx][1], alpha: 0.5 });
+    Juice.actor(c, sh, fr < 0 ? idleF(S.pick, S.t) : fr, X, fl - up, { rim, reach: hit ? (t < 0.03 ? 0.7 : t < 0.07 ? 1.13 : 1) : 1, up: !!w && w[0] === 'up' && w[1] < 40 });
+    Juice.drawSwoosh(c, () => [X, fl - up, 1]);
     if (hit) G.fxFrame(c, 'fx_' + f.fx, fx, Math.min(3, Math.floor(k * 4)), x + 46, fl - y);
     if (fx === 'elem') G.fxFrame(c, 'elem', f.fx, Math.min(3, Math.floor(k * 4.5)), x + 50, f.fx === 'rock' ? fl + 2 : fl - 60);
     if (fx === 'gather') orb(c, x + 30, fl - 62, f.fx, k, fl);
@@ -918,7 +971,7 @@ const Fight = (() => {
     const f = FIGHTERS[S.pick];
     const slide = Math.round(Math.max(0, 1 - S.pickT * 6) * -40);
     rushBg(c, f.color, S.t, 1, () => [0, 112]);
-    drawPortrait(c, f.portrait, slide, 0, 112, 224, { cut: true });
+    drawPortrait(c, f.portrait, slide, 0, 112, 224, { cut: true, skin: wear(S.pick) });
     c.fillStyle = 'rgba(6,2,10,.86)'; c.fillRect(0, 186, 112, 38);
     c.fillStyle = f.color; c.fillRect(0, 186, 112, 1);
     G.big(c, f.name, 56 + slide, 200, { size: 12, color: 'gold' });
@@ -929,7 +982,7 @@ const Fight = (() => {
     FIGHTER_IDS.forEach((id, i) => {
       const x = 119 + i * 42, y = 28, on = id === S.pick;
       G.pane(c, x, y, 36, 36, { rim: on ? 'brass' : 'steel' });
-      drawFace(c, id, x, y, 36);
+      drawFace(c, id, x, y, 36, false, wear(id));
       if (!on) { c.fillStyle = 'rgba(12,6,14,.5)'; c.fillRect(x, y, 36, 36); }
       else { c.fillStyle = Math.floor(S.t * 6) % 2 ? '#ee513c' : '#ffcf4a'; for (const q of [[x - 5, y - 5, 46, 2], [x - 5, y + 39, 46, 2], [x - 5, y - 5, 2, 46], [x + 39, y - 5, 2, 46]]) c.fillRect(...q); }
       S.hit.push({ x: x - 3, y: y - 3, w: 42, h: 42, f: () => { if (S.pick === id) confirm(); else choose(id); } });
@@ -954,42 +1007,68 @@ const Fight = (() => {
     G.text(c, `${CPU_LV[S.lvI].name}`, 279, 173, { align: 'r', valign: 'm', color: '#ffc93a', bold: true });
     cells(121, 184, 158, 4, LV_ORDER.indexOf(S.lvI) + 1, [['#f4ffe0', '#b9df76', '#86c046', '#57952f', '#1f3d14'], G.HP.ok, G.HP.low, G.HP.hit][LV_ORDER.indexOf(S.lvI)]);
     LV_ORDER.forEach((lv, i) => S.hit.push({ x: 120 + i * 40, y: 164, w: 40, h: 30, f: () => { S.lvI = lv; Sound.sfx.move(); renderPanel(); } }));
-    const st = LS.get(streakKey(), 0) || 0;
-    G.text(c, st >= 1 ? `지금 ${st}연승 중!` : '먼저 두 판을 이기면 승리', 200, 205, { align: 'c', valign: 'm', color: st >= 1 ? '#ffe14a' : '#e8d8e0', bold: st >= 1 });
+    /* 도장 깨기 길: 꺾은 상대는 도장이 찍히고, 지금 만날 상대는 테가 번쩍인다 */
+    const tour = tourOf(S.pick);
+    G.text(c, '도장 깨기', 121, 208, { valign: 'm', color: '#ffb8a0' });
+    ladder(S.pick).forEach((id, i) => {
+      const x = 186 + i * 25, y = 198, dark = id === 'shadow', past = i < tour.n, now = i === tour.n;
+      c.fillStyle = now ? (Math.floor(S.t * 4) % 2 ? '#ffcf4a' : '#ee513c') : past ? '#8b8691' : '#3d3844'; c.fillRect(x - 1, y - 1, 22, 22);
+      miniFace(c, dark ? S.pick : id, x, y, 20, dark ? 2 : 0);
+      if (past) { c.fillStyle = 'rgba(12,6,14,.62)'; c.fillRect(x, y, 20, 20); c.fillStyle = '#ee513c'; for (const [a, b] of [[4, 10], [5, 11], [6, 12], [7, 13], [8, 12], [9, 11], [10, 10], [11, 9], [12, 8], [13, 7], [14, 6]]) c.fillRect(x + a, y + b - 1, 2, 3); }
+      else if (!now) { c.fillStyle = 'rgba(12,6,14,.5)'; c.fillRect(x, y, 20, 20); }
+    });
+    /* 얻은 옷: 얼굴 아래 작은 단추로도 갈아입는다 */
+    for (let i = 0; i <= Math.min(2, tour.c) && tour.c; i++) {
+      const x = 6 + i * 20, y = 6; G.pane(c, x + 3, y + 3, 12, 12, { rim: wear(S.pick) === i ? 'brass' : 'steel' });
+      c.fillStyle = CLOTH[S.pick][i]; c.fillRect(x + 3, y + 3, 12, 12); c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(x + 3, y + 3, 12, 2); c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(x + 3, y + 12, 12, 3);
+      S.hit.push({ x, y, w: 18, h: 18, f: () => dress(i) });
+    }
   }
+  const CLOTH = { hanbit: ['#f0eef4', '#33407a', '#8a63cf'], seori: ['#1f5a5e', '#8a2a3c', '#563a94'], musoe: ['#c8302a', '#2f7ad0', '#8a63cf'], beongae: ['#7a2a9a', '#1f7a68', '#563a94'] };
+  function dress(i) { setTour(S.pick, { skin: i }); S.pickT = 0; Sound.sfx.select(); }
   function choose(id) { S.pick = id; S.pickT = 0; Sound.sfx.move(); renderPanel(); }
   function confirm() {
     if (S.phase !== 'select') return;
     Sound.sfx.select();
     Sound.announce(S.pick);
     Sound.say(S.pick, 'in', { at: 0.75, pan: -0.3, echo: 0.3 });
-    const others = FIGHTER_IDS.filter((x) => x !== S.pick);
-    S.cpuPick = pick(others);
-    S.stageId = FIGHTERS[S.cpuPick].stage;
+    const x = ladder(S.pick)[tourOf(S.pick).n];
+    S.shadow = x === 'shadow'; S.cpuPick = S.shadow ? S.pick : x;
+    S.stageId = S.shadow ? 'palace' : FIGHTERS[S.cpuPick].stage;
     S.phase = 'vs';
     S.phaseT = 0;
     Settings.set('fightLv', S.lvI);
     if (S.opts) S.opts.last = { pick: S.pick, lvI: S.lvI };
     renderPanel();
   }
+  const shadowOf = (id) => Object.assign(Object.create(FIGHTERS[id]), { name: `그림자 ${FIGHTERS[id].name}`, style: '마지막 상대', color: '#b48aff', fx: 'dark' });
+  /* 그림자와 겨룰 때는 헷갈리지 않게 그림자 옷을 벗는다 */
+  const mySkin = () => (S.shadow && wear(S.pick) === 2 ? 0 : wear(S.pick));
+  /* 작은 얼굴: 얼굴 전체가 들어오게 부드럽게 줄여 한 번만 그려 둔다 */
+  const minis = {};
+  function miniFace(c, id, x, y, n, skin) {
+    const key = id + skin; let m = minis[key];
+    if (!m) { m = document.createElement('canvas'); m.width = m.height = n; const q = m.getContext('2d'); q.imageSmoothingQuality = 'high'; const im = (skin && G.img['portraits_' + skin]) || G.img.portraits; if (!im) return; const [fx, fy] = FACE[id]; q.drawImage(im, FIGHTERS[id].portrait * 112 + fx - 8, fy - 12, 62, 62, 0, 0, n, n); if (!skin || G.img['portraits_' + skin]) minis[key] = m; }
+    c.drawImage(m, x, y);
+  }
   function drawVs(c) {
-    const k = S.phaseT, f1 = FIGHTERS[S.pick], f2 = FIGHTERS[S.cpuPick];
+    const k = S.phaseT, f1 = FIGHTERS[S.pick], f2 = S.shadow ? shadowOf(S.cpuPick) : FIGHTERS[S.cpuPick], s1 = mySkin(), s2 = S.shadow ? 2 : 0;
     const cut = (y) => Math.round(232 - y * 0.29);
     rushBg(c, f1.color, S.t, 1, (y) => [0, cut(y)]);
     rushBg(c, f2.color, S.t, -1, (y) => [cut(y), 400]);
     const a = ease.outCubic(clamp(k / 0.4, 0, 1)), x1 = Math.round(-112 + a * 138), x2 = Math.round(400 - a * 138);
-    if (a < 1) { c.globalAlpha = 0.35; drawPortrait(c, f1.portrait, x1 - 26, 0, 112, 224, { cut: true }); drawPortrait(c, f2.portrait, x2 + 26, 0, 112, 224, { cut: true, flip: true }); c.globalAlpha = 1; }
-    drawPortrait(c, f1.portrait, x1, 0, 112, 224, { cut: true });
-    drawPortrait(c, f2.portrait, x2, 0, 112, 224, { cut: true, flip: true });
+    if (a < 1) { c.globalAlpha = 0.35; drawPortrait(c, f1.portrait, x1 - 26, 0, 112, 224, { cut: true, skin: s1 }); drawPortrait(c, f2.portrait, x2 + 26, 0, 112, 224, { cut: true, flip: true, skin: s2 }); c.globalAlpha = 1; }
+    drawPortrait(c, f1.portrait, x1, 0, 112, 224, { cut: true, skin: s1 });
+    drawPortrait(c, f2.portrait, x2, 0, 112, 224, { cut: true, flip: true, skin: s2 });
     /* 가르는 빛줄 */
     for (let y = 0; y < 224; y += 2) { const x = cut(y); c.fillStyle = '#ffe9a0'; c.fillRect(x - 3, y, 7, 2); c.fillStyle = '#ffffff'; c.fillRect(x - 1, y, 3, 2); }
     /* 이름표 */
     c.fillStyle = 'rgba(6,2,10,.86)'; c.fillRect(0, 178, 400, 34);
     c.fillStyle = f1.color; c.fillRect(0, 176, 186, 2); c.fillStyle = f2.color; c.fillRect(186, 176, 214, 2);
     G.big(c, f1.name, 82, 197, { size: 24, color: 'gold' });
-    G.big(c, f2.name, 318, 197, { size: 24, color: 'gold' });
+    G.big(c, f2.name, S.shadow ? 300 : 318, 197, { size: 24, color: S.shadow ? 'purple' : 'gold' });
     G.text(c, f1.style, 142, 201, { align: 'c', valign: 'm', color: '#ffffff' });
-    G.text(c, f2.style, 258, 201, { align: 'c', valign: 'm', color: '#ffffff' });
+    if (!S.shadow) G.text(c, f2.style, 258, 201, { align: 'c', valign: 'm', color: '#ffffff' });
     if (k > 0.45) {
       const t = k - 0.45;
       if (t < 0.4) G.fxFrame(c, 'fx_red', 'heavy', Math.min(3, Math.floor(t * 10)), 200, 92, {});
@@ -1017,6 +1096,7 @@ const Fight = (() => {
     else if (S.hold > 0) dark = 0.55;
     if (dark > 0) { c.fillStyle = `rgba(4,2,12,${dark.toFixed(2)})`; c.fillRect(-60, -60, G.W + 120, G.H + 120); }
     if (!dark) drawAmbient(c);
+    Juice.drawLights(c, FLOOR);
     if (o && o.ph === 'charge') drawPillar(c, S.p1.x, clamp(o.t / CHARGE, 0, 1), FX[def(S.p1).fx]);
     else if (S.kind === 'super' && !S.cut) {
       drawPillar(c, S.p1.x, 0.2 + 0.5 * (S.superK || 0) + 0.05 * Math.sin(S.t * 12), FX[def(S.p1).fx]);
@@ -1043,7 +1123,10 @@ const Fight = (() => {
     const t = S.t, id = S.stageId;
     for (let i = 0; i < 16; i++) {
       const sp = 9 + (i * 7) % 11, h = 200;
-      if (id === 'market') {
+      if (id === 'palace') {
+        const y = 210 - ((t * sp * 1.3 + i * 41) % h), x = (i * 83) % 400 + Math.sin(t + i) * 8;
+        c.globalAlpha = 0.3 + 0.5 * Math.abs(Math.sin(t * 2 + i)); G.px(c, x, y, i % 3 ? '#8a4ae0' : '#d8b0ff', i % 4 ? 1 : 2);
+      } else if (id === 'market') {
         const y = 205 - ((t * sp + i * 41) % h), x = (i * 83) % 400 + Math.sin(t + i) * 10;
         c.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(t * 2 + i)); G.px(c, x, y, i % 3 ? '#ffb04a' : '#ffe9a0', i % 5 ? 1 : 2);
       } else if (id === 'gym') {
@@ -1061,14 +1144,15 @@ const Fight = (() => {
     const ps = [S.p1, S.cpu];
     const upOf = (p) => (p.hopT > 0 ? Math.round(Math.sin((p.hopT / HOP) * Math.PI) * p.hop) : 0);
     const at = (p) => (p.held ? carried(p) : [p.x + p.dx, upOf(p)]);
-    for (const p of ps) { const [x, up] = at(p); G.ellipse(c, x, FLOOR, Math.max(9, 22 - (up >> 2)), 4, 'rgba(0,0,0,.45)'); }
+    /* 글쇠를 누르면 다음 기술의 자세를 잡고, 필살기 글을 치는 동안은 기를 모은다 */
+    const gathers = (p) => p === S.p1 && S.kind === 'special' && S.phase === 'fight', cocks = (p) => p === S.p1 && S.kind === 'word' && S.phase === 'fight' && S.cock > 0 && S.st && S.st.v;
+    const poseOf = (p) => (p.held ? F.DOWN : p.anim ? p.f : p.enter > 0 ? F.RUN[Math.floor(S.t * 13) % 4] : gathers(p) ? F.SA : cocks(p) ? ready(p, S.jabs) : p.walk && Math.floor(S.t * 9) % 2 ? F.WALK : idleF(p.id, S.t + p.side * 0.37));
+    for (const p of ps) { const [x, up] = at(p); Juice.shadow(c, look(p), poseOf(p), x, FLOOR, up, { flip: p.side === 1 }); }
+    const rim = STAGES[S.stageId].rim;
     const order = S.cpuAtk && S.cpuAtk.st === 'strike' ? [S.p1, S.cpu] : [S.cpu, S.p1];
     for (const p of order) {
-      const sh = G.sheets[p.id];
-      /* 글쇠를 누르면 다음 기술의 자세를 잡고, 필살기 글을 치는 동안은 기를 모은다 */
-      const gatherP = p === S.p1 && S.kind === 'special' && S.phase === 'fight', cock = p === S.p1 && S.kind === 'word' && S.phase === 'fight' && S.cock > 0 && S.st && S.st.v;
-      const f = p.held ? F.DOWN : p.anim ? p.f : p.enter > 0 ? F.RUN[Math.floor(S.t * 13) % 4] : gatherP ? F.SA : cock ? ready(p, S.jabs)
-        : p.walk && Math.floor(S.t * 9) % 2 ? F.WALK : F.IDLE[Math.floor(S.t * 5 + p.side * 2) % 4];
+      const sh = look(p);
+      const gatherP = gathers(p), f = poseOf(p), sp = spring(p);
       const flip = p.side === 1, [X, up] = at(p), Y = FLOOR - up;
       if (gatherP) G.fxFrame(c, 'fx_' + def(p).fx, 'aura', Math.floor(S.t * 10) % 4, p.x + p.dx, FLOOR + 1, { alpha: 0.35 + S.chargeV * 0.65 });
       if (p === S.p1 && S.kind === 'super' && !S.cut && !S.ougi) {
@@ -1081,29 +1165,34 @@ const Fight = (() => {
       if (p === S.cpu && S.cpuAtk && S.cpuAtk.st === 'windup' && S.cpuAtk.special) G.fxFrame(c, 'fx_' + def(p).fx, 'aura', Math.floor(S.t * 12) % 4, p.x + p.dx, FLOOR + 1, { flip: true, alpha: 0.9 });
       /* 초필살기에 묶인 상대는 부들부들 버틴다 */
       const held = p === S.cpu && S.kind === 'super' && !S.cut && !S.ougi && S.phase === 'fight';
-      const x = X + (held ? (Math.floor(S.t * 22) % 2 ? 1 : -1) * (S.superStage >= 2 ? 2 : 1) : 0);
+      const x = X + (held ? (Math.floor(S.t * 22) % 2 ? 1 : -1) * (S.superStage >= 2 ? 2 : 1) : 0) + (G.fx.stop > 0 && p.vib ? (G.fx.stop & 2 ? p.vib : -p.vib) : 0); /* 맞고 멈춘 동안 부르르 떤다 */
+      if (!G.fx.stop) p.vib = 0;
       if (p === S.p1 && ((S.kind === 'super' && !S.cut) || (S.ougi && S.ougi.ph !== 'title') || S.hold > 0)) {
         const fl = Math.floor(S.t * 20) % 2;
-        G.frame(c, sh, f, x - 1, Y - 1 - fl, { flip, sil: def(p).color, alpha: 0.85 });
-        G.frame(c, sh, f, x + 1, Y - 1 - fl, { flip, sil: def(p).color, alpha: 0.85 });
-        G.frame(c, sh, f, x, Y - 2 - fl, { flip, sil: '#ffffff', alpha: 0.6 });
+        Juice.actor(c, sh, f, x - 1, Y - 1 - fl, { ...sp, flip, sil: def(p).color, alpha: 0.85 });
+        Juice.actor(c, sh, f, x + 1, Y - 1 - fl, { ...sp, flip, sil: def(p).color, alpha: 0.85 });
+        Juice.actor(c, sh, f, x, Y - 2 - fl, { ...sp, flip, sil: '#ffffff', alpha: 0.6 });
         const rushing = S.ougi && S.ougi.ph === 'rush';
-        for (let i = 1; i <= (rushing ? 3 : 2); i++) G.frame(c, sh, f, x - i * (rushing ? 12 : 6), Y, { flip, sil: def(p).color, alpha: 0.32 / i });
+        for (let i = 1; i <= (rushing ? 3 : 2); i++) Juice.actor(c, sh, f, x - i * (rushing ? 12 : 6), Y, { ...sp, flip, sil: def(p).color, alpha: 0.32 / i });
       } else if (p.sm > 0) {
         const k = p.sm / SM, d = flip ? 1 : -1;
-        for (let i = 2; i >= 1; i--) G.frame(c, sh, f, x + d * Math.round(i * 7 * k), Y, { flip, sil: FX[def(p).fx][i], alpha: 0.5 * k });
+        for (let i = 2; i >= 1; i--) Juice.actor(c, sh, f, x + d * Math.round(i * 7 * k), Y, { ...sp, flip, sil: FX[def(p).fx][i], alpha: 0.5 * k });
       }
-      G.frame(c, sh, f, x, Y, { flip });
-      if (p === S.cpu && S.chill > 0) G.frame(c, sh, f, x, Y, { flip, sil: '#a8ecff', alpha: 0.32 + 0.08 * Math.sin(S.t * 10) });
-      if (p.flash > 0) G.frame(c, sh, f, x, Y, { flip, sil: '#ffffff', alpha: 0.6 });
+      Juice.actor(c, sh, f, x, Y, { ...sp, flip, rim });
+      if (p === S.cpu && S.chill > 0) Juice.actor(c, sh, f, x, Y, { ...sp, flip, sil: '#a8ecff', alpha: 0.32 + 0.08 * Math.sin(S.t * 10) });
+      if (p.flash > 0) Juice.actor(c, sh, f, x, Y, { ...sp, flip, sil: '#ffffff', alpha: 0.6 });
     }
+    Juice.drawSwoosh(c, (p) => { const [x, up] = at(p); return [x, FLOOR - up, p.side === 0 ? 1 : -1]; });
+    if (S.kind === 'super' && !S.cut) Juice.light(S.p1.x, FLOOR - 50, 110, FX[def(S.p1).fx][1], 0.5 + 0.4 * (S.superK || 0));
+    if (S.ougi && S.ougi.ph === 'final') Juice.light(S.p1.x + 90, FLOOR - 62, 180, FX[def(S.p1).fx][1], 1);
     if (S.kind === 'special' && S.phase === 'fight' && !S.ougi) {
       const [ox, oy] = orbAt();
+      Juice.light(ox, oy, 50 + S.chargeV * 50, FX[def(S.p1).fx][1], 0.35 + S.chargeV * 0.6);
       orb(c, ox, oy, def(S.p1).fx, clamp(S.chargeV + (S.tick > 0 ? 0.12 : 0), 0, 1), FLOOR);
     }
     if (S.cpuAtk && S.cpuAtk.st === 'windup') {
       const k = S.cpuAtk.t / S.cpuAtk.dur;
-      if (Math.floor(S.t * 10) % 2) G.frame(c, G.sheets[S.cpu.id], S.cpu.f, S.cpu.x + S.cpu.dx, FLOOR, { flip: true, sil: '#ff3a4a', alpha: 0.25 + k * 0.3 });
+      if (Math.floor(S.t * 10) % 2) G.frame(c, look(S.cpu), S.cpu.f, S.cpu.x + S.cpu.dx, FLOOR, { flip: true, sil: '#ff3a4a', alpha: 0.25 + k * 0.3 });
       if (Math.floor(S.t * (8 + k * 12)) % 2) G.big(c, '!', S.cpu.x - 4, FLOOR - 128, { size: 24, color: S.cpuAtk.special ? 'purple' : 'red' });
       G.bar(c, S.cpu.x - 24, FLOOR + 6, 48, 3, k, ['#ffd0c0', '#ff4a4a', '#8a0a1e'], { bg: '#200a10' });
     }
@@ -1117,9 +1206,9 @@ const Fight = (() => {
       const L = p.side === 0, x = L ? 44 : G.W - 44 - bw, fx = L ? 5 : G.W - 35, f = def(p), low = p.hp <= 30;
       G.life(c, x, by, bw, bh, p.hp / 100, p.shownHp / 100, low ? (blink ? G.HP.hit : G.HP.low) : G.HP.ok, { rtl: L });
       G.pane(c, fx, 5, 30, 30, { rim: low && blink ? 'steel' : 'brass' });
-      drawFace(c, p.id, fx, 5, 30, !L);
+      drawFace(c, p.id, fx, 5, 30, !L, p.skin);
       if (p.flash > 0) { c.fillStyle = 'rgba(255,40,40,.45)'; c.fillRect(fx, 5, 30, 30); }
-      G.tag(c, L ? f.name : `${f.name} · ${S.lv.name}`, L ? 42 : G.W - 42, 23, { align: L ? 'l' : 'r', trim: f.color });
+      G.tag(c, L ? f.name : `${S.shadow ? '그림자' : f.name} · ${S.lv.name}`, L ? 42 : G.W - 42, 23, { align: L ? 'l' : 'r', trim: f.color });
       for (let i = 0; i < 2; i++) G.lamp(c, L ? 172 - i * 12 : G.W - 172 + i * 12, 29, i < p.wins);
     }
     const last = S.time <= 10 && S.phase === 'fight';
@@ -1172,9 +1261,9 @@ const Fight = (() => {
     const px = Math.round(-80 + ease.outCubic(Math.min(1, k * 3.2)) * 100);
     c.save(); c.beginPath(); c.rect(0, y, G.W, h); c.clip();
     G.fxFrame(c, 'elem', f.fx, k < 0.12 ? 0 : 1, px + 60, f.fx === 'rock' ? y + h : y + 62, { alpha: 0.9 });
-    c.globalAlpha = 0.25; drawPortrait(c, f.portrait, px - 22, y - 26, 112, 224, { cut: true });
-    c.globalAlpha = 0.45; drawPortrait(c, f.portrait, px - 10, y - 26, 112, 224, { cut: true });
-    c.globalAlpha = 1; drawPortrait(c, f.portrait, px, y - 26, 112, 224, { cut: true });
+    c.globalAlpha = 0.25; drawPortrait(c, f.portrait, px - 22, y - 26, 112, 224, { cut: true, skin: S.p1.skin });
+    c.globalAlpha = 0.45; drawPortrait(c, f.portrait, px - 10, y - 26, 112, 224, { cut: true, skin: S.p1.skin });
+    c.globalAlpha = 1; drawPortrait(c, f.portrait, px, y - 26, 112, 224, { cut: true, skin: S.p1.skin });
     c.restore();
     /* 붉은 '오의' 낙관 */
     if (k > 0.28) {
@@ -1195,6 +1284,28 @@ const Fight = (() => {
   }
 
   /* 이긴 선수(졌을 때는 상대)의 한마디 */
+  /* 도장 깨기의 끝: 겨뤘던 셋이 뒤에 나란히 서고, 꽃종이가 날리는 가운데 이야기가 한 줄씩 나온다 */
+  function drawEnding(c) {
+    const t = S.phaseT, me = S.p1, cam = Math.round(lerp(18, 0, ease.outCubic(clamp(t / 5, 0, 1)))), rim = STAGES[S.stageId].rim;
+    Stage.draw(c, S.stageId, -24, { t: S.t, cam, beat: S.t * 7, hot: t < 6 });
+    c.fillStyle = 'rgba(20,6,30,.28)'; c.fillRect(0, 0, G.W, G.H);
+    const pals = ladder(me.id).slice(0, 3), spot = [[108, -1], [302, 1], [46, -1]];
+    pals.forEach((id, i) => {
+      const k = ease.outCubic(clamp((t - 0.5 - i * 0.35) / 0.9, 0, 1)), [x, d] = spot[i], X = Math.round(x + d * (1 - k) * 160) - cam, f = k < 1 ? F.RUN[Math.floor(S.t * 12) % 4] : t > 3 + i * 0.3 && t < 5.5 ? F.POSE : idleF(id, S.t + i * 0.4);
+      Juice.shadow(c, G.sheets[id], f, X, 176, 0, { flip: d > 0 }); Juice.actor(c, G.sheets[id], f, X, 176, { flip: d > 0, rim });
+    });
+    const f = t < 1.4 ? idleF(me.id, S.t) : t > 9 ? idleF(me.id, S.t) : F.WIN;
+    Juice.shadow(c, look(me), f, 200 - cam, 184, 0); Juice.actor(c, look(me), f, 200 - cam, 184, { rim });
+    if (!REDUCED) for (let i = 0; i < 70; i++) {
+      const y = (t * (26 + (i * 13) % 30) + i * 53) % 236 - 8, x = (i * 71) % 410 + Math.sin(t * 1.8 + i) * 9, w = Math.abs(Math.sin(t * 5 + i * 1.3));
+      c.fillStyle = ['#ffcf4a', '#ee513c', '#5ee7ff', '#ff8fd0', '#9dff6a', '#fffdf2'][i % 6]; c.fillRect(Math.round(x), Math.round(y), 1 + Math.round(w * 3), 2);
+    }
+    c.fillStyle = '#000'; c.fillRect(0, 0, G.W, 14); c.fillRect(0, 190, G.W, 34);
+    const ln = ENDINGS[me.id], i = Math.min(2, Math.floor((t - 1) / 3.6)), q = (t - 1) - i * 3.6;
+    if (t > 1) G.text(c, ln[i].slice(0, Math.floor(q * 18)), 200 - (G.textCanvas(ln[i], {}).width >> 1), 207, { valign: 'm', color: i === 2 ? '#ffe9a0' : '#ffffff' });
+    if (t < 3) G.big(c, '도장 깨기 성공!', 200, 46, { size: 24, color: 'gold', scale: 1 + Math.max(0, 0.3 - t) * 3 });
+    if (t > 2) G.text(c, 'Enter', 392, 7, { align: 'r', valign: 'm', color: '#8b8691' });
+  }
   function drawQuote(c) {
     const t = S.phaseT - 0.7;
     if (t <= 0) return;
@@ -1202,7 +1313,7 @@ const Fight = (() => {
     c.save(); c.globalAlpha = Math.min(1, t * 5);
     c.fillStyle = 'rgba(6,2,10,.9)'; c.fillRect(30, y, 340, 58);
     c.fillStyle = f.color; c.fillRect(30, y, 340, 2); c.fillRect(30, y + 56, 340, 2);
-    drawFace(c, f.id, 34, y + 3, 52);
+    drawFace(c, f.id, 34, y + 3, 52, false, (S.matchWin ? S.p1 : S.cpu).skin);
     G.text(c, f.name, 96, y + 15, { valign: 'm', color: f.color, bold: true });
     const cut = Math.floor(t * 24), brk = txt.length > 21 ? txt.lastIndexOf(' ', 22) : -1;
     const rows = brk > 0 ? [txt.slice(0, brk), txt.slice(brk + 1)] : [txt];
@@ -1219,16 +1330,18 @@ const Fight = (() => {
     /* 2.4초마다 한빛이 세 대, 무쇠가 두 대. 판이 돌 때마다 다른 기술이 나온다 */
     const cyc = t % 2.4, n = Math.floor(t / 2.4), turn = cyc < 1.2 ? 0 : 1, at = cyc - turn * 1.2, i = Math.floor(at / 0.3), u = at - i * 0.3;
     const ax = Math.round(w / 2 - 38), bx = Math.round(w / 2 + 38);
-    let fa = F.IDLE[Math.floor(t * 5) % 4], fb = F.IDLE[Math.floor(t * 5 + 2) % 4], la = 0, lb = 0, mv = null;
+    let fa = null, fb = null, la = 0, lb = 0, mv = null;
     if (i < (turn ? 2 : 3)) {
       const list = (turn ? FIGHTERS.musoe : FIGHTERS.hanbit).combo;
       mv = list[(n * 3 + i) % list.length];
       const me = u < 0.07 ? mv[0] : mv[1], you = u < 0.07 ? null : turn && !i ? F.GUARD : mv[2] < 66 ? F.GUT : F.HIT;
       if (turn) { fb = me; lb = -10; if (you) fa = you; } else { fa = me; la = 10; if (you) fb = you; }
     }
-    G.ellipse(c, ax, fl, 18, 3, 'rgba(0,0,0,.45)'); G.ellipse(c, bx, fl, 18, 3, 'rgba(0,0,0,.45)');
-    G.frame(c, b, fb, bx + lb, fl, { flip: true });
-    G.frame(c, a, fa, ax + la, fl);
+    if (fa == null) fa = idleF('hanbit', t); if (fb == null) fb = idleF('musoe', t + 0.4);
+    const rim = STAGES.rooftop.rim, snap = mv && u >= 0.07 ? (u < 0.1 ? 0.75 : u < 0.14 ? 1.12 : 1) : 1;
+    Juice.shadow(c, a, fa, ax + la, fl, 0, { w: 18 }); Juice.shadow(c, b, fb, bx + lb, fl, 0, { w: 18, flip: true });
+    Juice.actor(c, b, fb, bx + lb, fl, { flip: true, rim, reach: turn ? snap : 1 });
+    Juice.actor(c, a, fa, ax + la, fl, { rim, reach: turn ? 1 : snap });
     if (mv && u >= 0.07) G.fxFrame(c, turn ? 'fx_rock' : 'fx_wind', !turn && i === 2 ? 'heavy' : 'light', Math.min(3, Math.floor(((u - 0.07) / 0.23) * 4)), turn ? ax + 18 : bx - 18, fl - mv[2], { flip: !!turn });
     G.bar(c, 25, 6, Math.floor(w / 2) - 30, 4, 0.7, ['#fff7c2', '#ffd23f', '#d08a00'], { bg: '#30080c' });
     G.bar(c, Math.ceil(w / 2) + 6, 6, Math.floor(w / 2) - 12, 4, 0.45, ['#fff7c2', '#ffd23f', '#d08a00'], { bg: '#30080c', rtl: true });
@@ -1250,6 +1363,7 @@ const Fight = (() => {
       S = { phase: 'select', t: 0, phaseT: 0, pick: 'hanbit', pickT: 1, lvI: clamp(Settings.get('fightLv') ?? 3, 0, 3), best: 0, queue: [], chargeV: 0, hit: [], cpuPick: null, st: null, wrongT: 0, banner: null, hits: 0, hitT: 0 };
       S.opts = o;
       Sound.loadVoice('ann', 'crowd', ...FIGHTER_IDS);
+      loadSkins();
       if (o.retry && o.last) { Object.assign(S, o.last); Play.after(0, () => { if (S && S.phase === 'select') confirm(); }); }
       /* 다른 모드에서 세운 기록까지 보고 알맞은 상대를 추천한다 */
       const cur = S;
@@ -1272,9 +1386,11 @@ const Fight = (() => {
         if (e.key === 'ArrowRight') { choose(FIGHTER_IDS[(i + 1) % 4]); return true; }
         if (e.key === 'ArrowUp') { lv(-1); return true; }
         if (e.key === 'ArrowDown') { lv(1); return true; }
+        if (e.key === 'Tab') { const n = Math.min(2, tourOf(S.pick).c) + 1; if (n > 1) dress((wear(S.pick) + 1) % n); return true; }
         if (e.key === 'Enter' || e.key === ' ') { confirm(); return true; }
         return false;
       }
+      if (S.phase === 'ending' && S.phaseT > 1 && (e.key === 'Enter' || e.key === ' ')) { S.phaseT = 99; return true; }
       if (S.phase === 'fight' && (e.key === 'ArrowUp' || e.key === 'Tab')) { trySuper(); return true; }
       return false;
     },
@@ -1304,7 +1420,7 @@ const Fight = (() => {
         stepAnim(p, dt);
         if (p.flash > 0) p.flash -= dt;
         if (p.sm > 0) p.sm -= dt;
-        if (p.hopT > 0) p.hopT -= dt;
+        if (p.hopT > 0) { p.hopT -= dt; if (p.hopT <= 0) { p.land = 0.1; dust(p.x + p.dx, 6); } } else if (p.land > 0) p.land -= dt;
         if (p.held) { p.held.t += dt; if (p.held.t >= TOSS[2]) p.held = null; }
         /* 내가 바짝 붙어 있는 만큼(S.nx) 서로 달려드는 거리는 줄인다 */
         const base = p.side === 0 ? S.nx : 0;
@@ -1343,7 +1459,11 @@ const Fight = (() => {
         return;
       }
       if (S.phase === 'roundEnd') { if (S.phaseT > 2.4) afterRound(); return; }
-      if (S.phase === 'match') { if (S.phaseT > 4.2 && !S.done) { S.done = true; results(); } return; }
+      if (S.phase === 'match') {
+        if (S.phaseT > 4.2 && S.cleared) { S.phase = 'ending'; S.phaseT = 0; S.p1.anim = null; { const q = $('#type-panel .ft-panel'); if (q) q.classList.add('rest'); } /* 더 칠 글이 없다 */ G.flash('#ffffff', 1, 1.6); S.stageId = def(S.p1).stage; Sound.music.play(SONGS.lobby, 0); return; }
+        if (S.phaseT > 4.2 && !S.done) { S.done = true; results(); } return;
+      }
+      if (S.phase === 'ending') { if (S.phaseT > 12.5 && !S.done) { S.done = true; results(); } return; }
       if (S.phase !== 'fight') return;
       /* 글 치는 시간은 기 모으기(S.ougi)와 컷신이 끝난 뒤부터 센다 */
       if (S.kind === 'super' && !S.cut && !S.ougi) {
@@ -1385,10 +1505,11 @@ const Fight = (() => {
       S.hit = [];
       if (S.phase === 'select') { drawSelect(c); return; }
       if (S.phase === 'vs') { drawVs(c); return; }
+      if (S.phase === 'ending') { drawEnding(c); return; }
       if (S.neg > 0) {
         /* 반전 한 컷: 검은 바탕에 흰 그림자 */
         c.fillStyle = '#000'; c.fillRect(-40, -40, G.W + 80, G.H + 80);
-        for (const p of [S.p1, S.cpu]) G.frame(c, G.sheets[p.id], p.anim ? p.f : F.IDLE[0], p.x + p.dx, FLOOR, { flip: p.side === 1, sil: '#ffffff' });
+        for (const p of [S.p1, S.cpu]) G.frame(c, look(p), p.anim ? p.f : F.IDLE[0], p.x + p.dx, FLOOR, { flip: p.side === 1, sil: '#ffffff' });
         if (S.ougi && S.ougi.ph === 'final') { const y = FLOOR - 62; c.fillStyle = '#fff'; c.fillRect(Math.round(S.p1.x + 24), y - 14, G.W, 28); }
         return;
       }
@@ -1406,7 +1527,7 @@ const Fight = (() => {
         if (S.phaseT < 1.3) G.big(c, S.round >= 3 ? 'FINAL ROUND' : `ROUND ${S.round}`, 200, 96, { size: 24, color: 'gold', scale: 1 + Math.max(0, 0.25 - S.phaseT) * 3 });
         else G.big(c, 'FIGHT!', 200, 96, { size: 36, color: 'red', scale: 1 + Math.max(0, 1.5 - S.phaseT) * 2 });
       }
-      if (S.phase === 'ko') G.big(c, S.timeover ? 'TIME OVER' : 'K.O.', 200, 96, { size: 36, color: 'red', scale: 1 + Math.max(0, 0.3 - S.phaseT) * 3 });
+      if (S.phase === 'ko' && !Juice.zoomed()) { if (S.koT == null) S.koT = S.t; G.big(c, S.timeover ? 'TIME OVER' : 'K.O.', 200, 96, { size: 36, color: 'red', scale: 1 + Math.max(0, 0.25 - S.t + S.koT) * 4 }); }
       if (S.phase === 'roundEnd') {
         const w = S.loser ? foe(S.loser) : null;
         G.big(c, !w ? 'DRAW' : w === S.p1 ? (S.perfect ? 'PERFECT!' : 'YOU WIN') : 'YOU LOSE', 200, 96, { size: 24, color: !w ? 'white' : w === S.p1 ? 'gold' : 'blue' });
@@ -1423,7 +1544,9 @@ const Fight = (() => {
     S.p1 = mkF(S.pick, 0);
     S.cpu = mkF(S.cpuPick, 1);
     S.lv = CPU_LV[S.lvI];
-    S.stageId = FIGHTERS[S.cpuPick].stage;
+    S.p1.skin = mySkin(); S.cpu.skin = S.shadow ? 2 : 0;
+    if (S.shadow) S.cpu.alt = shadowOf(S.cpuPick);
+    S.cleared = false; S.gain = 0;
     S.words = wordsFor(S.lv.words);
     S.queue = [];
     S.specialTexts = [...Object.keys(TEXTS.idioms), ...TEXTS.proverbs.filter((x) => x.length <= 22)];
@@ -1434,7 +1557,7 @@ const Fight = (() => {
     S.stats = new Stats();
     S.round = 0;
     S.counters = 0; S.specialsN = 0; S.superN = 0; S.dmgDone = 0;
-    Sound.music.play(SONGS[STAGES[S.stageId].song], 0);
+    Sound.music.play(SONGS[STAGES[S.stageId].song || 'raid'], 0);
     Coach.refresh();
     newRound();
     G.fit();

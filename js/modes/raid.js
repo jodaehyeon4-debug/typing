@@ -241,6 +241,7 @@ const Raid = (() => {
         strike(mv, 0.24, mv[0] === fighter().spin ? 0.04 : 0); /* 준비 자세는 글쇠를 누르는 동안 이미 잡고 있다 */
         S.tx = NEAR + (S.hits % 2 ? 0 : 5) + stepIn(S.fighter, mv[1]);
         G.P.fx(fxs(), 'light', hx, hy, { life: 0.2, flip: S.hits % 2 === 0 });
+        Juice.light(hx, hy, 46, FX[fighter().fx][1], 0.55, 0.1);
         Sound.sfx.hit(0.4);
       } else { S.brace = 0.12; G.P.spark(S.x + 24, FLOOR - 62 + rand(-16, 16), 0, FX[fighter().fx]); Sound.sfx.hit(0.25); } /* 막는 동안은 팔을 올리고 버틴다 */
       damage(k * 10 * mult * perk('hit'), hx, hy - 10);
@@ -264,7 +265,8 @@ const Raid = (() => {
     G.P.fx(fxs(), 'heavy', hx, hy, { life: 0.36 });
     /* 높이 차면 글씨가 보스의 말풍선까지 올라가므로 그 아래에 멈춘다 */
     G.P.num(hx - 8, Math.max(hy - 56, 64), '급소!', { big: true, size: 24, color: 'gold', vy: -8, g: 0, life: 0.8, pop: true });
-    G.shake(5, 0.22); G.hitstop(4);
+    Juice.light(hx, hy, 90, '#ffd23f', 1, 0.28); Juice.punch(hx, hy, 0.05, 0.26);
+    G.shake(5, 0.22); G.hitstop(6);
     Sound.sfx.hit(1.8); Sound.sfx.coin();
     speak(Sound.SHOUT, { gap: 0.4 });
     if (S.crits % 4 === 1) say('crit');
@@ -326,7 +328,8 @@ const Raid = (() => {
           p.done = true; p.life = p.t + 0.01;
           G.P.fx('elem', kind, BX - 44, kind === 'rock' ? FLOOR : FLOOR - 66, { life: 0.5 });
           G.P.spark(BX - 34, FLOOR - 70, 2, fx);
-          G.shake(6, 0.3); G.hitstop(5);
+          Juice.light(BX - 44, FLOOR - 66, 120, fx[1], 1, 0.45); Juice.punch(BX - 40, FLOOR - 66, 0.08, 0.36, 0.2);
+          G.shake(6, 0.3); G.hitstop(7);
           Sound.sfx.hit(2);
           if (!S || S.phase !== 'fight') return;
           damage(dmg, BX - 20, FLOOR - 100, { big: true });
@@ -335,6 +338,7 @@ const Raid = (() => {
           if (S.atk.st === 'windup') counter(true);
           return;
         }
+        Juice.light(p.x, p.y, 80, fx[1], 0.85);
         for (let i = 1; i < 4; i++) G.disc(c, p.x - i * 11, p.y + Math.sin(k * 30 + i) * 4, 5 - i, fx[i % 3]);
         G.fxFrame(c, 'elem', kind, 0, p.x, kind === 'rock' ? FLOOR - 30 : p.y);
       },
@@ -391,7 +395,8 @@ const Raid = (() => {
     Play.after(0.24, () => {
       if (!S || S.phase !== 'fight') return;
       G.P.fx(fxs(), 'heavy', BX - 50, FLOOR - mv[2], { life: 0.4 });
-      G.shake(5, 0.2); G.hitstop(6); Sound.sfx.hit(2);
+      Juice.light(BX - 50, FLOOR - mv[2], 110, '#8fd8ff', 1, 0.4); Juice.punch(BX - 50, FLOOR - mv[2], 0.08, 0.36, 0.2);
+      G.shake(5, 0.2); G.hitstop(8); Sound.sfx.hit(2);
       damage(d, BX - 20, FLOOR - 110, { big: true, color: 'blue' });
     });
     renderPanel();
@@ -403,6 +408,7 @@ const Raid = (() => {
     S.strikes++;
     Sound.sfx.boom();
     G.P.fx(bossFx(), 'shock', BX - 78, FLOOR + 2, { life: 0.5 });
+    Juice.light(BX - 70, FLOOR - 30, 110, bossDef().fx[2], 1, 0.4); Juice.punch(BX - 60, FLOOR - 40, 0.04, 0.3);
     G.shake(4, 0.25);
     /* 골렘은 땅울림, 이무기는 먹물 덩이, 여우는 여우불을 날린다 */
     const col = bossDef().fx, how = bossDef().shot, quake = how === 'quake', x1 = S.x + 16;
@@ -413,6 +419,7 @@ const Raid = (() => {
           playerHit();
           return;
         }
+        Juice.light(p.x, p.y - 10, 70, col[2], 0.8);
         if (quake) { if (p.t > p.n) { p.n = p.t + 0.07; G.P.fx(bossFx(), 'shock', p.x, FLOOR + 2, { life: 0.32 }); } } else if (how === 'wisp') {
           /* 여우불 세 개가 서로 감돌며 날아온다 */
           for (let i = 0; i < 3; i++) {
@@ -437,8 +444,9 @@ const Raid = (() => {
     S.tx = PX - 14;
     S.stats.miss();
     G.shake(7, 0.35);
+    Juice.light(S.x + 4, FLOOR - 58, 100, bossDef().fx[2], 1, 0.35); Juice.punch(S.x + 10, FLOOR - 60, 0.07, 0.34, 0.2);
     G.flash('#ff2040', 0.35, 4);
-    G.hitstop(4);
+    G.hitstop(7);
     Sound.sfx.hit(2.5);
     G.P.fx(bossFx(), 'heavy', S.x + 4, FLOOR - 58, { life: 0.4 });
     G.P.num(S.x, FLOOR - 120, '-' + d, { big: true, size: 24, color: 'red', vy: -30, g: 40, life: 0.9, pop: true });
@@ -452,7 +460,7 @@ const Raid = (() => {
     Typer.stop();
     Sound.music.stop();
     Sound.sfx.ko();
-    G.slowmo(0.3, 1.2);
+    G.slowmo(0.3, 1.2); G.hitstop(14); Juice.punch(BX - 30, FLOOR - 70, 0.28, 0.9, 0.55); Juice.light(BX - 30, FLOOR - 70, 140, '#ffffff', 1, 0.6);
     G.flash('#ffffff', 0.9, 2);
     G.shake(9, 1.0);
     S.banim = { f: 7, t: 99 };
@@ -564,7 +572,7 @@ const Raid = (() => {
     const sh = G.sheets[S.fighter], gap = S.tx - S.x, live = S.anim && S.anim.t > 0, guard = S.atk.st === 'windup';
     const up = S.hopT > 0 ? Math.round(Math.sin((S.hopT / HOP) * Math.PI) * S.hop) : 0, Y = FLOOR - up;
     const x = Math.round(S.x) - (S.brace > 0 ? 2 : 0);
-    let f = F.IDLE[Math.floor(S.t * 5) % 4];
+    let f = idleF(S.fighter, S.t);
     if (live) f = S.anim.f;
     else if (Math.abs(gap) > 10) f = gap > 0 ? F.RUN[Math.floor(S.t * 15) % 4] : F.WALK;
     else if (guard) f = F.GUARD;
@@ -572,9 +580,16 @@ const Raid = (() => {
     /* 잔상 */
     if (S.phase === 'fight') for (const q of S.trail) G.frame(c, sh, q.f, q.x, FLOOR, { sil: fighter().color, alpha: 0.3 * (1 - q.t / 0.16) });
     if (S.stats.combo >= 50 && S.phase === 'fight') G.fxFrame(c, fxs(), 'aura', Math.floor(S.t * 10) % 4, x, FLOOR + 1, { comp: 'lighter', alpha: S.stats.combo >= 100 ? 0.95 : 0.55 });
-    G.ellipse(c, x, FLOOR, 24 - (up >> 2), 4, 'rgba(0,0,0,.45)');
+    Juice.shadow(c, sh, f, x, FLOOR, up, { w: 24 });
     const dx = live && (S.anim.hit || S.anim.f === F.SB) ? 6 : live && S.anim.f === F.HEAVY ? -6 : 0;
-    G.frame(c, sh, f, x + dx, Y);
+    /* 때리는 순간 팔다리가 튀어 나가고, 맞으면 허리가 꺾인다 */
+    const ft = live ? S.t - (S.anim.at == null ? (S.anim.at = S.t) : S.anim.at) : 0, w = live && S.anim.hit && fighter().sw[f], o = { rim: STAGES[bossDef().stage].rim, reach: 1, lean: 0, sy: 1 };
+    if (w) { o.up = w[0] === 'up' && w[1] < 40; o.reach = ft < 0.02 ? 0.7 : ft < 0.055 ? 1.13 : ft < 0.09 ? 1.05 : 1; if (!o.up) o.lean = ft < 0.07 ? 3 : 1; if (!S.anim.sw) { S.anim.sw = true; Juice.swoosh('me', w[0], w[1], w[2], FX[fighter().fx], S.anim.t > 0.28); } }
+    else if (live && S.anim.f === F.HEAVY) o.lean = -Math.round(7 * Math.max(0, 1 - ft / 0.17));
+    else if (guard && S.brace > 0) { o.lean = -2; o.sy = 0.97; }
+    if (S.hopT > 0) { const u = 1 - S.hopT / HOP; o.sy = u < 0.12 ? 0.93 : u < 0.5 ? 1.05 : 1; }
+    Juice.actor(c, sh, f, x + dx, Y, o);
+    Juice.drawSwoosh(c, () => [x + dx, Y, 1]);
     /* 막는 중: 친 만큼 두꺼워지는 방패 */
     if (guard) {
       const k = S.guard / Math.max(1, S.atk.left || S.atk.need), cx = x + 8, cy = FLOOR - 56;
@@ -587,20 +602,24 @@ const Raid = (() => {
   }
   function drawBoss(c) {
     const sh = bossSheet();
-    let f = Math.floor(S.t * 2.2) % 2;
-    if (S.atk.st === 'windup') f = 2;
+    let f = 32 + Math.floor(S.t * (6.5 + S.enrage * 1.5)) % 8;
+    if (S.atk.st === 'windup') f = 40 + Math.floor(S.t * 11) % 8;
     if (S.atk.st === 'stagger') f = 6;
     if (S.banim && S.banim.t > 0) f = S.banim.f;
     const wind = S.atk.st === 'windup' ? clamp(S.atk.t / S.atk.dur, 0, 1) : 0;
-    G.ellipse(c, BX, FLOOR, 58, 6, 'rgba(0,0,0,.5)');
+    const rim = STAGES[bossDef().stage].rim, bt = S.banim && S.banim.t > 0 ? S.t - (S.banim.at == null ? (S.banim.at = S.t) : S.banim.at) : 1;
+    /* 내리치는 순간 앞으로 쏠리고, 크게 맞으면 뒤로 꺾였다 돌아온다 */
+    const o = { rim, lean: f === 3 ? -Math.round(9 * Math.max(0, 1 - bt / 0.2)) : f === 6 ? Math.round(7 * Math.max(0, 1 - bt / 0.25)) : f === 4 ? 2 : 0, sy: f === 3 && bt < 0.06 ? 1.05 : f === 7 && bt < 0.12 ? 0.9 : 1 };
+    Juice.shadow(c, sh, f, BX, FLOOR, 0, { w: 58, len: 0.13 });
+    if (wind) Juice.light(BX - 40, FLOOR - 80, 70 + wind * 60, bossDef().fx[2], 0.25 + wind * 0.6);
     if (S.phase === 'fight' && (wind || S.enrage === 2)) for (const d of [-34, 34]) G.fxFrame(c, bossFx(), 'aura', (Math.floor(S.t * 10) + (d > 0 ? 2 : 0)) % 4, BX + d, FLOOR + 3, { alpha: wind ? 0.45 + wind * 0.55 : 0.5, flip: d > 0 });
     const shake = (S.banim && S.banim.t > 0 && S.banim.f === 4) || wind > 0.6 ? Math.round(rand(-2, 2)) : 0;
     /* 맞으면 뒤로 살짝 밀린다 */
-    G.frame(c, sh, f, BX + shake + (f === 4 ? 3 : 0), FLOOR);
-    if (S.banim && S.banim.t > 0.04 && S.banim.f === 4) G.frame(c, sh, f, BX + shake + 3, FLOOR, { sil: '#ffffff', alpha: 0.35 });
-    if (wind && Math.floor(S.t * (6 + wind * 12)) % 2) G.frame(c, sh, f, BX + shake, FLOOR, { sil: bossDef().fx[2], alpha: 0.22 });
+    Juice.actor(c, sh, f, BX + shake + (f === 4 ? 3 : 0) + (G.fx.stop > 0 && (f === 6 || f === 4) ? (G.fx.stop & 2 ? 2 : -2) : 0), FLOOR, o);
+    if (S.banim && S.banim.t > 0.04 && S.banim.f === 4) Juice.actor(c, sh, f, BX + shake + 3, FLOOR, { ...o, sil: '#ffffff', alpha: 0.35 });
+    if (wind && Math.floor(S.t * (6 + wind * 12)) % 2) Juice.actor(c, sh, f, BX + shake, FLOOR, { ...o, sil: bossDef().fx[2], alpha: 0.22 });
     if (S.atk.st === 'stagger' && S.phase === 'fight') {
-      if (Math.floor(S.t * 8) % 2) G.frame(c, sh, f, BX, FLOOR, { sil: '#ffe14a', alpha: 0.22 });
+      if (Math.floor(S.t * 8) % 2) Juice.actor(c, sh, f, BX, FLOOR, { ...o, sil: '#ffe14a', alpha: 0.22 });
       /* 머리 위 별 */
       for (let i = 0; i < 4; i++) { const a = S.t * 5 + (i / 4) * Math.PI * 2; const x = BX - 26 + Math.cos(a) * 26, y = 74 + Math.sin(a) * 6; G.px(c, x - 1, y, '#ffe14a', 3); G.px(c, x, y - 1, '#ffffff'); G.px(c, x, y + 3, '#ffb000'); }
     }
@@ -751,11 +770,12 @@ const Raid = (() => {
     const beat = Math.floor(t * 4);
     const hurt = beat !== pv.last;
     if (hurt) { pv.last = beat; pv.hits++; pv.nums.push({ x: bx - 22 + (pv.hits * 13) % 30, y: fl - 84, t: 0, n: 20 + (pv.hits * 37) % 60 }); }
-    G.ellipse(c, bx, fl, 50, 5, 'rgba(0,0,0,.5)');
-    G.frame(c, sh, (t * 4) % 1 < 0.25 ? 4 : Math.floor(t * 2) % 2, bx, fl);
-    G.ellipse(c, px, fl, 20, 3, 'rgba(0,0,0,.45)');
+    const rim = STAGES.library.rim, bf = (t * 4) % 1 < 0.2 ? 4 : 32 + Math.floor(t * 7) % 8;
+    Juice.shadow(c, sh, bf, bx, fl, 0, { w: 50, len: 0.13 });
+    Juice.actor(c, sh, bf, bx, fl, { rim });
     const list = FIGHTERS.hanbit.combo.filter((m) => m[2] > 70), mv = list[pv.hits % list.length], u = (t * 4) % 1; /* 화면에 다 보이는 높은 기술만 */
-    G.frame(c, fs, u < 0.22 ? mv[0] : mv[1], px + (u < 0.22 ? 0 : stepIn('hanbit', mv[1]) >> 1), fl);
+    Juice.shadow(c, fs, u < 0.22 ? mv[0] : mv[1], px, fl, 0, { w: 20 });
+    Juice.actor(c, fs, u < 0.22 ? mv[0] : mv[1], px + (u < 0.22 ? 0 : stepIn('hanbit', mv[1]) >> 1), fl, { rim, reach: u < 0.22 ? 1 : u < 0.3 ? 0.75 : u < 0.42 ? 1.12 : 1 });
     G.fxFrame(c, 'fx_wind', pv.hits % 5 === 4 ? 'heavy' : 'light', Math.min(3, Math.floor(u * 4.5)), bx - 36 + (pv.hits % 3) * 6, fl - mv[2]);
     pv.nums = pv.nums.filter((n) => n.t < 0.5);
     for (const n of pv.nums) {
@@ -865,6 +885,7 @@ const Raid = (() => {
       if (S.phase === 'select') { drawSelect(c); return; }
       drawBg(c);
       drawMotes(c, S.t);
+      Juice.drawLights(c, FLOOR);
       if (S.phase === 'intro') drawName(c);
       drawBoss(c);
       drawFighter(c);
@@ -875,7 +896,7 @@ const Raid = (() => {
         G.text(c, `「${TEXTS.long[S.text].title}」 ${S.lines.length}줄을 끝까지!`, 200, 216, { align: 'c', valign: 'm', color: '#fff' });
         if (S.phaseT > 1.4) G.big(c, 'FIGHT!', 168, 112, { size: 24, color: 'red', scale: 1 + Math.max(0, 1.55 - S.phaseT) * 5 });
       }
-      if (S.phase === 'win') G.big(c, 'BOSS DOWN!', 200, 84, { size: 36, color: 'gold', scale: 1 + Math.max(0, 0.4 - S.phaseT) });
+      if (S.phase === 'win' && !Juice.zoomed()) { if (S.downT == null) S.downT = S.t; G.big(c, 'BOSS DOWN!', 200, 84, { size: 36, color: 'gold', scale: 1 + Math.max(0, 0.3 - S.t + S.downT) * 2 }); }
       if (S.phase === 'lose') G.big(c, 'K.O.', 200, 84, { size: 36, color: 'red' });
       if (S.phase === 'timeup') G.big(c, '끝까지 버텼다!', 200, 84, { size: 24, color: 'blue' });
       if (['win', 'lose', 'timeup'].includes(S.phase)) drawShare(c);

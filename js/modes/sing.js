@@ -20,7 +20,12 @@ const Sing = (() => {
   const sheets = {};
   const songLines = () => sheets[S.song + '/' + S.level] || (sheets[S.song + '/' + S.level] = songSheet(SING_SONGS[S.song], S.level));
   const songMin = () => songLines().reduce((a, l) => a + Hangul.keysOf(l.text), 0) / SING_LEVELS[S.level].kpm;
-  function pose(c, id, f, x, y, o) { G.frame(c, G.sheets[f < 8 ? id : id + '_b'], f % 8, x, y, o); }
+  function pose(c, id, f, x, y, o) { Juice.actor(c, G.sheets[f < 8 ? id : id + '_b'], f % 8, x, y, o); }
+  /* 박자를 타는 몸: 박이 떨어지면 무릎이 접혔다 펴지고, 두 박에 한 번씩 좌우로 기운다 */
+  function groove(phase, n, soft) {
+    const k = soft ? 0.5 : 1, dip = phase < 0.3 ? Math.sin((phase / 0.3) * Math.PI) : 0;
+    return { sy: 1 - dip * 0.07 * k, lean: REDUCED ? 0 : Math.round(Math.sin(((n % 2) + phase) * Math.PI + 0.6) * 4.5 * k) };
+  }
   function setPose(f, t, next) { S.pose = { f, t, next }; }
   /* 노랫말을 소리 나는 대로 적은 줄 (꽃이 → 꼬치). 글자 수는 노랫말과 같다 */
   const spoken = (song, part, k) => SING_VOICE.songs[song.id].say[part][k];
@@ -290,6 +295,7 @@ const Sing = (() => {
     G.P.add({ type: 'fn', x: nx, y: ny, life: 0.34, col: song.color, fn(c, p, k) { drawNote(c, { x: lerp(nx, tx, k) + Math.sin(k * Math.PI) * 14, y: lerp(ny, ty, k * k), col: song.color }, 0); } });
     Play.after(0.32, () => { if (S) G.P.burst(tx, ty, { n: r === 'PERFECT' ? 6 : 3, cols: ['#fff', song.color], max: 60, life: 0.3 }); });
     /* 무대 전광판에 친 음절이 크게 뜬다 (왼쪽·오른쪽 번갈아) */
+    if (r === 'PERFECT' || S.fever) Juice.light(SX + (S.syl % 2 ? 34 : -34), FLOOR - 84, S.fever ? 90 : 64, S.fever ? '#ffe14a' : song.color, 0.8, 0.28);
     S.led.push({ ch, t: 0, side: S.syl % 2 ? 1 : -1, r });
     if (S.led.length > 4) S.led.shift();
     S.pop = { r, t: 0.5 };
@@ -473,22 +479,22 @@ const Sing = (() => {
     const bob = f === 6 ? -7 : -Math.round(pulse * (song.style === 'ballad' ? 1 : 2));
     /* 발을 내딛는 쪽으로 조금씩 움직인다 */
     S.sx = lerp(S.sx || 0, f === 8 ? 9 : f === 9 ? -9 : 0, 0.1);
-    const sx = SX + Math.round(S.sx);
+    const sx = SX + Math.round(S.sx), g = f === 6 ? { lean: 2 } : groove(b.phase, b.n, song.style === 'ballad'), rim = [song.color, 0, -1, 0.35 + pulse * 0.45];
     /* 백댄서: 다른 가수가 조명을 등지고 한 박 늦게 따라 춘다 */
     if (S.dancers > 0.02) {
       const other = Object.keys(SINGERS).find((x) => x !== id);
       S.hist = S.hist || []; const df = S.hist[0] == null ? f : S.hist[0];
       for (const d of [-1, 1]) {
         const x = sx + d * Math.round(98 + (1 - S.dancers) * 150), y = FLOOR - 6;
-        G.ellipse(c, x, y, 18, 2, 'rgba(0,0,0,.4)');
-        for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1]]) pose(c, other, df, x + ox, y + bob + oy, { sil: song.color, flip: d > 0, alpha: 0.9 });
-        pose(c, other, df, x, y + bob, { flip: d > 0 });
-        pose(c, other, df, x, y + bob, { sil: '#1c1140', flip: d > 0, alpha: 0.42 });
+        Juice.shadow(c, G.sheets[df < 8 ? other : other + '_b'], df % 8, x, y, 0, { flip: d > 0, w: 18 });
+        for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1]]) pose(c, other, df, x + ox, y + bob + oy, { ...g, lean: -g.lean, sil: song.color, flip: d > 0, alpha: 0.9 });
+        pose(c, other, df, x, y + bob, { ...g, lean: -g.lean, flip: d > 0 });
+        pose(c, other, df, x, y + bob, { ...g, lean: -g.lean, sil: '#1c1140', flip: d > 0, alpha: 0.42 });
       }
     }
     if (S.fever) G.fxFrame(c, 'fx_red', 'aura', Math.floor(t * 10) % 4, sx, FLOOR + 1, { comp: 'lighter', alpha: 0.8 });
-    G.ellipse(c, sx, FLOOR, 24, 3, 'rgba(0,0,0,.45)');
-    pose(c, id, f, sx, FLOOR + bob);
+    Juice.shadow(c, G.sheets[f < 8 ? id : id + '_b'], f % 8, sx, FLOOR, -bob, { w: 24 });
+    pose(c, id, f, sx, FLOOR + bob, { ...g, rim });
     if (b.n !== S.lastBeat) { S.lastBeat = b.n; S.hist = [S.lastF == null ? f : S.lastF]; }
     S.lastF = f;
   }
@@ -562,7 +568,7 @@ const Sing = (() => {
     for (let y = 0; y < FLOOR + 3; y++) { const w = Math.round(8 + y * 0.17); c.fillRect(SX - w, y, w * 2, 1); }
     c.restore();
     G.ellipse(c, SX, FLOOR, 30, 4, 'rgba(255,236,200,.28)'); G.ellipse(c, SX, FLOOR, 22, 3, 'rgba(0,0,0,.5)');
-    pose(c, id, f, SX, FLOOR - Math.round(pulse * 2));
+    const bt = Sound.music.beat(); pose(c, id, f, SX, FLOOR - Math.round(pulse * 2), { ...groove(bt.phase, bt.n, true), rim: [s.color, 0, -1, 0.5] });
     c.restore();
     /* 가수 이름표와 좌우 글쇠 */
     G.tag(c, s.name, STAND, 11, { align: 'c', trim: s.color });
@@ -699,6 +705,7 @@ const Sing = (() => {
       S.hit = [];
       if (S.phase === 'select') { drawSelect(c); return; }
       const pulse = drawStage(c, S.t);
+      Juice.drawLights(c, FLOOR);
       drawSinger(c, S.t, pulse);
       G.P.draw(c);
       drawCrowd(c, S.t, pulse);
